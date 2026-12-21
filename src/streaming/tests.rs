@@ -94,7 +94,7 @@ fn crossing_zero_unloads_chunks_and_regeneration_rejects_old_results() {
     for y in -RADIUS..=RADIUS {
         for x in -RADIUS - 1..=RADIUS - 1 {
             let (entity, chunk) = &stream.loaded[&IVec2::new(x, y)];
-            assert_eq!(*chunk, world::generate(&settings, x, y));
+            assert_eq!(*chunk, world::generate(&settings, x, y).unwrap());
             assert!(
                 app.world()
                     .get::<bevy::sprite_render::TilemapChunkTileData>(*entity)
@@ -121,4 +121,20 @@ fn crossing_zero_unloads_chunks_and_regeneration_rejects_old_results() {
             assert_eq!(image.data, rendering::tile_image(chunk, true).data);
         }
     }
+
+    // A camera placed beyond an arithmetic edge still gets a full valid region.
+    app.world_mut()
+        .get_mut::<Transform>(camera)
+        .unwrap()
+        .translation = Vec3::new(-2.0 * CAMERA_LIMIT, 2.0 * CAMERA_LIMIT, 0.0);
+    update_until(&mut app, |stream| stream.loaded.len() == CAPACITY);
+    let stream = app.world().resource::<Stream>();
+    let corner = IVec2::new(-world::CHUNK_LIMIT, world::CHUNK_LIMIT);
+    assert!(stream.loaded.contains_key(&corner));
+    assert!(stream.loaded.keys().all(|p| {
+        p.x >= corner.x
+            && p.x <= corner.x + 2 * RADIUS
+            && p.y <= corner.y
+            && p.y >= corner.y - 2 * RADIUS
+    }));
 }

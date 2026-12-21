@@ -27,7 +27,8 @@ fn shorelines_use_land_under_water_and_elevation_hides_plants() {
             },
             0,
             0,
-        );
+        )
+        .unwrap();
         let tiles = tile_data(&chunk, false);
         for tile in &tiles {
             assert!(!(WATER + 4..GRASS).contains(&tile.tileset_index));
@@ -77,7 +78,7 @@ fn water_depth_changes_tint_without_creating_a_shoreline() {
         thresholds: [0.5, 1.0, 1.0, 1.0],
         ..default()
     };
-    let chunk = generate(&settings, -1, 0);
+    let chunk = generate(&settings, -1, 0).unwrap();
     let tiles = tile_data(&chunk, false);
     assert_eq!(tiles.len(), (GRID * GRID) as usize);
     assert!(tiles.iter().all(|tile| tile.tileset_index < 4));

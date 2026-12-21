@@ -13,6 +13,29 @@ amplitude 12 precedes four octaves of OpenSimplex2 fBm at frequency 0.021,
 lacunarity 2 and gain 0.5. The fixed mapping `(noise + 1) / 2` is clamped to
 the unit interval. These settings are provisional.
 
+### Generator input limits
+
+`world::generate` returns `Result<Chunk, GenerationError>` and checks inputs
+before allocating or sampling. F3 uses the same bounds.
+
+| Input | Accepted values |
+|---|---|
+| Seed | `−2,147,483,648` through `2,147,483,643` inclusive (`i32::MAX - 4` leaves room for the four fBm seed increments) |
+| Chunk X and Y | `−1,000,000` through `1,000,000` inclusive per axis |
+| Noise and warp frequencies | `0.0` through `0.1` |
+| Warp strength | `0.0` through `64.0` |
+| Vegetation density | `0.0` through `2.0` |
+| Terrain thresholds | In `[0, 1]`, in nondecreasing order; equal thresholds are allowed |
+
+The coordinate and frequency caps leave room for signed tile arithmetic,
+neighbor samples, and FastNoiseLite's internal lattice indices at the
+highest octave. The game camera stops two chunks inside the generation
+limits so the full 5 × 5 region fits. These are arithmetic bounds, not a
+guarantee of visual precision: `f32` stops reliably distinguishing adjacent
+integer positions beyond `2²⁴`. This happens at roughly 16,384 chunks for
+render-space pixels and 262,144 chunks for generation-space tiles; visible
+degradation can occur earlier.
+
 Vegetation uses a separate seed for a low-frequency forest field and a
 coordinate hash for placement. Trees grow on grass and cacti on sand.
 Only local priority minima in a 3 × 3 neighborhood can become trees or

@@ -5,7 +5,7 @@ mod streaming;
 
 use bevy::prelude::*;
 use minicraft_rust_edition::world;
-use streaming::{Stream, WorldConfig, stream_chunks};
+use streaming::{CAMERA_LIMIT, Stream, WorldConfig, stream_chunks};
 
 fn main() {
     let mut app = App::new();
@@ -50,5 +50,7 @@ fn move_camera(
     let held = |key| f32::from(keys.pressed(key));
     let direction = Vec2::new(held(KeyD) - held(KeyA), held(KeyW) - held(KeyS));
     *position += direction.normalize_or_zero() * 480.0 * time.delta_secs();
+    let limit = Vec2::splat(CAMERA_LIMIT);
+    *position = position.clamp(-limit, limit);
     camera.translation = position.round().extend(0.0);
 }

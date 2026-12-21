@@ -11,7 +11,7 @@ fn generation(c: &mut Criterion) {
     let mut group = c.benchmark_group("generation");
     group.throughput(Throughput::Elements(1));
     group.bench_function("origin_default", |b| {
-        b.iter(|| black_box(generate(black_box(&settings), 0, 0)));
+        b.iter(|| black_box(generate(black_box(&settings), 0, 0).unwrap()));
     });
 
     // The initial streaming footprint at the origin, traversed in row order.
@@ -21,7 +21,7 @@ fn generation(c: &mut Criterion) {
             b.iter(|| {
                 for y in -2..=2 {
                     for x in -2..=2 {
-                        black_box(generate(black_box(&settings), x, y));
+                        black_box(generate(black_box(&settings), x, y).unwrap());
                     }
                 }
             });
