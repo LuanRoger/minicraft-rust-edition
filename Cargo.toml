@@ -4,12 +4,36 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
-debug-tools = ["dep:bevy_egui"]
+default = ["game"]
+game = ["dep:bevy", "dep:image"]
+debug-tools = ["game", "dep:bevy_egui", "dep:tracing", "dep:tracing-log", "dep:tracing-subscriber"]
 
 [dependencies]
-bevy = { version = "0.20.1", default-features = false, features = ["2d"] }
+bevy = { version = "0.20.1", optional = true, default-features = false, features = ["2d"] }
 bevy_egui = { version = "0.43.2", optional = true, default-features = false, features = ["render", "default_fonts"] }
 fastnoise-lite = "1.1.1"
+image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
+tracing = { version = "0.1", optional = true }
+tracing-log = { version = "0.2", optional = true }
+tracing-subscriber = { version = "0.3", optional = true, default-features = false, features = ["fmt", "registry"] }
+
+[dev-dependencies]
+criterion = { version = "0.8.2", default-features = false }
+dhat = "0.3.3"
+
+[[bin]]
+name = "minicraft-rust-edition"
+path = "src/main.rs"
+required-features = ["game"]
+bench = false
+
+[[bench]]
+name = "generation"
+harness = false
+
+[[bench]]
+name = "generation_memory"
+harness = false
 
 [profile.dev]
 debug = 0
