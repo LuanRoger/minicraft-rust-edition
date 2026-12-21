@@ -1,4 +1,6 @@
 mod atlas;
+pub mod presentation;
+pub use presentation::TerrainCamera;
 #[cfg(test)]
 mod tests;
 mod transitions;
@@ -13,15 +15,17 @@ pub(crate) const TILE_SIZE: u32 = 16;
 pub(crate) const CHUNK_SIZE: f32 = SIDE as f32 * TILE_SIZE as f32;
 const HALF: u32 = TILE_SIZE / 2;
 const GRID: u32 = SIDE as u32 * 2;
+pub(crate) const CHUNK_TILE_TEXTURE: &str = "terrain chunk tile data";
 // Each material has four interior quadrants followed by a 3x3 border sheet.
 const WATER: u16 = 0;
 const GRASS: u16 = 13;
 const SAND: u16 = 26;
-const ROCK: u16 = 39;
-const ROCK_CORNER: u16 = 52;
-const WATER_ON_SAND: u16 = 56;
+// Sand borders retain the first four cells of the 3×3 sheet.
+const ROCK: u16 = SAND + 4 + 4;
+const ROCK_CORNER: u16 = ROCK + 13;
+const WATER_ON_SAND: u16 = ROCK_CORNER + 4;
 const SAND_ON_GRASS: u16 = WATER_ON_SAND + 9;
-const WATER_ON_GRASS: u16 = SAND_ON_GRASS + 9;
+const WATER_ON_GRASS: u16 = SAND_ON_GRASS + 4;
 const PLANTS: u16 = WATER_ON_GRASS + 9;
 const WHITE: u16 = PLANTS + 7 * 4;
 

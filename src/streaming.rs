@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 const MAX_PENDING: usize = 4;
 const RADIUS: i32 = 2;
 const CAPACITY: usize = (2 * RADIUS + 1).pow(2) as usize;
+pub(crate) const CAMERA_LIMIT: f32 = (world::CHUNK_LIMIT - RADIUS) as f32 * CHUNK_SIZE;
 
 #[derive(Resource, Default, Clone, Copy)]
 pub(crate) struct WorldConfig {
@@ -28,7 +29,7 @@ pub(crate) struct WorldConfig {
 pub(crate) struct Stream {
     center: Option<IVec2>,
     pub(crate) loaded: HashMap<IVec2, (Entity, world::Chunk)>,
-    pending: HashMap<IVec2, Task<PreparedChunk>>,
+    pending: HashMap<IVec2, Task<Result<PreparedChunk, world::GenerationError>>>,
     pub(crate) generated: u64,
     #[cfg(feature = "debug-tools")]
     pub(crate) chunk_timings: debug::ChunkTimings,
@@ -41,29 +42,36 @@ struct PreparedChunk {
     elapsed: Duration,
 }
 
-fn prepare(config: WorldConfig, position: IVec2) -> PreparedChunk {
+fn prepare(config: WorldConfig, position: IVec2) -> Result<PreparedChunk, world::GenerationError> {
     #[cfg(feature = "debug-tools")]
     let start = Instant::now();
-    let chunk = world::generate(&config.settings, position.x, position.y);
+    let chunk = world::generate(&config.settings, position.x, position.y)?;
     #[cfg(feature = "debug-tools")]
     let elapsed = start.elapsed();
     let tiles = rendering::tile_image(&chunk, config.elevation_view);
-    PreparedChunk {
+    Ok(PreparedChunk {
         chunk,
         tiles,
         #[cfg(feature = "debug-tools")]
         elapsed,
-    }
+    })
 }
 
 pub(crate) fn stream_chunks(
     mut commands: Commands,
-    camera: Single<&Transform, With<Camera2d>>,
+    camera: Single<&Transform, With<rendering::TerrainCamera>>,
     config: Res<WorldConfig>,
     mut stream: ResMut<Stream>,
     mut renderer: rendering::ChunkRenderer,
 ) {
-    let focus = camera.translation.truncate() / CHUNK_SIZE;
+    if let Err(error) = config.settings.validate() {
+        if config.is_changed() {
+            error!("Cannot stream terrain: {error}");
+        }
+        return;
+    }
+    let limit = Vec2::splat(CAMERA_LIMIT);
+    let focus = camera.translation.truncate().clamp(-limit, limit) / CHUNK_SIZE;
     let center = focus.floor().as_ivec2();
     #[cfg(feature = "debug-tools")]
     if config.is_changed() {
@@ -106,8 +114,13 @@ impl Stream {
 
     fn apply_ready(&mut self, commands: &mut Commands, renderer: &mut rendering::ChunkRenderer) {
         self.pending.retain(|&p, task| {
-            let Some(ready) = check_ready(task) else {
-                return true;
+            let ready = match check_ready(task) {
+                None => return true,
+                Some(Ok(ready)) => ready,
+                Some(Err(error)) => {
+                    error!("Cannot prepare chunk {p}: {error}");
+                    return false;
+                }
             };
             let origin = (p.as_vec2() + 0.5) * CHUNK_SIZE;
             let entity = commands

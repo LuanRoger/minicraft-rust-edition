@@ -1,4 +1,7 @@
-use super::{Chunk, Row, SIDE, STRIDE, Settings, Terrain, classify, vegetation::plant_at};
+use super::{
+    CHUNK_LIMIT, Chunk, GenerationError, OCTAVES, Row, SIDE, STRIDE, Settings, Terrain, classify,
+    vegetation::plant_at,
+};
 use fastnoise_lite::{DomainWarpType, FastNoiseLite, FractalType, NoiseType};
 
 struct Ground {
@@ -13,7 +16,7 @@ impl Ground {
         noise.set_noise_type(Some(NoiseType::OpenSimplex2));
         noise.set_frequency(Some(settings.frequency));
         noise.set_fractal_type(Some(FractalType::FBm));
-        noise.set_fractal_octaves(Some(4));
+        noise.set_fractal_octaves(Some(OCTAVES));
         noise.set_fractal_lacunarity(Some(2.0));
         noise.set_fractal_gain(Some(0.5));
 
@@ -35,7 +38,14 @@ impl Ground {
     }
 }
 
-pub fn generate(settings: &Settings, x: i32, y: i32) -> Chunk {
+/// Generates a chunk, rejecting invalid settings or coordinates outside
+/// `-CHUNK_LIMIT..=CHUNK_LIMIT` before sampling.
+pub fn generate(settings: &Settings, x: i32, y: i32) -> Result<Chunk, GenerationError> {
+    settings.validate()?;
+    let bounds = -CHUNK_LIMIT..=CHUNK_LIMIT;
+    if !bounds.contains(&x) || !bounds.contains(&y) {
+        return Err(GenerationError::ChunkOutOfRange { x, y });
+    }
     let ground = Ground::new(settings);
     let (left, bottom) = (x * SIDE - 1, y * SIDE - 1);
     let mut rows = Vec::with_capacity(STRIDE);
@@ -53,7 +63,7 @@ pub fn generate(settings: &Settings, x: i32, y: i32) -> Chunk {
     if settings.vegetation > 0.0 {
         populate(&mut rows, &ground, settings, left, bottom);
     }
-    Chunk { rows }
+    Ok(Chunk { rows })
 }
 
 fn populate(rows: &mut [Row], ground: &Ground, settings: &Settings, left: i32, bottom: i32) {

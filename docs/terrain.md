@@ -13,6 +13,29 @@ amplitude 12 precedes four octaves of OpenSimplex2 fBm at frequency 0.021,
 lacunarity 2 and gain 0.5. The fixed mapping `(noise + 1) / 2` is clamped to
 the unit interval. These settings are provisional.
 
+### Generator input limits
+
+`world::generate` returns `Result<Chunk, GenerationError>` and checks inputs
+before allocating or sampling. F3 uses the same bounds.
+
+| Input | Accepted values |
+|---|---|
+| Seed | `−2,147,483,648` through `2,147,483,643` inclusive (`i32::MAX - 4` leaves room for the four fBm seed increments) |
+| Chunk X and Y | `−1,000,000` through `1,000,000` inclusive per axis |
+| Noise and warp frequencies | `0.0` through `0.1` |
+| Warp strength | `0.0` through `64.0` |
+| Vegetation density | `0.0` through `2.0` |
+| Terrain thresholds | In `[0, 1]`, in nondecreasing order; equal thresholds are allowed |
+
+The coordinate and frequency caps leave room for signed tile arithmetic,
+neighbor samples, and FastNoiseLite's internal lattice indices at the
+highest octave. The game camera stops two chunks inside the generation
+limits so the full 5 × 5 region fits. These are arithmetic bounds, not a
+guarantee of visual precision: `f32` stops reliably distinguishing adjacent
+integer positions beyond `2²⁴`. This happens at roughly 16,384 chunks for
+render-space pixels and 262,144 chunks for generation-space tiles; visible
+degradation can occur earlier.
+
 Vegetation uses a separate seed for a low-frequency forest field and a
 coordinate hash for placement. Trees grow on grass and cacti on sand.
 Only local priority minima in a 3 × 3 neighborhood can become trees or
@@ -37,6 +60,13 @@ is cumulative for the session.
 `src/rendering/transitions.rs` assembles each 16 × 16 tile from four 8 × 8 quadrants
 using the supplied Minicraft+ PNGs. The 24 × 24 border sheets provide edges
 and outside corners. Rock uses an additional sheet for inside corners.
+Rock connectivity is an eight-bit mask starting at east and proceeding
+counterclockwise. A diagonal requires both adjacent sides. The 47 resulting
+masks select the existing shaded quadrants; diagonal contact alone never
+joins rocks. Mixed shorelines retain their layered rules. Only sand edges
+use packed orientation flags: the right edge mirrors the left and the
+bottom row rotates the top row 180°. Both dirt and grass backgrounds are
+tested pixel-for-pixel against the full sheets.
 Water borders reveal sand or grass, and sand borders reveal grass. Other
 cutouts show dirt. Plant sprites are composited onto their ground sprites
 once when the tileset loads, so they use the same chunk mesh. Elevation
@@ -52,10 +82,34 @@ and request `RenderAssetUsages::RENDER_WORLD` for each packed image.
 The engine can release CPU pixel storage after extraction. The shared
 tileset remains writable for animation. Future edits should regenerate
 affected textures, including neighboring chunks when edge data changes.
+F2 shows live chunk image and tilemap material counts from Bevy's asset
+stores. At a settled 25-chunk view, expect 25 of each, plus the shared atlas
+and mesh. Counts can briefly exceed the settled values while Bevy processes
+dropped handles. These counts do not measure driver allocations or VRAM.
 
-The camera retains fractional motion and rounds
-its displayed position. Very wide views over 4096 pixels may show the edge of
+### Presentation
+
+The camera retains fractional motion and rounds its displayed position.
+Direct mode maps one world pixel to one physical pixel. Both modes align
+the world origin to a pixel boundary on odd-sized windows to avoid sampling
+mirrored textures at texel boundaries. Very wide direct views over 4096 pixels may show the edge of
 the loaded region. Floating-point precision limits travel far from the origin.
+
+By default, pixel-grid mode renders the terrain camera to an adaptive nearest-filtered
+target. A second camera presents the sprite on a separate layer. The
+integer scale is based on a 480 × 270 reference size, with a minimum of 1×.
+The target grows or shrinks to cover the physical window, changing the
+visible terrain area instead of adding black bars. Target dimensions are
+rounded up to even numbers for pixel alignment, so fewer than two scaled
+pixels per axis are cropped. Egui stays on the window camera.
+Pass `--direct` to use direct rendering instead.
+
+F3 draws a north-up 192 × 192 preview of the nine central loaded chunks.
+Each pixel represents one terrain type or a linear grayscale elevation;
+unloaded chunks appear dark. The texture updates on a change of center,
+preview mode or resident chunk entity, including replacements after
+regeneration. No extra chunks are requested. The displayed CPU time covers
+drawing and queuing the egui texture update, excluding GPU work.
 
 ## Validation
 
@@ -70,7 +124,10 @@ cargo test --locked --features debug-tools
 
 The generator-only test run needs no Bevy or graphics libraries. The full
 test runs exercise the streaming and regeneration systems in a headless Bevy
-app and test the packed terrain tiles separately. See [the benchmark baseline](benchmarks.md)
+app with `AssetPlugin` active. The asset lifetime test crosses eight chunks
+and returns, regenerates twice, and verifies that retired images and materials
+are freed while the shared mesh and atlas survive. The packed terrain tiles
+are tested separately. See [the benchmark baseline](benchmarks.md)
 for release measurements.
 
 For an interactive check, cross the origin and several 1024-pixel boundaries

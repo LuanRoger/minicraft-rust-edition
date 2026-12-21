@@ -4,7 +4,42 @@ mod tests;
 mod vegetation;
 
 pub use generation::generate;
+use std::{fmt, ops::RangeInclusive};
+
 pub const SIDE: i32 = 64;
+const OCTAVES: i32 = 4;
+// FastNoiseLite increments the seed after every octave, including the last.
+pub const SEEDS: RangeInclusive<i32> = i32::MIN..=i32::MAX - OCTAVES;
+// Leave ample headroom for tile offsets and FastNoiseLite's signed lattice
+// indices at the maximum frequencies, skew and octave scale.
+pub const CHUNK_LIMIT: i32 = 1_000_000;
+pub const NOISE_FREQUENCY: RangeInclusive<f32> = 0.0..=0.1;
+pub const WARP_STRENGTH: RangeInclusive<f32> = 0.0..=64.0;
+pub const VEGETATION_DENSITY: RangeInclusive<f32> = 0.0..=2.0;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum GenerationError {
+    SeedOutOfRange(i32),
+    ChunkOutOfRange { x: i32, y: i32 },
+    InvalidSetting(&'static str),
+}
+
+impl fmt::Display for GenerationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::SeedOutOfRange(seed) => write!(f, "seed {seed} is outside {SEEDS:?}"),
+            Self::ChunkOutOfRange { x, y } => {
+                write!(
+                    f,
+                    "chunk ({x}, {y}) is outside ±{CHUNK_LIMIT} on either axis"
+                )
+            }
+            Self::InvalidSetting(reason) => f.write_str(reason),
+        }
+    }
+}
+
+impl std::error::Error for GenerationError {}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
@@ -14,6 +49,51 @@ pub struct Settings {
     pub warp_strength: f32,
     pub thresholds: [f32; 4],
     pub vegetation: f32,
+}
+
+impl Settings {
+    pub fn validate(&self) -> Result<(), GenerationError> {
+        if !SEEDS.contains(&self.seed) {
+            return Err(GenerationError::SeedOutOfRange(self.seed));
+        }
+        for (value, range, message) in [
+            (
+                self.frequency,
+                NOISE_FREQUENCY,
+                "Frequency must be in 0–0.1.",
+            ),
+            (
+                self.warp_frequency,
+                NOISE_FREQUENCY,
+                "Warp frequency must be in 0–0.1.",
+            ),
+            (
+                self.warp_strength,
+                WARP_STRENGTH,
+                "Warp strength must be in 0–64.",
+            ),
+            (
+                self.vegetation,
+                VEGETATION_DENSITY,
+                "Vegetation density must be in 0–2.",
+            ),
+        ] {
+            if !range.contains(&value) {
+                return Err(GenerationError::InvalidSetting(message));
+            }
+        }
+        if self
+            .thresholds
+            .iter()
+            .any(|value| !(0.0..=1.0).contains(value))
+            || !self.thresholds.is_sorted()
+        {
+            return Err(GenerationError::InvalidSetting(
+                "Thresholds must be in 0–1 and in ascending order.",
+            ));
+        }
+        Ok(())
+    }
 }
 
 impl Default for Settings {

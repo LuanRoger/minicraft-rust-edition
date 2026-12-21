@@ -1,31 +1,41 @@
 use super::*;
+mod preview;
+use crate::world::{CHUNK_LIMIT, NOISE_FREQUENCY, SEEDS, VEGETATION_DENSITY, WARP_STRENGTH};
 
 #[derive(Default)]
 pub(super) struct Inspector {
     visible: bool,
     draft: WorldConfig,
+    preview: preview::Preview,
 }
 
 pub(super) fn panel(
     mut contexts: EguiContexts,
     keys: Res<ButtonInput<KeyCode>>,
     mut inspector: Local<Inspector>,
-    camera: Single<&Transform, With<Camera2d>>,
+    camera: Single<&Transform, With<crate::rendering::TerrainCamera>>,
     stream: Res<Stream>,
     mut config: ResMut<WorldConfig>,
     mut overlay: ResMut<ChunkOverlay>,
 ) -> Result {
-    let Inspector { visible, draft } = &mut *inspector;
+    let Inspector {
+        visible,
+        draft,
+        preview,
+    } = &mut *inspector;
     if !toggle(&keys, KeyCode::F3, visible) {
         return Ok(());
     }
     egui::Window::new("Terrain inspector (F3)")
         .open(visible)
+        .default_height(640.)
+        .vscroll(true)
         .show(contexts.ctx_mut()?, |ui| {
             let pos = camera.translation;
             ui.label(format!("Camera: {:.0}, {:.0} px", pos.x, pos.y));
             let chunk = (pos.truncate() / CHUNK_SIZE).floor().as_ivec2();
             ui.label(format!("Chunk: {}, {}", chunk.x, chunk.y));
+            ui.small(format!("Generator bounds: ±{CHUNK_LIMIT} chunks per axis"));
             ui.checkbox(&mut overlay.0, "Chunk boundaries");
             ui.label(format!("Seed: {}", config.settings.seed));
             ui.label(format!(
@@ -38,18 +48,20 @@ pub(super) fn panel(
             let settings = &mut draft.settings;
             ui.add(
                 egui::DragValue::new(&mut settings.seed)
-                    .range(-1_000_000_000..=1_000_000_000)
+                    .range(SEEDS)
                     .prefix("Seed: "),
             );
-            ui.add(egui::Slider::new(&mut settings.frequency, 0.001..=0.1).text("Frequency"));
+            ui.add(egui::Slider::new(&mut settings.frequency, NOISE_FREQUENCY).text("Frequency"));
             ui.add(
-                egui::Slider::new(&mut settings.warp_frequency, 0.001..=0.1).text("Warp frequency"),
+                egui::Slider::new(&mut settings.warp_frequency, NOISE_FREQUENCY)
+                    .text("Warp frequency"),
             );
             ui.add(
-                egui::Slider::new(&mut settings.warp_strength, 0.0..=64.0).text("Warp strength"),
+                egui::Slider::new(&mut settings.warp_strength, WARP_STRENGTH).text("Warp strength"),
             );
             ui.add(
-                egui::Slider::new(&mut settings.vegetation, 0.0..=2.0).text("Vegetation density"),
+                egui::Slider::new(&mut settings.vegetation, VEGETATION_DENSITY)
+                    .text("Vegetation density"),
             );
             for (limit, label) in settings
                 .thresholds
@@ -58,17 +70,19 @@ pub(super) fn panel(
             {
                 ui.add(egui::Slider::new(limit, 0.0..=1.0).text(label));
             }
-            let valid = settings.thresholds.is_sorted();
+            let validation = settings.validate();
             ui.checkbox(&mut draft.elevation_view, "Elevation view");
-            if !valid {
-                ui.label("Thresholds must be in ascending order.");
+            if let Err(error) = &validation {
+                ui.label(error.to_string());
             }
             if ui
-                .add_enabled(valid, egui::Button::new("Regenerate"))
+                .add_enabled(validation.is_ok(), egui::Button::new("Regenerate"))
                 .clicked()
             {
                 *config = *draft;
             }
+            ui.separator();
+            preview.show(ui, &stream, chunk);
         });
     Ok(())
 }

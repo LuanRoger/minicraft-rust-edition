@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn chunk_storage_keeps_one_margin_and_no_per_tile_alignment_gaps() {
-    let chunk = generate(&Settings::default(), 0, 0);
+    let chunk = generate(&Settings::default(), 0, 0).unwrap();
     let fields = size_of::<f32>() + size_of::<Terrain>() + size_of::<Option<Plant>>();
     assert_eq!(Chunk::BYTES_PER_CELL, fields);
     assert_eq!(
@@ -27,8 +27,8 @@ fn plants_respect_terrain_and_spacing_including_chunk_edges() {
             thresholds: limits,
             ..Default::default()
         };
-        let chunk = generate(&settings, -1, -1);
-        let east = generate(&settings, 0, -1);
+        let chunk = generate(&settings, -1, -1).unwrap();
+        let east = generate(&settings, 0, -1).unwrap();
         let mut count = 0;
         for y in 0..SIDE {
             assert_eq!(chunk.tile(SIDE, y), east.tile(0, y));
@@ -55,7 +55,7 @@ fn plants_respect_terrain_and_spacing_including_chunk_edges() {
 #[test]
 fn vegetation_does_not_change_the_ground_or_cover_edges() {
     let settings = Settings::default();
-    let plants = generate(&settings, 0, 0);
+    let plants = generate(&settings, 0, 0).unwrap();
     let bare = generate(
         &Settings {
             vegetation: 0.0,
@@ -63,7 +63,8 @@ fn vegetation_does_not_change_the_ground_or_cover_edges() {
         },
         0,
         0,
-    );
+    )
+    .unwrap();
     assert_ne!(plants, bare);
     for y in 0..SIDE {
         for x in 0..SIDE {
@@ -85,10 +86,10 @@ fn vegetation_does_not_change_the_ground_or_cover_edges() {
 #[test]
 fn padding_matches_neighbors_across_both_axes_at_zero() {
     let settings = Settings::default();
-    let sw = generate(&settings, -1, -1);
-    let east = generate(&settings, 0, -1);
-    let north = generate(&settings, -1, 0);
-    let northeast = generate(&settings, 0, 0);
+    let sw = generate(&settings, -1, -1).unwrap();
+    let east = generate(&settings, 0, -1).unwrap();
+    let north = generate(&settings, -1, 0).unwrap();
+    let northeast = generate(&settings, 0, 0).unwrap();
     for i in 0..SIDE {
         assert_eq!(sw.tile(SIDE, i), east.tile(0, i));
         assert_eq!(sw.tile(SIDE - 1, i), east.tile(-1, i));
@@ -102,11 +103,11 @@ fn padding_matches_neighbors_across_both_axes_at_zero() {
 #[test]
 fn generation_is_independent_of_order() {
     let settings = Settings::default();
-    let a = generate(&settings, -1, 0);
-    let b = generate(&settings, 0, -1);
+    let a = generate(&settings, -1, 0).unwrap();
+    let b = generate(&settings, 0, -1).unwrap();
     assert_ne!(a, b);
-    assert_eq!(b, generate(&settings, 0, -1));
-    assert_eq!(a, generate(&settings, -1, 0));
+    assert_eq!(b, generate(&settings, 0, -1).unwrap());
+    assert_eq!(a, generate(&settings, -1, 0).unwrap());
 }
 
 #[test]
@@ -120,15 +121,15 @@ fn thresholds_are_lower_inclusive() {
 #[test]
 fn changing_seed_changes_elevation_but_reclassifying_preserves_it() {
     let mut settings = Settings::default();
-    let original = generate(&settings, 0, 0);
+    let original = generate(&settings, 0, 0).unwrap();
     settings.thresholds = [0.0; 4];
-    let rock = generate(&settings, 0, 0);
+    let rock = generate(&settings, 0, 0).unwrap();
     for (a, b) in original.rows.iter().zip(&rock.rows) {
         assert_eq!(a.elevation, b.elevation);
         assert_eq!(b.terrain, [Terrain::Rock; STRIDE]);
     }
     settings.seed += 1;
-    assert_ne!(rock, generate(&settings, 0, 0));
+    assert_ne!(rock, generate(&settings, 0, 0).unwrap());
 }
 
 #[test]
@@ -137,7 +138,7 @@ fn changing_noise_parameters_resamples_a_normalized_field() {
         seed: -73,
         ..Default::default()
     };
-    let original = generate(&settings, -3, 2);
+    let original = generate(&settings, -3, 2).unwrap();
     for changed in [
         Settings {
             frequency: 0.045,
@@ -152,7 +153,7 @@ fn changing_noise_parameters_resamples_a_normalized_field() {
             ..settings
         },
     ] {
-        let chunk = generate(&changed, -3, 2);
+        let chunk = generate(&changed, -3, 2).unwrap();
         assert!(
             chunk
                 .rows
@@ -167,5 +168,93 @@ fn changing_noise_parameters_resamples_a_normalized_field() {
                 .zip(&original.rows)
                 .any(|(a, b)| a.elevation != b.elevation)
         );
+    }
+}
+
+#[test]
+fn supported_endpoints_generate_with_maximum_noise_settings() {
+    for seed in [*SEEDS.start(), *SEEDS.end()] {
+        let settings = Settings {
+            seed,
+            frequency: *NOISE_FREQUENCY.end(),
+            warp_frequency: *NOISE_FREQUENCY.end(),
+            warp_strength: *WARP_STRENGTH.end(),
+            thresholds: [0.0, 0.0, 0.0, 1.0],
+            vegetation: *VEGETATION_DENSITY.end(),
+        };
+        for edge in [-CHUNK_LIMIT, CHUNK_LIMIT] {
+            let chunk = generate(&settings, edge, edge).unwrap();
+            let neighbor = generate(&settings, edge - edge.signum(), edge).unwrap();
+            let (same_x, neighbor_x) = if edge < 0 { (SIDE, 0) } else { (-1, SIDE - 1) };
+            for y in -1..=SIDE {
+                assert_eq!(chunk.tile(same_x, y), neighbor.tile(neighbor_x, y));
+            }
+            assert!(
+                chunk
+                    .rows
+                    .iter()
+                    .flat_map(|row| &row.elevation)
+                    .all(|e| (0.0..=1.0).contains(e))
+            );
+            assert!(
+                chunk
+                    .rows
+                    .iter()
+                    .flat_map(|row| &row.plants)
+                    .any(Option::is_some)
+            );
+        }
+    }
+}
+
+#[test]
+fn rejects_input_outside_supported_ranges() {
+    let settings = Settings::default();
+    for seed in [*SEEDS.end() + 1, i32::MAX] {
+        assert_eq!(
+            generate(&Settings { seed, ..settings }, 0, 0),
+            Err(GenerationError::SeedOutOfRange(seed))
+        );
+    }
+    for (x, y) in [
+        (-CHUNK_LIMIT - 1, 0),
+        (0, CHUNK_LIMIT + 1),
+        (i32::MIN, i32::MAX),
+    ] {
+        assert_eq!(
+            generate(&settings, x, y),
+            Err(GenerationError::ChunkOutOfRange { x, y })
+        );
+    }
+    for invalid in [
+        Settings {
+            frequency: f32::NAN,
+            ..settings
+        },
+        Settings {
+            warp_frequency: 1.0,
+            ..settings
+        },
+        Settings {
+            warp_strength: f32::INFINITY,
+            ..settings
+        },
+        Settings {
+            vegetation: -1.0,
+            ..settings
+        },
+        Settings {
+            thresholds: [0.4, 0.2, 0.5, 0.8],
+            ..settings
+        },
+        Settings {
+            thresholds: [0.0, 0.2, 0.5, 1.1],
+            ..settings
+        },
+    ] {
+        assert!(matches!(
+            generate(&invalid, 0, 0),
+            Err(GenerationError::InvalidSetting(_))
+        ));
     }
 }

@@ -95,10 +95,12 @@ pub(super) fn build_tileset() -> Result<(Image, Vec<Vec<u8>>)> {
         sheet!("grass", 16, 16),
         sheet!("grass_border", 24, 24),
         sheet!("sand", 16, 16),
-        sheet!("sand_border", 24, 24),
-        sheet!("rock", 16, 16),
-        sheet!("rock_border", 24, 24),
     ] {
+        data.extend(layers(&sheet, &dirt));
+    }
+    let sand_border = sheet!("sand_border", 24, 24);
+    data.extend_from_slice(&layers(&sand_border, &dirt)[..4 * layer_bytes]);
+    for sheet in [sheet!("rock", 16, 16), sheet!("rock_border", 24, 24)] {
         data.extend(layers(&sheet, &dirt));
     }
     // The sheet points each inside corner toward the center. Turn each
@@ -112,7 +114,7 @@ pub(super) fn build_tileset() -> Result<(Image, Vec<Vec<u8>>)> {
     let sand = sheet!("sand", 16, 16);
     let grass = sheet!("grass", 16, 16);
     data.extend(layers(&sheet!("water_border", 24, 24), &sand));
-    data.extend(layers(&sheet!("sand_border", 24, 24), &grass));
+    data.extend_from_slice(&layers(&sand_border, &grass)[..4 * layer_bytes]);
     data.extend(layers(&sheet!("water_border", 24, 24), &grass));
     for (plant, mut ground, sprite) in [
         (Plant::Oak, grass.clone(), sheet!("oak", 16, 16)),
@@ -140,6 +142,35 @@ pub(super) fn build_tileset() -> Result<(Image, Vec<Vec<u8>>)> {
         RenderAssetUsages::default(),
     );
     Ok((image, water_frames))
+}
+
+#[test]
+fn oriented_sand_matches_every_authored_border_pixel() -> Result {
+    use bevy::sprite_render::TileOrientation;
+    let (atlas, _) = build_tileset().unwrap();
+    let pixels = atlas.data.unwrap();
+    let sheet = sheet!("sand_border", 24, 24);
+    for (base, ground) in [
+        (SAND + 4, sheet!("dirt", 16, 16)),
+        (SAND_ON_GRASS, sheet!("grass", 16, 16)),
+    ] {
+        let baked = layers(&sheet, &ground);
+        for offset in [0, 1, 2, 3, 5, 6, 7, 8] {
+            let tile = transitions::sand_border(base, offset);
+            for i in 0..64 {
+                let source = match tile.orientation {
+                    TileOrientation::Default => i,
+                    TileOrientation::MirrorH => i ^ 7,
+                    TileOrientation::Rotate180 => 63 - i,
+                    _ => unreachable!(),
+                };
+                let a = 4 * (64 * usize::from(tile.tileset_index) + source);
+                let b = 4 * (64 * usize::from(offset) + i);
+                assert_eq!(pixels[a..a + 4], baked[b..b + 4]);
+            }
+        }
+    }
+    Ok(())
 }
 
 pub fn load_tileset(

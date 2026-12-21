@@ -44,11 +44,11 @@ fn main() {
         "{:<26} {:>6} {:>12} {:>12} {:>12} {:>12}",
         "Workload", "Allocs", "Allocated", "Peak live", "Retained", "After drop"
     );
-    measure("Origin (retained)", || generate(&settings, 0, 0));
+    measure("Origin (retained)", || generate(&settings, 0, 0).unwrap());
     measure("Region (one at a time)", || {
         for i in 0..REGION_CHUNKS {
             let (x, y) = region_coordinates(i);
-            black_box(generate(&settings, x, y));
+            black_box(generate(&settings, x, y).unwrap());
         }
     });
     for (name, settings) in [
@@ -58,7 +58,7 @@ fn main() {
         measure(name, || {
             std::array::from_fn::<_, REGION_CHUNKS, _>(|i| {
                 let (x, y) = region_coordinates(i);
-                generate(&settings, x, y)
+                generate(&settings, x, y).unwrap()
             })
         });
     }
