@@ -75,6 +75,10 @@ and request `RenderAssetUsages::RENDER_WORLD` for each packed image.
 The engine can release CPU pixel storage after extraction. The shared
 tileset remains writable for animation. Future edits should regenerate
 affected textures, including neighboring chunks when edge data changes.
+F2 shows live chunk image and tilemap material counts from Bevy's asset
+stores. At a settled 25-chunk view, expect 25 of each, plus the shared atlas
+and mesh. Counts can briefly exceed the settled values while Bevy processes
+dropped handles. These counts do not measure driver allocations or VRAM.
 
 The camera retains fractional motion and rounds
 its displayed position. Very wide views over 4096 pixels may show the edge of
@@ -93,7 +97,10 @@ cargo test --locked --features debug-tools
 
 The generator-only test run needs no Bevy or graphics libraries. The full
 test runs exercise the streaming and regeneration systems in a headless Bevy
-app and test the packed terrain tiles separately. See [the benchmark baseline](benchmarks.md)
+app with `AssetPlugin` active. The asset lifetime test crosses eight chunks
+and returns, regenerates twice, and verifies that retired images and materials
+are freed while the shared mesh and atlas survive. The packed terrain tiles
+are tested separately. See [the benchmark baseline](benchmarks.md)
 for release measurements.
 
 For an interactive check, cross the origin and several 1024-pixel boundaries

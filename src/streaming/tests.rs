@@ -1,38 +1,46 @@
 use super::*;
+use bevy::asset::AssetPlugin;
 use bevy::sprite_render::{MeshMaterial2d, TilemapChunkMaterial};
 use std::time::{Duration, Instant};
 
-fn update_until(app: &mut App, done: impl Fn(&Stream) -> bool) {
+fn update_until(app: &mut App, done: impl Fn(&World, &Stream) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         app.update();
         let stream = app.world().resource::<Stream>();
         assert!(stream.pending.len() <= MAX_PENDING);
         assert!(stream.loaded.len() + stream.pending.len() <= CAPACITY);
-        if done(stream) {
+        if done(app.world(), stream) {
             return;
         }
-        assert!(Instant::now() < deadline, "chunk streaming did not settle");
+        assert!(
+            Instant::now() < deadline,
+            "stream or render assets did not settle"
+        );
         // Give the chunk workers time to finish before checking again.
         std::thread::sleep(Duration::from_millis(1));
     }
 }
 
-#[test]
-fn crossing_zero_unloads_chunks_and_regeneration_rejects_old_results() {
-    // Run the real streaming systems without a GPU or window.
+fn streaming_app() -> (App, Entity) {
+    // Install asset tracking and its deferred frees without starting a GPU or window.
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
-        .init_resource::<Assets<Image>>()
-        .init_resource::<Assets<Mesh>>()
-        .init_resource::<Assets<TilemapChunkMaterial>>()
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Mesh>()
+        .init_asset::<TilemapChunkMaterial>()
         .init_resource::<WorldConfig>()
         .init_resource::<Stream>()
         .add_systems(Startup, rendering::load_tileset)
         .add_systems(Update, stream_chunks);
     let camera = app.world_mut().spawn(Camera2d).id();
+    (app, camera)
+}
 
-    update_until(&mut app, |stream| stream.loaded.len() == CAPACITY);
+#[test]
+fn crossing_zero_unloads_chunks_and_regeneration_rejects_old_results() {
+    let (mut app, camera) = streaming_app();
+    update_until(&mut app, |_, stream| stream.loaded.len() == CAPACITY);
     let retired = app.world().resource::<Stream>().loaded[&IVec2::new(2, 0)].0;
     // A camera move within this chunk must leave the settled region untouched.
     app.world_mut()
@@ -87,7 +95,7 @@ fn crossing_zero_unloads_chunks_and_regeneration_rejects_old_results() {
             .all(|&entity| app.world().get_entity(entity).is_err())
     );
 
-    update_until(&mut app, |stream| stream.loaded.len() == CAPACITY);
+    update_until(&mut app, |_, stream| stream.loaded.len() == CAPACITY);
     let stream = app.world().resource::<Stream>();
     assert_eq!(stream.generated, generated_before + CAPACITY as u64);
     assert!(stream.pending.is_empty());
@@ -127,7 +135,7 @@ fn crossing_zero_unloads_chunks_and_regeneration_rejects_old_results() {
         .get_mut::<Transform>(camera)
         .unwrap()
         .translation = Vec3::new(-2.0 * CAMERA_LIMIT, 2.0 * CAMERA_LIMIT, 0.0);
-    update_until(&mut app, |stream| stream.loaded.len() == CAPACITY);
+    update_until(&mut app, |_, stream| stream.loaded.len() == CAPACITY);
     let stream = app.world().resource::<Stream>();
     let corner = IVec2::new(-world::CHUNK_LIMIT, world::CHUNK_LIMIT);
     assert!(stream.loaded.contains_key(&corner));
@@ -137,4 +145,80 @@ fn crossing_zero_unloads_chunks_and_regeneration_rejects_old_results() {
             && p.y <= corner.y
             && p.y >= corner.y - 2 * RADIUS
     }));
+}
+
+fn assets_settled(world: &World, stream: &Stream) -> bool {
+    stream.loaded.len() == CAPACITY
+        && stream.pending.is_empty()
+        && world.resource::<Assets<Image>>().len() == CAPACITY + 1 // Shared atlas
+        && world.resource::<Assets<TilemapChunkMaterial>>().len() == CAPACITY
+        && world.resource::<Assets<Mesh>>().len() == 1
+}
+
+#[test]
+fn chunk_assets_are_reclaimed_after_travel_and_regeneration() {
+    let (mut app, camera) = streaming_app();
+    update_until(&mut app, assets_settled);
+
+    // Record IDs without retaining any strong handles to the old assets.
+    let world = app.world();
+    let original_mesh = world.resource::<Assets<Mesh>>().ids().next().unwrap();
+    let original_images: Vec<_> = world.resource::<Assets<Image>>().ids().collect();
+    let original_materials: Vec<_> = world
+        .resource::<Assets<TilemapChunkMaterial>>()
+        .ids()
+        .collect();
+    let atlas_id = world
+        .resource::<Assets<TilemapChunkMaterial>>()
+        .iter()
+        .next()
+        .unwrap()
+        .1
+        .tileset
+        .id();
+
+    // Cross eight chunk boundaries outbound and the same eight on the way back.
+    for x in (1..=8).chain((0..8).rev()) {
+        app.world_mut()
+            .get_mut::<Transform>(camera)
+            .unwrap()
+            .translation
+            .x = -x as f32 * CHUNK_SIZE;
+        update_until(&mut app, assets_settled);
+    }
+    for seed in [-73, world::Settings::default().seed] {
+        app.world_mut().resource_mut::<WorldConfig>().settings.seed = seed;
+        update_until(&mut app, assets_settled);
+    }
+
+    let world = app.world();
+    let images = world.resource::<Assets<Image>>();
+    let materials = world.resource::<Assets<TilemapChunkMaterial>>();
+    assert!(images.get(atlas_id).is_some());
+    assert!(
+        world
+            .resource::<Assets<Mesh>>()
+            .get(original_mesh)
+            .is_some()
+    );
+    assert!(
+        original_images
+            .into_iter()
+            .filter(|&id| id != atlas_id)
+            .all(|id| images.get(id).is_none())
+    );
+    assert!(
+        original_materials
+            .into_iter()
+            .all(|id| materials.get(id).is_none())
+    );
+    assert_eq!(
+        images
+            .iter()
+            .filter(
+                |(_, image)| image.texture_descriptor.label == Some(rendering::CHUNK_TILE_TEXTURE)
+            )
+            .count(),
+        CAPACITY
+    );
 }

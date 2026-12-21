@@ -1,4 +1,8 @@
-use crate::{Stream, rendering::Tileset, world};
+use crate::{
+    Stream,
+    rendering::{CHUNK_TILE_TEXTURE, Tileset},
+    world,
+};
 use bevy::{
     diagnostic::{DiagnosticsStore, SystemInformationDiagnosticsPlugin as System},
     ecs::system::SystemParam,
@@ -78,6 +82,16 @@ impl MemoryAssets<'_, '_> {
             "Shared atlas and water frames: {}",
             kib(shared_pixels)
         ));
+        let chunk_images = self
+            .images
+            .iter()
+            .filter(|(_, image)| image.texture_descriptor.label == Some(CHUNK_TILE_TEXTURE))
+            .count();
+        ui.label(format!(
+            "Live assets: {chunk_images} chunk images · {} tilemap materials",
+            self.materials.len(),
+        ))
+        .on_hover_text("Counts in Bevy's asset stores, including assets awaiting deferred cleanup. They do not measure GPU memory.");
         ui.small("Buffer sizes exclude pending tasks, allocator overhead and GPU memory.");
     }
 }

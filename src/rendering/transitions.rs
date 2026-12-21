@@ -81,6 +81,7 @@ pub fn tile_image(chunk: &Chunk, elevation_view: bool) -> Image {
     let mut packed = Vec::<PackedTileData>::with_capacity((GRID * GRID) as usize);
     visit_tiles(chunk, elevation_view, |tile| packed.push(tile.into()));
     let mut image = make_chunk_tile_data_image(&UVec2::splat(GRID), &packed);
+    image.texture_descriptor.label = Some(CHUNK_TILE_TEXTURE);
     image.asset_usage = RenderAssetUsages::RENDER_WORLD;
     image
 }

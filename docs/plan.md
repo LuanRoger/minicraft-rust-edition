@@ -29,7 +29,7 @@ the initial baseline and follow-up optimization results.
   boundary and align F3 with the same limits. Test the edges for FastNoiseLite
   octave seed arithmetic, signed chunk-to-tile conversion, and neighbor
   samples. Distinguish arithmetic limits from visual precision limits.
-- [ ] **Render asset lifetime:** Keep the current packed chunk renderer.
+- [x] **Render asset lifetime:** Keep the current packed chunk renderer.
   Exercise repeated streaming and regeneration with Bevy's asset lifecycle
   active. Check that chunk image and material counts settle after sustained
   travel and returning to the start, allowing for deferred frees. Track

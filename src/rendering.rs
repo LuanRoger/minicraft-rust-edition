@@ -13,6 +13,7 @@ pub(crate) const TILE_SIZE: u32 = 16;
 pub(crate) const CHUNK_SIZE: f32 = SIDE as f32 * TILE_SIZE as f32;
 const HALF: u32 = TILE_SIZE / 2;
 const GRID: u32 = SIDE as u32 * 2;
+pub(crate) const CHUNK_TILE_TEXTURE: &str = "terrain chunk tile data";
 // Each material has four interior quadrants followed by a 3x3 border sheet.
 const WATER: u16 = 0;
 const GRASS: u16 = 13;
