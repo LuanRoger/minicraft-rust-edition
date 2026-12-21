@@ -1,0 +1,3 @@
+[submodule "reference/minicraft-plus-revived"]
+	path = reference/minicraft-plus-revived
+	url = git@github.com-personal:MinicraftPlus/minicraft-plus-revived.git
