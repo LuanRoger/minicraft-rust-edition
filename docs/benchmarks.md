@@ -1,4 +1,7 @@
-# Phase 1.4 terrain generation baseline
+# Terrain generation benchmarks
+
+For the latest results see [the optimization comparison](#optimization-comparison).
+The original Phase 1.4 measurements below are retained for reference.
 
 The Criterion benchmark calls the same `world::generate` function as the game.
 Run it with default features disabled to build only the generator:
@@ -17,7 +20,7 @@ of `--save-baseline phase-1-4`. The named baseline is stored locally under
   gain `0.5`) and OpenSimplex2 domain warp (frequency `0.012`, amplitude `12`).
 - Terrain thresholds `[0.28, 0.40, 0.46, 0.80]`. Vegetation density is `1.0`
   unless explicitly disabled (`0.0`).
-- Each 64 × 64 chunk samples 68 × 68 elevation values including padding.
+- In the original baseline each 64 × 64 chunk sampled 68 × 68 elevation values including padding.
   The 25-chunk case traverses `[-2, 2] × [-2, 2]` in row order, with 102,400
   interior tiles and 115,600 elevation samples per iteration.
 - Timings include generator setup, allocation, terrain and plant placement,
@@ -75,7 +78,7 @@ reserves 32 KiB for interior tiles and about 4.1 KiB for its two padding
 rings. Vegetation state is stored inline, so disabling placement changes
 generation time without shrinking the buffers.
 
-## In-game memory
+## Original in-game memory
 
 F2 reports Bevy's sampled process RSS and the highest RSS in its recent
 history. The CPU buffer breakdown uses reserved capacity for currently loaded
@@ -86,5 +89,79 @@ memory; it excludes pending tasks, allocator overhead, and GPU allocations.
 At 25 loaded chunks the running debug build reported about **13.44 MiB**
 of tracked CPU buffers: **0.88 MiB** world tiles, **9.38 MiB** render tile
 records, **3.13 MiB** chunk texture backing, and **60 KiB** shared pixels.
-If reducing retained CPU buffers becomes a priority, the render tile records
-are the largest measured component.
+
+## Optimization comparison
+
+December 21, 2026, same hardware, toolchain, CPU affinity, settings and
+Criterion sampling as above. The **before** measurements were taken after
+splitting the modules, with the generation algorithm from `afb5718`.
+The following commands save a local baseline on the old code and then
+compare the changed code against it. Run the heap benchmark on both revisions.
+
+```sh
+# Before changes
+CRITERION_HOME=target/criterion taskset -c 2 cargo bench --locked --no-default-features --bench generation -- --save-baseline refactor
+# After changes
+CRITERION_HOME=target/criterion taskset -c 2 cargo bench --locked --no-default-features --bench generation -- --baseline refactor
+```
+
+| Serial generation | Before (95% CI) | After (95% CI) | Time reduction¹ |
+|---|---:|---:|---:|
+| Origin | 392.32 µs (391.20–393.85) | 355.09 µs (354.52–355.76) | 9.5% |
+| 25 chunks | 10.823 ms (10.813–10.836) | 10.051 ms (10.045–10.061) | 7.1% |
+| 25 chunks, bare | 9.499 ms (9.482–9.521) | 9.062 ms (9.042–9.090) | 4.6% |
+
+¹ Ratios of displayed time estimates. A second full run measured 361.93 µs,
+10.136 ms and 9.047 ms respectively. Criterion reported an improvement in
+all three cases on both runs. These measurements cover the CPU generator only.
+
+The generator initially sampled 4,624 cells per chunk. It now stores 4,356
+and samples additional neighbors only for plant candidates along the margin.
+Forest noise is skipped for sand and for grass cells that fail the spacing
+test. A short intermediate run with compact rows and lazy border sampling
+measured 10.397 ms for the default region before moving the spacing test
+ahead of the forest sample. The existing Bevy task pool already runs
+independent chunks, so this change adds no second worker pool.
+
+A temporary release comparison against `afb5718` checked every exposed
+tile including the margin in the 25-chunk region for seeds `42`, `-73`, `0`
+and `1024`, at vegetation densities `0`, `1` and `2`. All 1,306,800 samples
+matched for elevation bits, terrain and vegetation.
+
+### Heap and live buffers
+
+| Dhat workload | Allocations | Allocated bytes | Peak live bytes | Retained bytes | After drop |
+|---|---:|---:|---:|---:|---:|
+| Origin | 1 | 26,136 | 26,136 | 26,136 | 0 |
+| Region, one at a time | 25 | 653,400 | 26,136 | 0 | 0 |
+| Region, retained | 25 | 653,400 | 653,400 | 653,400 | 0 |
+| Bare region, retained | 25 | 653,400 | 653,400 | 653,400 | 0 |
+
+The pre-change heap run reproduced the Phase 1.4 figures. Separating the
+fields within each row removes the alignment gaps between tiles (8 to 6
+bytes per stored cell). Together with the smaller margin this reduces
+retained world heap by **29.3%** with one allocation per chunk.
+
+| F2 tracked CPU buffers, 25 settled chunks | Phase 1.4 | After |
+|---|---:|---:|
+| World tiles | 903.1 KiB | 638.1 KiB |
+| Editable tile records | 9,600 KiB | 0 KiB |
+| Packed chunk pixels retained after extraction | 3,200 KiB | 0 KiB |
+| Shared atlas and water frames | 60 KiB | 36 KiB |
+| Total | 13,763.1 KiB | 674.1 KiB |
+
+The running debug build showed a **95.1% reduction in tracked CPU buffers**
+after extraction. Workers pack static chunk images directly for Bevy's
+tilemap material, avoiding persistent editable records. The renderer takes
+ownership of the chunk pixels. The atlas reserves its final size up front.
+These changes leave GPU texture storage in use. The table excludes transient
+worker allocations, engine overhead and other process memory; it does not
+establish an equivalent reduction in RSS, VRAM or frame time.
+
+### Build scope
+
+Replacing Bevy's `2d` feature bundle with the required window, task, logging
+and sprite rendering features reduced distinct normal dependency names on
+Linux from 350 to 282 (`cargo tree --locked -e normal --prefix none | cut -d' ' -f1 | sort -u | wc -l`).
+Gizmos and system diagnostics are enabled by `debug-tools`. No clean build
+time comparison was made.

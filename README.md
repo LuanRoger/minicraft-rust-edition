@@ -35,15 +35,8 @@ The default renderer embeds the supplied Minicraft+ terrain PNGs from
 `resources/assets/textures/tile/` at compile time. Rebuild after editing them.
 The reference checkout is optional for both building and running.
 
-## Phase 1 milestones
+## Project documentation
 
-1. **Terrain preview:** deterministic generation, streamed chunks,
-   pixel-aligned camera, connected terrain sprites, animated water and optional inspector.
-2. **Surface detail:** seeded trees, ferns, flowers and cacti, layered
-   shorelines, and a live chunk boundary overlay.
-3. **Diagnostics:** hardware, frame and chunk generation history, render
-   timings, and a filtered log console.
-4. **Tests and benchmarks:** headless streaming and regeneration tests, plus
-   [release baselines for terrain generation time and heap usage](docs/benchmarks.md).
-
-See [terrain design](docs/terrain.md) for the current limits and test procedure.
+- [Plan and milestones](docs/plan.md)
+- [Terrain design and validation](docs/terrain.md)
+- [Generation time and memory measurements](docs/benchmarks.md)

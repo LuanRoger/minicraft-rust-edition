@@ -1,10 +1,12 @@
 # Terrain preview
 
-`src/world.rs` takes immutable settings and signed chunk coordinates. A chunk
-contains 64 × 64 tiles plus two rings of padding. Each tile stores
-elevation, terrain and an optional plant. The outer ring supplies ground
-neighbors for plant placement in the inner ring. Adjacent chunks sample the same global coordinates in
-their overlapping margins, so a shoreline can be drawn before its neighbor loads.
+`world::generate` takes immutable settings and signed chunk coordinates.
+Each 64 × 64 chunk retains one neighbor ring. Within each row, elevation,
+terrain and optional plants occupy separate contiguous arrays in one chunk
+allocation. `Chunk::tile` returns a `Tile` value. A plant candidate in the
+margin can require a ground sample outside the stored ring; only those
+samples are computed on demand. Overlapping margins use global coordinates
+and remain independent of which chunks have loaded.
 
 The default seed is 42. OpenSimplex2 domain warping at frequency 0.012 and
 amplitude 12 precedes four octaves of OpenSimplex2 fBm at frequency 0.021,
@@ -20,16 +22,19 @@ can fill gaps. All plants require matching ground on the four cardinal sides.
 The density slider scales candidate probabilities; doubling it does not
 guarantee twice as many plants. Zero disables placement.
 
-`src/main.rs` keeps a 5 × 5 region around the camera, scheduling up to four
+`src/streaming.rs` keeps a 5 × 5 region around the camera, scheduling up to four
 tasks in order of distance to chunk centers. Each worker generates the data
-and prepares tile indices. The main thread retains the data and spawns one Bevy `TilemapChunk`
-per chunk. Regeneration drops pending handles and removes loaded chunks.
+and packs a tile texture. The main thread retains the world data and spawns
+one entity per chunk with a shared rectangle mesh and Bevy's
+`TilemapChunkMaterial`. Regeneration drops pending handles and removes loaded
+chunks. Streaming skips eviction and scheduling once the region is complete
+until the camera crosses a chunk boundary or settings change.
 The F2 performance panel reports the last, mean and peak generation times
 over up to 128 applied chunks for the active settings. The timings exclude
 tile selection, task scheduling and GPU upload. The generated count in F3
 is cumulative for the session.
 
-`src/rendering.rs` assembles each 16 × 16 tile from four 8 × 8 quadrants
+`src/rendering/transitions.rs` assembles each 16 × 16 tile from four 8 × 8 quadrants
 using the supplied Minicraft+ PNGs. The 24 × 24 border sheets provide edges
 and outside corners. Rock uses an additional sheet for inside corners.
 Water borders reveal sand or grass, and sand borders reveal grass. Other
@@ -39,6 +44,14 @@ view skips all plant sprites. Both water depths connect, with a darker
 tint for deep water. The shared texture array cycles through eight water
 frames at six frames per second. Sheet names, sizes and timing are fixed
 for this pack; the renderer does not parse arbitrary resource pack metadata.
+
+The [Bevy tilemap example](https://bevy.org/examples/2d-rendering/tilemap-chunk/)
+uses editable tile records. Our terrain is static until regeneration, so
+we use Bevy's `PackedTileData` and `make_chunk_tile_data_image` directly
+and request `RenderAssetUsages::RENDER_WORLD` for each packed image.
+The engine can release CPU pixel storage after extraction. The shared
+tileset remains writable for animation. Future edits should regenerate
+affected textures, including neighboring chunks when edge data changes.
 
 The camera retains fractional motion and rounds
 its displayed position. Very wide views over 4096 pixels may show the edge of

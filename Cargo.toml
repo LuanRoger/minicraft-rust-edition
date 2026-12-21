@@ -6,10 +6,16 @@ edition = "2024"
 [features]
 default = ["game"]
 game = ["dep:bevy", "dep:image"]
-debug-tools = ["game", "dep:bevy_egui", "dep:tracing", "dep:tracing-log", "dep:tracing-subscriber"]
+debug-tools = [
+    "game", "bevy/bevy_gizmos_render", "bevy/sysinfo_plugin",
+    "dep:bevy_egui", "dep:tracing", "dep:tracing-log", "dep:tracing-subscriber",
+]
 
 [dependencies]
-bevy = { version = "0.20.1", optional = true, default-features = false, features = ["2d"] }
+bevy = { version = "0.20.1", optional = true, default-features = false, features = [
+    "std", "async_executor", "multi_threaded", "bevy_log",
+    "bevy_winit", "x11", "wayland", "webgl2", "bevy_sprite_render",
+] }
 bevy_egui = { version = "0.43.2", optional = true, default-features = false, features = ["render", "default_fonts"] }
 fastnoise-lite = "1.1.1"
 image = { version = "0.25", optional = true, default-features = false, features = ["png"] }

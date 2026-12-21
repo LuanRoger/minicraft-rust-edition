@@ -1,0 +1,91 @@
+use super::{Chunk, Row, SIDE, STRIDE, Settings, Terrain, classify, vegetation::plant_at};
+use fastnoise_lite::{DomainWarpType, FastNoiseLite, FractalType, NoiseType};
+
+struct Ground {
+    noise: FastNoiseLite,
+    warp: FastNoiseLite,
+    thresholds: [f32; 4],
+}
+
+impl Ground {
+    fn new(settings: &Settings) -> Self {
+        let mut noise = FastNoiseLite::with_seed(settings.seed);
+        noise.set_noise_type(Some(NoiseType::OpenSimplex2));
+        noise.set_frequency(Some(settings.frequency));
+        noise.set_fractal_type(Some(FractalType::FBm));
+        noise.set_fractal_octaves(Some(4));
+        noise.set_fractal_lacunarity(Some(2.0));
+        noise.set_fractal_gain(Some(0.5));
+
+        let mut warp = FastNoiseLite::with_seed(settings.seed ^ 0x571a);
+        warp.set_domain_warp_type(Some(DomainWarpType::OpenSimplex2));
+        warp.set_frequency(Some(settings.warp_frequency));
+        warp.set_domain_warp_amp(Some(settings.warp_strength));
+        Self {
+            noise,
+            warp,
+            thresholds: settings.thresholds,
+        }
+    }
+
+    fn sample(&self, x: i32, y: i32) -> (f32, Terrain) {
+        let (u, v) = self.warp.domain_warp_2d(x as f32, y as f32);
+        let elevation = (self.noise.get_noise_2d(u, v) * 0.5 + 0.5).clamp(0.0, 1.0);
+        (elevation, classify(elevation, self.thresholds))
+    }
+}
+
+pub fn generate(settings: &Settings, x: i32, y: i32) -> Chunk {
+    let ground = Ground::new(settings);
+    let (left, bottom) = (x * SIDE - 1, y * SIDE - 1);
+    let mut rows = Vec::with_capacity(STRIDE);
+    for y in bottom..bottom + STRIDE as i32 {
+        let mut row = Row {
+            elevation: [0.0; STRIDE],
+            terrain: [Terrain::DeepWater; STRIDE],
+            plants: [None; STRIDE],
+        };
+        for col in 0..STRIDE {
+            (row.elevation[col], row.terrain[col]) = ground.sample(left + col as i32, y);
+        }
+        rows.push(row);
+    }
+    if settings.vegetation > 0.0 {
+        populate(&mut rows, &ground, settings, left, bottom);
+    }
+    Chunk { rows }
+}
+
+fn populate(rows: &mut [Row], ground: &Ground, settings: &Settings, left: i32, bottom: i32) {
+    let mut forest = FastNoiseLite::with_seed(settings.seed ^ 0x4f21);
+    forest.set_frequency(Some(0.035));
+    for row in 0..STRIDE {
+        for col in 0..STRIDE {
+            let terrain = rows[row].terrain[col];
+            if !matches!(terrain, Terrain::Grass | Terrain::Sand) {
+                continue;
+            }
+            let x = left + col as i32;
+            let y = bottom + row as i32;
+            let Some(plant) = plant_at(settings, &forest, terrain, x, y) else {
+                continue;
+            };
+            // Only a plant candidate in the margin can require another ground sample.
+            let same_ground = |(dx, dy): (i32, i32)| {
+                let (i, j) = ((col as i32 + dx) as usize, (row as i32 + dy) as usize);
+                let neighbor = if i < STRIDE && j < STRIDE {
+                    rows[j].terrain[i]
+                } else {
+                    ground.sample(x + dx, y + dy).1
+                };
+                neighbor == terrain
+            };
+            if [(0, 1), (0, -1), (1, 0), (-1, 0)]
+                .into_iter()
+                .all(same_ground)
+            {
+                rows[row].plants[col] = Some(plant);
+            }
+        }
+    }
+}

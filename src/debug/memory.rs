@@ -3,20 +3,13 @@ use bevy::{
     diagnostic::{DiagnosticsStore, SystemInformationDiagnosticsPlugin as System},
     ecs::system::SystemParam,
     prelude::*,
-    sprite_render::{MeshMaterial2d, TileData, TilemapChunkMaterial, TilemapChunkTileData},
+    sprite_render::{MeshMaterial2d, TilemapChunkMaterial},
 };
 use bevy_egui::egui;
 
 #[derive(SystemParam)]
 pub(super) struct MemoryAssets<'w, 's> {
-    chunks: Query<
-        'w,
-        's,
-        (
-            &'static TilemapChunkTileData,
-            &'static MeshMaterial2d<TilemapChunkMaterial>,
-        ),
-    >,
+    chunks: Query<'w, 's, &'static MeshMaterial2d<TilemapChunkMaterial>>,
     tileset: Res<'w, Tileset>,
     materials: Res<'w, Assets<TilemapChunkMaterial>>,
     images: Res<'w, Assets<Image>>,
@@ -44,29 +37,27 @@ impl MemoryAssets<'_, '_> {
         }
 
         let mut world_bytes = 0;
-        let mut render_tiles = 0;
         let mut texture_pixels = 0;
         for (entity, chunk) in stream.loaded.values() {
             world_bytes += chunk.allocated_tile_bytes();
-            if let Ok((tile_data, material)) = self.chunks.get(*entity) {
-                render_tiles += tile_data.capacity() * size_of::<Option<TileData>>();
-                if let Some(image) = self
+            if let Ok(material) = self.chunks.get(*entity)
+                && let Some(image) = self
                     .materials
                     .get(&material.0)
                     .and_then(|material| self.images.get(&material.tile_data))
                     .and_then(|image| image.data.as_ref())
-                {
-                    texture_pixels += image.capacity();
-                }
+            {
+                texture_pixels += image.capacity();
             }
         }
 
         let shared_pixels = self.tileset.cpu_pixel_bytes(&self.images);
-        let interior =
-            stream.loaded.len() * (world::SIDE * world::SIDE) as usize * size_of::<world::Tile>();
+        let interior = stream.loaded.len()
+            * (world::SIDE * world::SIDE) as usize
+            * world::Chunk::BYTES_PER_CELL;
         ui.label(format!(
             "Tracked CPU buffers: {} · {} loaded chunks",
-            kib(world_bytes + render_tiles + texture_pixels + shared_pixels),
+            kib(world_bytes + texture_pixels + shared_pixels),
             stream.loaded.len()
         ));
         ui.label(format!(
@@ -76,11 +67,13 @@ impl MemoryAssets<'_, '_> {
             kib(world_bytes - interior),
         ))
         .on_hover_text(format!(
-            "{} bytes per tile: elevation, terrain, plant and layout padding.",
-            size_of::<world::Tile>(),
+            "{} bytes per stored tile: elevation, terrain and plant.",
+            world::Chunk::BYTES_PER_CELL,
         ));
-        ui.label(format!("Render tile records: {}", kib(render_tiles)));
-        ui.label(format!("Chunk texture backing: {}", kib(texture_pixels)));
+        ui.label(format!(
+            "Chunk pixels awaiting upload: {}",
+            kib(texture_pixels)
+        ));
         ui.label(format!(
             "Shared atlas and water frames: {}",
             kib(shared_pixels)

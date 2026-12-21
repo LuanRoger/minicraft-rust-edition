@@ -1,5 +1,6 @@
 use super::*;
-use bevy::sprite_render::{TilemapChunkMaterial, TilemapChunkMeshCache};
+use bevy::sprite_render::{MeshMaterial2d, TilemapChunkMaterial};
+use std::time::{Duration, Instant};
 
 fn update_until(app: &mut App, done: impl Fn(&Stream) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -19,13 +20,12 @@ fn update_until(app: &mut App, done: impl Fn(&Stream) -> bool) {
 
 #[test]
 fn crossing_zero_unloads_chunks_and_regeneration_rejects_old_results() {
-    // Run the real streaming systems and tilemap insertion hooks without a GPU or window.
+    // Run the real streaming systems without a GPU or window.
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
         .init_resource::<Assets<Image>>()
         .init_resource::<Assets<Mesh>>()
         .init_resource::<Assets<TilemapChunkMaterial>>()
-        .init_resource::<TilemapChunkMeshCache>()
         .init_resource::<WorldConfig>()
         .init_resource::<Stream>()
         .add_systems(Startup, rendering::load_tileset)
@@ -34,6 +34,18 @@ fn crossing_zero_unloads_chunks_and_regeneration_rejects_old_results() {
 
     update_until(&mut app, |stream| stream.loaded.len() == CAPACITY);
     let retired = app.world().resource::<Stream>().loaded[&IVec2::new(2, 0)].0;
+    // A camera move within this chunk must leave the settled region untouched.
+    app.world_mut()
+        .get_mut::<Transform>(camera)
+        .unwrap()
+        .translation
+        .x = 20.0;
+    app.update();
+    let settled = app.world().resource::<Stream>();
+    assert_eq!(settled.generated, CAPACITY as u64);
+    assert_eq!(settled.loaded.len(), CAPACITY);
+    assert!(settled.pending.is_empty());
+    assert_eq!(app.world().resource::<Assets<Mesh>>().len(), 1);
 
     // One pixel west of zero belongs to chunk -1, not chunk 0.
     app.world_mut()
@@ -83,12 +95,30 @@ fn crossing_zero_unloads_chunks_and_regeneration_rejects_old_results() {
         for x in -RADIUS - 1..=RADIUS - 1 {
             let (entity, chunk) = &stream.loaded[&IVec2::new(x, y)];
             assert_eq!(*chunk, world::generate(&settings, x, y));
-            let actual = app.world().get::<TilemapChunkTileData>(*entity).unwrap();
-            let expected = rendering::tile_data(chunk, true);
-            assert!(actual.iter().zip(expected.iter()).all(|(a, b)| {
-                let (a, b) = (a.as_ref().unwrap(), b.as_ref().unwrap());
-                a.tileset_index == b.tileset_index && a.color == b.color
-            }));
+            assert!(
+                app.world()
+                    .get::<bevy::sprite_render::TilemapChunkTileData>(*entity)
+                    .is_none()
+            );
+            let material = app
+                .world()
+                .get::<MeshMaterial2d<TilemapChunkMaterial>>(*entity)
+                .unwrap();
+            let material = app
+                .world()
+                .resource::<Assets<TilemapChunkMaterial>>()
+                .get(&material.0)
+                .unwrap();
+            let image = app
+                .world()
+                .resource::<Assets<Image>>()
+                .get(&material.tile_data)
+                .unwrap();
+            assert_eq!(
+                image.asset_usage,
+                bevy::asset::RenderAssetUsages::RENDER_WORLD
+            );
+            assert_eq!(image.data, rendering::tile_image(chunk, true).data);
         }
     }
 }
