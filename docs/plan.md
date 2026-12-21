@@ -45,8 +45,8 @@ the initial baseline and follow-up optimization results.
 | [Pixel Grid Snapping](https://bevy.org/examples/2d-rendering/pixel-grid-snap/) | **Prototype against direct rendering.** Render terrain to a low-resolution target and present it at integer scale with nearest filtering; keep egui at window resolution. Define letterboxing and behavior for windows smaller than the target. Test moving across chunks, resizing, and HiDPI scaling; compare render-pass timings and retain the current path until the comparison is done. |
 | [CPU Drawing](https://bevy.org/examples/2d-rendering/cpu-draw/) | **Use for diagnostics.** The example edits `Image` pixels from the CPU; we already build atlas and chunk image data on the CPU. Try a small, bounded F3 terrain/elevation preview built from loaded chunk data and refreshed only when the viewed data changes. Measure its buffer size and update cost. Keep the packed renderer for gameplay terrain rather than uploading full RGBA chunk images. |
 
-Completed the 1.6 prototypes. Direct rendering remains the default;
-`--pixel-grid` enables the integer-scaled target. The packed path uses
+Completed the 1.6 prototypes. The adaptive integer-scaled target is the
+default; `--direct` selects the direct-rendering fallback. The packed path uses
 oriented sand borders and rock blob masks. F3 includes a cached CPU preview.
 See [terrain presentation](terrain.md#presentation) and the
 [measurements](benchmarks.md#terrain-presentation).

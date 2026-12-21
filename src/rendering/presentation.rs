@@ -19,12 +19,16 @@ pub struct Screen {
 #[derive(Component)]
 pub(crate) struct Canvas;
 
+fn pixel_grid_enabled(args: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>) -> bool {
+    !args.into_iter().any(|arg| arg.as_ref() == "--direct")
+}
+
 pub fn setup(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
     #[cfg(feature = "debug-tools")] mut egui: ResMut<bevy_egui::EguiGlobalSettings>,
 ) {
-    let grid = std::env::args_os().any(|arg| arg == "--pixel-grid");
+    let grid = pixel_grid_enabled(std::env::args_os());
     let mut screen = commands.spawn((Camera2d, Msaa::Off, Screen { grid }));
     #[cfg(feature = "debug-tools")]
     {
@@ -60,6 +64,13 @@ pub fn setup(
         RenderTarget::Image(handle.clone().into()),
     ));
     commands.spawn((Canvas, Sprite::from_image(handle), layer));
+}
+
+#[test]
+fn pixel_grid_is_default_with_direct_fallback() {
+    assert!(pixel_grid_enabled(["game"]));
+    assert!(pixel_grid_enabled(["game", "--pixel-grid"]));
+    assert!(!pixel_grid_enabled(["game", "--direct"]));
 }
 
 fn grid_layout(size: UVec2) -> (u32, UVec2) {

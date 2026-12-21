@@ -193,8 +193,8 @@ One run per mode. The probe summed both cameras' latest opaque and
 upscaling entries under their shared diagnostic paths, plus the canvas
 pass when present. Asynchronous readings may repeat. These are selected
 pass durations, excluding presentation waits and unrelated work. The extra
-target has 518,400 bytes of BGRA8 texels before driver overhead. Direct
-rendering stays the default. Captures at the start and end showed uniform
+target has 518,400 bytes of BGRA8 texels before driver overhead. At the time
+direct rendering was the default. Captures at the start and end showed uniform
 2 × 2 pixel blocks and matching static terrain in the central direct crop.
 The same checks passed with a 2× window scale override.
 

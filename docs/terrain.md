@@ -95,13 +95,14 @@ the world origin to a pixel boundary on odd-sized windows to avoid sampling
 mirrored textures at texel boundaries. Very wide direct views over 4096 pixels may show the edge of
 the loaded region. Floating-point precision limits travel far from the origin.
 
-`--pixel-grid` renders the terrain camera to an adaptive nearest-filtered
+By default, pixel-grid mode renders the terrain camera to an adaptive nearest-filtered
 target. A second camera presents the sprite on a separate layer. The
 integer scale is based on a 480 × 270 reference size, with a minimum of 1×.
 The target grows or shrinks to cover the physical window, changing the
 visible terrain area instead of adding black bars. Target dimensions are
 rounded up to even numbers for pixel alignment, so fewer than two scaled
 pixels per axis are cropped. Egui stays on the window camera.
+Pass `--direct` to use direct rendering instead.
 
 F3 draws a north-up 192 × 192 preview of the nine central loaded chunks.
 Each pixel represents one terrain type or a linear grayscale elevation;

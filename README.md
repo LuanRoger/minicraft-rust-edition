@@ -9,14 +9,15 @@ Use stable Rust (1.97.1 or later) and the [Bevy Linux dependencies](https://gith
 
 ```sh
 cargo run --locked
-cargo run --locked -- --pixel-grid
+cargo run --locked -- --direct
 cargo run --locked --features debug-tools
 ```
 
 - **WASD** pans the camera. Coordinates are in world pixels, with north positive.
-- Direct rendering is the default. Append `-- --pixel-grid` to either build
-  to try an adaptive, integer-scaled view that fills the window. The visible
-  terrain area changes with the window size. Debug windows stay at window resolution.
+- Pixel-grid rendering is the default: its adaptive, integer-scaled view fills
+  the window, with the visible terrain area changing as the window resizes.
+  Append `-- --direct` to either build to use direct rendering instead. Debug
+  windows stay at window resolution.
 - With `debug-tools` enabled, **F1** toggles Hardware, **F2** Performance,
   **F3** the Terrain Inspector, **F4** Rendering, and **F5** the Log Console.
   The windows can stay open
