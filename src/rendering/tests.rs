@@ -85,3 +85,60 @@ fn water_depth_changes_tint_without_creating_a_shoreline() {
     assert!(tiles.iter().any(|tile| tile.color != Color::WHITE));
     assert!(tiles.iter().any(|tile| tile.color == Color::WHITE));
 }
+
+#[test]
+fn rock_quadrants_sample_adjacent_chunks_across_zero() {
+    let settings = Settings {
+        thresholds: [0., 0., 0., 0.5],
+        ..default()
+    };
+    let chunks = [-1, 0].map(|y| [-1, 0].map(|x| generate(&settings, x, y).unwrap()));
+    // Read the neighbor's interior independently of the packed chunk's padding.
+    let rock = |x: i32, y: i32| {
+        chunks[(y.div_euclid(SIDE) + 1) as usize][(x.div_euclid(SIDE) + 1) as usize]
+            .tile(x.rem_euclid(SIDE), y.rem_euclid(SIDE))
+            .terrain
+            == crate::world::Terrain::Rock
+    };
+    let mut checked = 0;
+    for cy in [-1, 0] {
+        for cx in [-1, 0] {
+            let tiles = tile_data(&chunks[(cy + 1) as usize][(cx + 1) as usize], false);
+            for i in 1..SIDE - 1 {
+                for (x, y) in [
+                    (if cx < 0 { -1 } else { 0 }, cy * SIDE + i),
+                    (cx * SIDE + i, if cy < 0 { -1 } else { 0 }),
+                ] {
+                    if !rock(x, y) {
+                        continue;
+                    }
+                    for (row, dy) in [(0, 1), (1, -1)] {
+                        for (col, dx) in [(0, -1), (1, 1)] {
+                            let expected = match (rock(x + dx, y), rock(x, y + dy)) {
+                                (true, true) => {
+                                    (if rock(x + dx, y + dy) {
+                                        ROCK
+                                    } else {
+                                        ROCK_CORNER
+                                    }) + row * 2
+                                        + col
+                                }
+                                (true, false) => ROCK + 5 + row * 6,
+                                (false, true) => ROCK + 7 + col * 2,
+                                (false, false) => ROCK + 4 + row * 6 + col * 2,
+                            };
+                            let tx = 2 * x.rem_euclid(SIDE) + i32::from(col);
+                            let ty = 2 * y.rem_euclid(SIDE) + 1 - i32::from(row);
+                            assert_eq!(
+                                tiles[(ty * GRID as i32 + tx) as usize].tileset_index,
+                                expected
+                            );
+                            checked += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked > 0);
+}

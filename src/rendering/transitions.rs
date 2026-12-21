@@ -3,7 +3,7 @@ use crate::world::{Chunk, Terrain};
 use bevy::{
     asset::RenderAssetUsages,
     prelude::*,
-    sprite_render::{PackedTileData, TileData, make_chunk_tile_data_image},
+    sprite_render::{PackedTileData, TileData, TileOrientation, make_chunk_tile_data_image},
 };
 
 fn material(terrain: Terrain) -> u16 {
@@ -15,7 +15,79 @@ fn material(terrain: Terrain) -> u16 {
     }
 }
 
-fn quadrant(chunk: &Chunk, x: i32, y: i32, dx: i32, dy: i32) -> TileData {
+pub(super) fn sand_border(base: u16, offset: u16) -> TileData {
+    let (index, orientation) = match offset {
+        0..=3 => (offset, TileOrientation::Default),
+        5 => (3, TileOrientation::MirrorH),
+        6..=8 => (8 - offset, TileOrientation::Rotate180),
+        _ => unreachable!("sand interior uses its own sheet"),
+    };
+    let mut tile = TileData::from_tileset_index(base + index);
+    tile.orientation = orientation;
+    tile
+}
+
+// Counterclockwise from east. Only keep diagonals flanked by two connections.
+const NEIGHBORS: [(i32, i32); 8] = [
+    (1, 0),
+    (1, 1),
+    (0, 1),
+    (-1, 1),
+    (-1, 0),
+    (-1, -1),
+    (0, -1),
+    (1, -1),
+];
+
+fn blob(raw: u8) -> u8 {
+    let sides = raw & 0x55;
+    sides | (raw & sides.rotate_left(1) & sides.rotate_right(1))
+}
+
+fn rock_layer(mask: u8, col: u16, row: u16) -> u16 {
+    let horizontal = if col == 0 { 1 << 4 } else { 1 };
+    let vertical = if row == 0 { 1 << 2 } else { 1 << 6 };
+    let diagonal = 1 << [3, 1, 5, 7][usize::from(row * 2 + col)];
+    if mask & (horizontal | vertical) == (horizontal | vertical) {
+        let layer = if mask & diagonal == 0 {
+            ROCK_CORNER
+        } else {
+            ROCK
+        };
+        return layer + row * 2 + col;
+    }
+    let bx = if mask & horizontal != 0 { 1 } else { col * 2 };
+    let by = if mask & vertical != 0 { 1 } else { row * 2 };
+    ROCK + 4 + by * 3 + bx
+}
+
+#[test]
+fn all_blob_masks_match_the_original_rock_quadrants() {
+    let mut masks = std::collections::HashSet::new();
+    for raw in 0..=u8::MAX {
+        let mask = blob(raw);
+        masks.insert(mask);
+        for (q, (x, y, corner)) in [(16, 4, 8), (1, 4, 2), (16, 64, 32), (1, 64, 128)]
+            .into_iter()
+            .enumerate()
+        {
+            let q = q as u16;
+            let col = q % 2;
+            let row = q / 2;
+            let expected = match (raw & x != 0, raw & y != 0) {
+                (true, true) if raw & corner == 0 => ROCK_CORNER + q,
+                (true, true) => ROCK + q,
+                (true, false) => ROCK + 4 + row * 6 + 1,
+                (false, true) => ROCK + 4 + 3 + col * 2,
+                (false, false) => ROCK + 4 + row * 6 + col * 2,
+            };
+            assert_eq!(rock_layer(mask, col, row), expected);
+        }
+    }
+    assert_eq!(masks.len(), 47);
+}
+
+fn quadrant(chunk: &Chunk, x: i32, y: i32, dx: i32, dy: i32, rock_mask: u8) -> TileData {
     let cell = chunk.tile(x, y);
     let terrain = cell.terrain;
     let base = material(terrain);
@@ -25,15 +97,15 @@ fn quadrant(chunk: &Chunk, x: i32, y: i32, dx: i32, dy: i32) -> TileData {
     if let Some(plant) = cell.plant {
         return TileData::from_tileset_index(plant_layer(plant) + row * 2 + col);
     }
+    if base == ROCK {
+        return TileData::from_tileset_index(rock_layer(rock_mask, col, row));
+    }
     // Only one side draws each edge: water over land, sand over grass.
     let horizontal = material(chunk.tile(x + dx, y).terrain);
     let vertical = material(chunk.tile(x, y + dy).terrain);
     let joins =
         |other| other == base || matches!((base, other), (GRASS, SAND | WATER) | (SAND, WATER));
     let index = match (joins(horizontal), joins(vertical)) {
-        (true, true) if base == ROCK && chunk.tile(x + dx, y + dy).terrain != Terrain::Rock => {
-            ROCK_CORNER + row * 2 + col
-        }
         (true, true) => base + row * 2 + col,
         (joined_x, joined_y) => {
             let border = match base {
@@ -44,7 +116,11 @@ fn quadrant(chunk: &Chunk, x: i32, y: i32, dx: i32, dy: i32) -> TileData {
             };
             let bx = if joined_x { 1 } else { col * 2 };
             let by = if joined_y { 1 } else { row * 2 };
-            border + by * 3 + bx
+            let offset = by * 3 + bx;
+            if base == SAND {
+                return sand_border(border, offset);
+            }
+            border + offset
         }
     };
     let mut tile = TileData::from_tileset_index(index);
@@ -56,6 +132,7 @@ fn quadrant(chunk: &Chunk, x: i32, y: i32, dx: i32, dy: i32) -> TileData {
 
 pub(super) fn visit_tiles(chunk: &Chunk, elevation_view: bool, mut emit: impl FnMut(TileData)) {
     for y in 0..SIDE {
+        let mut masks = [0; SIDE as usize];
         for dy in [-1, 1] {
             for x in 0..SIDE {
                 if elevation_view {
@@ -66,8 +143,18 @@ pub(super) fn visit_tiles(chunk: &Chunk, elevation_view: bool, mut emit: impl Fn
                     emit(tile);
                     emit(tile);
                 } else {
+                    let mask = &mut masks[x as usize];
+                    if dy == -1 && chunk.tile(x, y).terrain == Terrain::Rock {
+                        let mut raw = 0;
+                        for (bit, (sx, sy)) in NEIGHBORS.into_iter().enumerate() {
+                            if chunk.tile(x + sx, y + sy).terrain == Terrain::Rock {
+                                raw |= 1 << bit;
+                            }
+                        }
+                        *mask = blob(raw);
+                    }
                     for dx in [-1, 1] {
-                        emit(quadrant(chunk, x, y, dx, dy));
+                        emit(quadrant(chunk, x, y, dx, dy, *mask));
                     }
                 }
             }

@@ -59,7 +59,7 @@ fn prepare(config: WorldConfig, position: IVec2) -> Result<PreparedChunk, world:
 
 pub(crate) fn stream_chunks(
     mut commands: Commands,
-    camera: Single<&Transform, With<Camera2d>>,
+    camera: Single<&Transform, With<rendering::TerrainCamera>>,
     config: Res<WorldConfig>,
     mut stream: ResMut<Stream>,
     mut renderer: rendering::ChunkRenderer,

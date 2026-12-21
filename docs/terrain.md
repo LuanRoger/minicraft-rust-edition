@@ -60,6 +60,13 @@ is cumulative for the session.
 `src/rendering/transitions.rs` assembles each 16 × 16 tile from four 8 × 8 quadrants
 using the supplied Minicraft+ PNGs. The 24 × 24 border sheets provide edges
 and outside corners. Rock uses an additional sheet for inside corners.
+Rock connectivity is an eight-bit mask starting at east and proceeding
+counterclockwise. A diagonal requires both adjacent sides. The 47 resulting
+masks select the existing shaded quadrants; diagonal contact alone never
+joins rocks. Mixed shorelines retain their layered rules. Only sand edges
+use packed orientation flags: the right edge mirrors the left and the
+bottom row rotates the top row 180°. Both dirt and grass backgrounds are
+tested pixel-for-pixel against the full sheets.
 Water borders reveal sand or grass, and sand borders reveal grass. Other
 cutouts show dirt. Plant sprites are composited onto their ground sprites
 once when the tileset loads, so they use the same chunk mesh. Elevation
@@ -80,9 +87,28 @@ stores. At a settled 25-chunk view, expect 25 of each, plus the shared atlas
 and mesh. Counts can briefly exceed the settled values while Bevy processes
 dropped handles. These counts do not measure driver allocations or VRAM.
 
-The camera retains fractional motion and rounds
-its displayed position. Very wide views over 4096 pixels may show the edge of
+### Presentation
+
+The camera retains fractional motion and rounds its displayed position.
+Direct mode maps one world pixel to one physical pixel. Both modes align
+the world origin to a pixel boundary on odd-sized windows to avoid sampling
+mirrored textures at texel boundaries. Very wide direct views over 4096 pixels may show the edge of
 the loaded region. Floating-point precision limits travel far from the origin.
+
+`--pixel-grid` renders the terrain camera to an adaptive nearest-filtered
+target. A second camera presents the sprite on a separate layer. The
+integer scale is based on a 480 × 270 reference size, with a minimum of 1×.
+The target grows or shrinks to cover the physical window, changing the
+visible terrain area instead of adding black bars. Target dimensions are
+rounded up to even numbers for pixel alignment, so fewer than two scaled
+pixels per axis are cropped. Egui stays on the window camera.
+
+F3 draws a north-up 192 × 192 preview of the nine central loaded chunks.
+Each pixel represents one terrain type or a linear grayscale elevation;
+unloaded chunks appear dark. The texture updates on a change of center,
+preview mode or resident chunk entity, including replacements after
+regeneration. No extra chunks are requested. The displayed CPU time covers
+drawing and queuing the egui texture update, excluding GPU work.
 
 ## Validation
 

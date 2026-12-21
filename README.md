@@ -9,10 +9,14 @@ Use stable Rust (1.97.1 or later) and the [Bevy Linux dependencies](https://gith
 
 ```sh
 cargo run --locked
+cargo run --locked -- --pixel-grid
 cargo run --locked --features debug-tools
 ```
 
 - **WASD** pans the camera. Coordinates are in world pixels, with north positive.
+- Direct rendering is the default. Append `-- --pixel-grid` to either build
+  to try an adaptive, integer-scaled view that fills the window. The visible
+  terrain area changes with the window size. Debug windows stay at window resolution.
 - With `debug-tools` enabled, **F1** toggles Hardware, **F2** Performance,
   **F3** the Terrain Inspector, **F4** Rendering, and **F5** the Log Console.
   The windows can stay open
@@ -22,6 +26,8 @@ cargo run --locked --features debug-tools
   Select **Elevation view** before regenerating to inspect the height field.
   **Vegetation density** ranges from 0 (bare ground) to 2 (increased density).
   **Chunk boundaries** toggles a live grid without regenerating the world.
+  The **Preview** switches between terrain and elevation for the nearest
+  3 × 3 chunks without applying draft settings.
   Changes last until you close the app.
 - The console keeps the latest 512 events captured by Bevy's logger. Use the
   level menu and target filter to narrow the view. To capture more verbose

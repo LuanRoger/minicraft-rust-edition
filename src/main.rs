@@ -24,9 +24,8 @@ fn main() {
     app.add_plugins(plugins)
         .init_resource::<WorldConfig>()
         .init_resource::<Stream>()
-        .add_systems(Startup, |mut commands: Commands| {
-            commands.spawn((Camera2d, Msaa::Off));
-        })
+        .add_systems(Startup, rendering::presentation::setup)
+        .add_systems(Update, rendering::presentation::fit_canvas)
         .add_systems(Startup, rendering::load_tileset)
         .add_systems(Update, (move_camera, stream_chunks).chain())
         .add_systems(Update, rendering::animate_water);
@@ -39,7 +38,7 @@ fn move_camera(
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time>,
     mut position: Local<Vec2>,
-    mut camera: Single<&mut Transform, With<Camera2d>>,
+    mut camera: Single<&mut Transform, With<rendering::TerrainCamera>>,
     #[cfg(feature = "debug-tools")] input: Res<bevy_egui::input::EguiWantsInput>,
 ) {
     #[cfg(feature = "debug-tools")]

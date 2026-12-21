@@ -33,7 +33,10 @@ fn streaming_app() -> (App, Entity) {
         .init_resource::<Stream>()
         .add_systems(Startup, rendering::load_tileset)
         .add_systems(Update, stream_chunks);
-    let camera = app.world_mut().spawn(Camera2d).id();
+    let camera = app
+        .world_mut()
+        .spawn((Camera2d, rendering::TerrainCamera))
+        .id();
     (app, camera)
 }
 

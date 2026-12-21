@@ -1,27 +1,35 @@
 use super::*;
+mod preview;
 use crate::world::{CHUNK_LIMIT, NOISE_FREQUENCY, SEEDS, VEGETATION_DENSITY, WARP_STRENGTH};
 
 #[derive(Default)]
 pub(super) struct Inspector {
     visible: bool,
     draft: WorldConfig,
+    preview: preview::Preview,
 }
 
 pub(super) fn panel(
     mut contexts: EguiContexts,
     keys: Res<ButtonInput<KeyCode>>,
     mut inspector: Local<Inspector>,
-    camera: Single<&Transform, With<Camera2d>>,
+    camera: Single<&Transform, With<crate::rendering::TerrainCamera>>,
     stream: Res<Stream>,
     mut config: ResMut<WorldConfig>,
     mut overlay: ResMut<ChunkOverlay>,
 ) -> Result {
-    let Inspector { visible, draft } = &mut *inspector;
+    let Inspector {
+        visible,
+        draft,
+        preview,
+    } = &mut *inspector;
     if !toggle(&keys, KeyCode::F3, visible) {
         return Ok(());
     }
     egui::Window::new("Terrain inspector (F3)")
         .open(visible)
+        .default_height(640.)
+        .vscroll(true)
         .show(contexts.ctx_mut()?, |ui| {
             let pos = camera.translation;
             ui.label(format!("Camera: {:.0}, {:.0} px", pos.x, pos.y));
@@ -73,6 +81,8 @@ pub(super) fn panel(
             {
                 *config = *draft;
             }
+            ui.separator();
+            preview.show(ui, &stream, chunk);
         });
     Ok(())
 }
