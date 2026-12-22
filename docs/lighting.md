@@ -1,6 +1,6 @@
 # Minicraft Rust Edition — Day/Night and Environmental Lighting Implementation Plan
 
-**Status:** Phases 0–6 implemented, including the [Phase 5.5 refinement](#phase-55--shadow-visual-refinement). Next: Phase 7, local lights and emission.
+**Status:** Phases 0–7 implemented, including the [Phase 5.5 refinement](#phase-55--shadow-visual-refinement). Next: Phase 8, experimental indirect lighting.
 **Prerequisite:** Streamed procedural terrain, pixel-perfect rendering, and the existing water implementation.  
 **Next milestone:** Ambient particles, followed by the character controller and interactions.
 
@@ -414,7 +414,7 @@ Extend the existing water implementation instead of replacing its shading model 
 - [x] **Retain the existing view convention.** Sky reflections and glints both use the stylized oblique incident ray. The default remains 20° above horizontal; an overhead view shows more zenith.
 - [x] **Illuminate the underwater floor exactly once.** The pre-water target contains unlit sand. Light the accepted refraction sample at its world position, then apply depth transmission.
 - [x] **Modulate caustics and foam.** Caustics add depth-faded light from the sun reaching the water surface. Foam uses ambient and both directional sources. Wet masks and authored shore cutouts are unchanged.
-- [ ] **Integrate local sources later.** Ensure the water material can consume the same local-light field used by terrain and sprites. Evaluate direct highlights from nearby emitters if useful after Phase 7.
+- [x] **Integrate local sources.** Water, foam, refracted sand and reflected proxies share the local-light field. Reflected rays also test luminous cores.
 
 **Acceptance:** Day and night change the water coherently with the surrounding land. Passing clouds and object shadows suppress direct sunlight and glints. Sky reflections change smoothly, depth gradients remain natural, and no previous camera stability regressions occur.
 
@@ -423,13 +423,44 @@ day/night comparison, chunk crossing and unsupported-device fallback.
 
 ### Phase 7 — Local lights and emissive effects
 
-- [ ] **Define a reusable local-light representation.** Include world position, optional physical height, linear RGB color, intensity, radius, enabled state and whether the emitter casts shadows. Use Bevy ECS components for actual dynamic emitters and reuse the existing diagnostics infrastructure.
-- [ ] **Create a reference light scene.** Place a few static emissive shapes or original/authorized props in a dark area near water. This suffices to validate point-light interaction before adding a character or particle system.
-- [ ] **Implement bounded attenuation.** Start with a smooth finite-radius falloff and optional inverse-square behavior with a minimum distance. Apply the normal-dot-light factor where normals are available. Define intensity in consistent relative units.
-- [ ] **Gather nearby lights efficiently.** Begin with a bounded list of relevant lights uploaded to a storage/uniform buffer; use world-space culling. Consider tiled light lists or a GPU accumulation texture only if measured cost warrants it.
-- [ ] **Evaluate local occlusion.** Add an optional visibility ray or planar occlusion field using existing proxy geometry where suitable. Keep the unshadowed local-light baseline.
-- [ ] **Add emission and bloom.** Emit linear HDR radiance from emissive material regions. Use Bevy's native 2D Bloom if compatible with the current camera/target configuration. Apply tonemapping once after lighting composition. Keep bloom subtle and independently toggleable.
-- [ ] **Keep future particle integration simple.** Expose the environment/light-field sampling contract. Most particles can receive lighting without becoming light emitters; only selected emissive particles should contribute to the light list or emission field.
+The seed 42 reference scene places amber and cyan lights on the starting
+shore and a higher rose light among the trees. See **F3 → Local lights · live**.
+The scene is enabled by default and remains fixed in world space across
+seed changes. Disable the demo for other worlds. Local occlusion starts
+off. The light, emission and bloom controls operate independently.
+
+`lighting::local::LocalLight` uses `GlobalTransform` XY and explicit height,
+radius and core radius in world pixels. RGB is linear. Intensity is peak
+relative diffuse irradiance at normal incidence. The attenuation multiplier
+is `max(0, 1 − distance² / radius²)^falloff`, with exponent 2 by default.
+The incident vector uses a one-pixel minimum divisor. Emission has its
+own linear multiplier. Set core radius to zero for an invisible source.
+
+The CPU culls against the padded view and hardware trace margin and
+selects up to eight lights, prioritizing visible centers and then nearby
+ones. A fixed list extends the shared unfiltered float light texture;
+this avoids a new material binding or per-chunk light uploads. Each light
+optionally references the eight nearest streamed proxy cylinders in range.
+The occlusion test uses segment height at closest planar approach. It can
+miss distant blockers in dense groups; it does not trace individual leaves.
+Water tests reflected rays against luminous spheres, stopping at hardware
+hits when available. Environment reflections have no geometry depth.
+
+`local_irradiance(receiver, normal)` in `lighting.wesl` is available to
+future particle materials that bind the shared light map. Receiving light
+requires no ECS emitter. `shade_receiver` includes this term already;
+pass only additional irradiance and independent emission. World-camera
+HDR uses Bevy additive bloom with a linear threshold of 1, then a single
+linear tonemapping pass to preserve the existing palette. The floor and
+presentation cameras, including egui, stay outside the bloom pass.
+
+- [x] **Define a reusable local-light representation.** ECS components provide world position, height, color, intensity, radius, enabled state and shadow eligibility.
+- [x] **Create a reference light scene.** Three emissive diamonds near the starting shoreline.
+- [x] **Implement bounded attenuation.** Finite-radius smooth falloff with normal-dot-light weighting.
+- [x] **Gather nearby lights efficiently.** Cull in world space and upload a bounded list to the shared light texture.
+- [x] **Evaluate local occlusion.** Optional segment tests against streamed proxies, with an unshadowed baseline.
+- [x] **Add emission and bloom.** Independent linear HDR emission, native 2D bloom and one world tonemapping pass.
+- [x] **Keep future particle integration simple.** Expose the shared irradiance sampling contract without requiring emitter components on receivers.
 
 **Acceptance:** A colored emitter illuminates nearby terrain and sprites, is more apparent at night, and can be reflected by the water where the reflection implementation supports it. Emission does not disappear under unrelated sunlight or cloud shadows.
 
@@ -1773,7 +1804,7 @@ Do not infer GPU optimization from compilation success or from theoretical ray c
 - [ ] Cloud coverage is reflected in the sky-radiance approximation consumed by water.
 - [ ] Dynamic object shadows change with celestial direction/elevation and preserve pixel-perfect presentation.
 - [ ] Hardware ray-traced shadows are demonstrated if the current hardware and renderer support the experiment; otherwise the blocker and working fallback are documented.
-- [ ] Local lights and optional bloom can be demonstrated independently before adding the player.
+- [x] Local lights and optional bloom can be demonstrated independently before adding the player.
 - [ ] The GI experiment distinguishes direct light, emitted radiance transport and indirect diffuse bounce, with verified results or a documented unresolved technical blocker.
 - [ ] Every major effect is independently configurable and inspectable through the existing optional debug tools.
 - [ ] The renderer remains stable during camera movement, chunk streaming, resizing and time scrubbing, and the refined water appearance is preserved.

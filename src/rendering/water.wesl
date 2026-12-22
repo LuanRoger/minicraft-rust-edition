@@ -1,6 +1,6 @@
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
 import package::lighting::{shade_diffuse, reflected_sky, reflection_hit, light_texel, shadow_view,
-    directional, directional_visibility, object_visibility};
+    directional, directional_visibility, object_visibility, local_irradiance, local_emission, reflected_emitters};
 import bevy_sprite_render::mesh2d::view_bindings::globals;
 import package::rendering::waves::{flow, surface_normal, reflection_texel, reflection_origin, REFLECTION_CELL_SIZE};
 
@@ -144,8 +144,11 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let pixel = min(vec2<u32>(input.uv * vec2<f32>(grid * piece)), grid * piece - 1u) % piece;
     let art = textureLoad(atlas, pixel, layer, 0);
     let world = floor(input.world_position.xy) + 0.5;
+    if light_texel(10).w == 2.0 { return vec4<f32>(local_emission(world), 1.0); }
     if art.a == 0.0 {
-        return vec4<f32>(shade_diffuse(art.rgb, vec2<f32>(0.0), world), 1.0);
+        let diagnostic_view = light_texel(6).w != 0.0 || shadow_view() != 0.0 || light_texel(10).w != 0.0;
+        let emission = select(local_emission(world), vec3<f32>(0.0), diagnostic_view);
+        return vec4<f32>(shade_diffuse(art.rgb, vec2<f32>(0.0), world) + emission, 1.0);
     }
     if settings.view == 1u { return vec4<f32>(1.0); }
 
@@ -156,6 +159,9 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     if settings.view == 3u { return vec4<f32>(vec3<f32>(distance / settings.coast.z), 1.0); }
     let sand = settings.sand_layer + q.x % 2u + 2u * (1u - q.y % 2u);
     let normal = surface_normal(world, time, settings.waves, settings.drift, settings.variation);
+    if light_texel(10).w == 1.0 {
+        return vec4<f32>(local_irradiance(vec3<f32>(world, 0.0), normal), 1.0);
+    }
     if settings.view == 4u {
         return vec4<f32>(normal * 0.5 + 0.5, 1.0);
     }
@@ -177,7 +183,7 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let geometry = object_visibility(world, light_texel(9)).rgb;
     let visibility = directional_visibility(vec3<f32>(world, 0.0), geometry.xy);
     let up = vec3<f32>(0.0, 0.0, 1.0);
-    let ambient = light_texel(0).rgb * geometry.z;
+    let ambient = light_texel(0).rgb * geometry.z + local_irradiance(vec3<f32>(world, 0.0), normal);
     let sunlight = visibility.x * directional(up, 1);
     let moonlight = visibility.y * directional(up, 3);
     let flat_light = ambient + sunlight + moonlight;
@@ -214,6 +220,7 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     if mode > 0.0 {
         let dims = vec2<i32>(textureDimensions(reflections));
         var hit = false;
+        var limit = settings.incident.w;
         // Bevy binds a one-pixel fallback when hardware is unavailable.
         if mode == 2.0 && dims.x > 1 {
             let cell_id = vec2<i32>(floor(world / REFLECTION_CELL_SIZE));
@@ -221,6 +228,7 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
             hit = sample.a > 0.0;
             if settings.reflections.y == 1.0 { return vec4<f32>(vec3<f32>(f32(hit)), 1.0); }
             if hit {
+                limit = sample.a;
                 let origin = reflection_origin(cell_id);
                 let hit_normal = surface_normal(origin.xy, time, settings.waves, settings.drift, settings.variation);
                 let hit_ray = reflect(settings.incident.xyz, hit_normal);
@@ -228,6 +236,7 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
             }
         }
         if !hit { reflection = reflected_sky(world, ray); }
+        reflection += reflected_emitters(vec3<f32>(world, 0.0), ray, limit);
         if mode == 2.0 && dims.x > 1 && settings.reflections.y == 2.0 {
             return vec4<f32>(reflection, 1.0);
         }
@@ -235,5 +244,5 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
         let fresnel = 0.02 + 0.98 * pow(1.0 - cosine, 5.0);
         reflection_weight = min(0.48, fresnel * select(0.32, 2.0, hit)) * settings.reflections.z;
     }
-    return vec4<f32>(mix(lit_surface, reflection, reflection_weight) + highlights * (1.0 - foam), 1.0);
+    return vec4<f32>(mix(lit_surface, reflection, reflection_weight) + highlights * (1.0 - foam) + local_emission(world), 1.0);
 }

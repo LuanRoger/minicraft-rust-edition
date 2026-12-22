@@ -47,6 +47,10 @@ cargo run --locked --features debug-tools
 - **F3 → Shadows · live** enables or disables sprite silhouettes with contact shadows.
   Adjust pivots, height, reach, opacity and footprint per caster. Inspect solar,
   lunar, contact and combined visibility. F4 shows pass timings where supported.
+- **F3 → Local lights · live** controls the three emissive diamonds around
+  the starting shoreline (seed 42). Set the clock to midnight to see the
+  colors clearly. Toggle the demo, illumination, local occlusion and bloom
+  separately. Use **Local irradiance** and **Emission** to inspect each term.
 - **F3 → Water · live** adjusts wave amplitude, speed, frequency, direction
   and lighting, plus foam width, intensity, pulse speed and coastal wave
   reach and strength without regenerating chunks. Tune RGB absorption and

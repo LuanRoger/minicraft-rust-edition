@@ -105,6 +105,19 @@ pub struct Shore {
 }
 
 impl Shore {
+    // XY center, planar radius and height for optional short local-light rays.
+    pub(crate) fn local_blockers(&self) -> impl Iterator<Item = Vec4> + '_ {
+        self.objects.iter().filter_map(|p| {
+            let (radius, height) = match p.kind {
+                Kind::Bank | Kind::Fern => return None,
+                Kind::Rock | Kind::Ridge => (8., super::ROCK_HEIGHT),
+                Kind::Cactus => (4., super::TREE_HEIGHT),
+                _ => (6., super::TREE_HEIGHT),
+            };
+            Some((p.tile.as_vec2() * 16. + 8.).extend(radius).extend(height))
+        })
+    }
+
     pub fn new(data: &Chunk, chunk: IVec2) -> Self {
         let mut shore = Self {
             chunk,

@@ -1,5 +1,5 @@
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
-import package::lighting::{ground_normal, light_texel, shade_receiver};
+import package::lighting::{ground_normal, light_texel, shade_receiver, local_emission};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var atlas: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var tiles: texture_2d<u32>;
@@ -43,6 +43,6 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     if options.y == 2.0 { return vec4<f32>(normal * 0.5 + 0.5, albedo.a); }
     if options.y == 3.0 { return vec4<f32>(vec3<f32>(height / 44.0), albedo.a); }
     let receiver = vec3<f32>(world, height);
-    let color = shade_receiver(albedo.rgb, normal, receiver, vec3<f32>(0.0), vec3<f32>(0.0));
+    let color = shade_receiver(albedo.rgb, normal, receiver, vec3<f32>(0.0), local_emission(world));
     return vec4<f32>(color, albedo.a);
 }

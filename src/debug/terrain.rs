@@ -27,6 +27,8 @@ pub(super) struct LiveSettings<'w> {
     lighting: ResMut<'w, Lighting>,
     clouds: ResMut<'w, Clouds>,
     shadows: ResMut<'w, reflection::shadows::Settings>,
+    local: ResMut<'w, crate::lighting::local::Settings>,
+    field: Res<'w, crate::lighting::local::Field>,
 }
 
 pub(super) fn panel(
@@ -56,6 +58,8 @@ pub(super) fn panel(
         mut lighting,
         mut clouds,
         mut shadows,
+        mut local,
+        field,
     } = live;
     egui::Window::new("Terrain inspector (F3)")
         .open(visible)
@@ -79,6 +83,25 @@ pub(super) fn panel(
                 let mut next = *clouds;
                 lighting::cloud_controls(ui, &mut next);
                 clouds.set_if_neq(next);
+            });
+            ui.collapsing("Local lights · live", |ui| {
+                ui.label(format!("{} nearby sources", field.count()));
+                ui.horizontal_wrapped(|ui| {
+                    for (view, label) in [(0, "Lit"), (1, "Local irradiance"), (2, "Emission")] {
+                        ui.selectable_value(&mut local.view, view, label);
+                    }
+                });
+                ui.checkbox(&mut local.reference, "Shoreline demo at (0, 0)");
+                ui.checkbox(&mut local.enabled, "Local illumination");
+                ui.checkbox(&mut local.shadows, "Local occlusion");
+                ui.add(egui::Slider::new(&mut local.radius, 0.5..=2.).text("Radius ×"));
+                ui.add(egui::Slider::new(&mut local.falloff, 1.0..=4.).text("Falloff exponent"));
+                ui.add(egui::Slider::new(&mut local.intensity, 0.0..=3.).text("Intensity ×"));
+                ui.add(egui::Slider::new(&mut local.emission, 0.0..=8.).text("Emission"));
+                ui.checkbox(&mut local.bloom, "Bloom");
+                ui.add(
+                    egui::Slider::new(&mut local.bloom_strength, 0.0..=0.5).text("Bloom strength"),
+                );
             });
             ui.collapsing("Shadows · live", |ui| {
                 lighting::shadow_controls(ui, &mut shadows, &rays);

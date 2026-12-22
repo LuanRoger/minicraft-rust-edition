@@ -416,3 +416,38 @@ reflection target grows from 194,304 to 388,608 bytes before padding to
 store hit distance at half-float precision. Trace resolution and ray count
 are unchanged. This pass was validated visually and functionally; no new
 timing comparison was recorded.
+
+## Phase 7 — Local lights and bloom
+
+Same seed 42, RTX 5060, Ryzen 7 5700X, Vulkan 620.85.02, release
+`debug-tools` with panels closed, 1050 × 730 window, 526 × 366 logical
+target and FIFO. Freeze procedural water, atlas, sky and clouds. Use
+Environment reflections, unshadowed local lights, default emitter
+positions and strengths. Camera (0, −65) faces the inlet; (0, 105) is
+mostly dry. Discard 60 frames and sample 120 per case, one run each.
+Frame milliseconds are median / p95.
+
+| Configuration | Inlet | Mostly dry |
+| --- | ---: | ---: |
+| Noon, three sources | 8.331 / 8.476 | 8.328 / 8.523 |
+| Midnight, demo off | 8.333 / 8.478 | 8.330 / 8.466 |
+| Midnight, three sources | 8.340 / 8.473 | 8.333 / 8.514 |
+| Midnight, three sources and bloom | 8.339 / 8.488 | 8.329 / 8.521 |
+
+Bevy's `render/bloom/elapsed_gpu` median / p95 was 77.31 / 78.08 µs
+at the inlet and 77.06 / 78.08 µs over dry land (115 unique timestamps
+each). FIFO masks small frame differences. Local diffuse evaluation
+shares existing material draws, so these measurements do not isolate
+its GPU cost. The shared light map is now 101 RGBA32F texels (1,616 B).
+HDR intermediates use eight bytes per pixel before padding. Bloom adds
+its own mip chain. No new per-chunk textures or light entities per tile.
+
+At (0, 0), inspect frozen noon and midnight. The colors stand out most at
+night. Toggling illumination and emission off reproduced the demo-off
+image exactly. With bloom off, enabling cylinder occlusion changed
+4,284 pixels and cast a wedge behind the tree north of the cyan light.
+Emission changed 681 pixels in the hardware reflection preview, including
+colored streaks on the inlet. A 53 px westward move matched all 173,118
+overlapping RGB pixels without bloom. Native bloom downsamples in screen
+space: 1,183 pixels varied by at most 2/255 with bloom enabled. Disable
+bloom for exact world-pixel comparisons.

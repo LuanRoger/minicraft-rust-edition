@@ -7,6 +7,78 @@ fn light_texel(index: i32) -> vec4<f32> {
     return textureLoad(lights, vec2<i32>(index, 0), 0);
 }
 
+// Match lighting/local.rs: header, then position/radius, color/power,
+// core/blocker count and eight optional cylindrical blockers per source.
+fn local_base(i: i32) -> i32 { return 13 + i * 11; }
+
+fn local_visible(receiver: vec3<f32>, delta: vec3<f32>, base: i32) -> bool {
+    let count = i32(light_texel(base + 2).y);
+    for (var j = 0; j < count; j++) {
+        let blocker = light_texel(base + 3 + j);
+        let offset = blocker.xy - receiver.xy;
+        let t = dot(offset, delta.xy) / max(dot(delta.xy, delta.xy), 0.001);
+        // Avoid self-shadow on the receiving object or the emitter.
+        if t <= 0.0 || t >= 1.0 || dot(offset, offset) <= blocker.z * blocker.z { continue; }
+        let separation = offset - delta.xy * t;
+        if dot(separation, separation) < blocker.z * blocker.z && receiver.z + delta.z*t < blocker.w {
+            return false;
+        }
+    }
+    return true;
+}
+
+fn local_irradiance(receiver: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+    let header = light_texel(12);
+    var sum = vec3<f32>(0.0);
+    if header.z == 0.0 { return sum; }
+    for (var i = 0; i < i32(header.x); i++) {
+        let base = local_base(i);
+        let source = light_texel(base);
+        let delta = source.xyz - receiver;
+        let d2 = dot(delta, delta);
+        let falloff = 1.0 - d2 / (source.w * source.w);
+        let facing = dot(delta, normal) * inverseSqrt(max(d2, 1.0));
+        if falloff <= 0.0 || facing <= 0.0 { continue; }
+        if local_visible(receiver, delta, base) {
+            let power = light_texel(base + 1);
+            sum += power.rgb * (power.w * facing * pow(falloff, header.w));
+        }
+    }
+    return sum;
+}
+
+// Pixel-snapped emissive diamonds. Emission remains independent of irradiance.
+fn local_emission(world: vec2<f32>) -> vec3<f32> {
+    let header = light_texel(12);
+    var emission = vec3<f32>(0.0);
+    for (var i = 0; i < i32(header.x); i++) {
+        let base = local_base(i);
+        let offset = abs(world - round(light_texel(base).xy));
+        let radius = light_texel(base + 2).x;
+        if radius > 0.0 && offset.x + offset.y <= radius {
+            emission += header.y * light_texel(base + 1).rgb;
+        }
+    }
+    return emission;
+}
+
+// Intersect small luminous spheres analytically, stopping at any hardware hit.
+fn reflected_emitters(origin: vec3<f32>, ray: vec3<f32>, limit: f32) -> vec3<f32> {
+    let header = light_texel(12);
+    var result = vec3<f32>(0.0);
+    for (var i = 0; i < i32(header.x); i++) {
+        let base = local_base(i);
+        let offset = light_texel(base).xyz - origin;
+        let t = dot(offset, ray);
+        let radius = light_texel(base + 2).x;
+        if t > 0.0 && t < limit && radius > 0.0 {
+            let d = length(offset - t * ray);
+            result += header.y * light_texel(base + 1).rgb * (1.0 - smoothstep(0.5*radius, radius, d));
+        }
+    }
+    return result;
+}
+
 fn cloud_transmission(receiver: vec3<f32>, index: i32, strength: f32, plane: vec4<f32>, shape: vec4<f32>) -> f32 {
     if strength == 0.0 || all(light_texel(index + 1).rgb == vec3<f32>(0.0)) { return 1.0; }
     return 1.0 - strength * projected_cloud_density(receiver, light_texel(index).xyz, plane, shape);
@@ -57,6 +129,8 @@ fn directional_visibility(receiver: vec3<f32>, geometry: vec2<f32>) -> vec2<f32>
 // bypasses ambient, direct light and cloud attenuation.
 fn shade_receiver(albedo: vec3<f32>, normal: vec3<f32>, receiver: vec3<f32>,
                   local_light: vec3<f32>, emission: vec3<f32>) -> vec3<f32> {
+    if light_texel(10).w == 1.0 { return local_irradiance(receiver, normal); }
+    if light_texel(10).w == 2.0 { return emission; }
     let ambient = light_texel(0);
     let plane = light_texel(5);
     let shape = light_texel(6);
@@ -77,7 +151,7 @@ fn shade_receiver(albedo: vec3<f32>, normal: vec3<f32>, receiver: vec3<f32>,
     // own cloud projection instead of receiving their own caster's shadow.
     let geometry = select(visibility.rgb, vec3<f32>(1.0), receiver.z > 0.0);
     let direct = sun * geometry.x * directional(normal, 1) + moon * geometry.y * directional(normal, 3);
-    return albedo * (ambient.rgb * geometry.z + direct + local_light) + emission;
+    return albedo * (ambient.rgb * geometry.z + direct + local_light + local_irradiance(receiver, normal)) + emission;
 }
 
 // Ground-field visibility is representative near the base of a proxy.
@@ -88,7 +162,7 @@ fn reflection_hit(albedo: vec3<f32>, hit: vec3<f32>) -> vec3<f32> {
     let direct = directional_visibility(hit, visibility.xy);
     let up = vec3<f32>(0.0, 0.0, 1.0);
     return albedo * (light_texel(0).rgb * visibility.z
-        + direct.x * directional(up, 1) + direct.y * directional(up, 3));
+        + direct.x * directional(up, 1) + direct.y * directional(up, 3) + local_irradiance(hit, up));
 }
 
 fn shade_diffuse(albedo: vec3<f32>, slope: vec2<f32>, world: vec2<f32>) -> vec3<f32> {

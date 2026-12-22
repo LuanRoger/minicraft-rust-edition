@@ -1,4 +1,5 @@
 mod clouds;
+pub(crate) mod local;
 #[cfg(feature = "debug-tools")]
 pub(crate) use clouds::CloudView;
 pub(crate) use clouds::Clouds;
@@ -34,6 +35,7 @@ impl Plugin for LightingPlugin {
             .init_resource::<Clouds>()
             .add_systems(PostUpdate, update);
         if app.get_sub_app(RenderApp).is_some() {
+            local::install(app);
             embedded_asset!(app, "terrain.wesl");
             bevy::shader::load_shader_library!(app, "lighting.wesl");
             bevy::shader::load_shader_library!(app, "lighting/clouds.wesl");
@@ -264,7 +266,7 @@ impl Material2d for TerrainMaterial {
 #[derive(Resource, Clone, Default)]
 pub(crate) struct LightMap(pub Handle<Image>);
 
-const LIGHT_TEXELS: usize = 12;
+const LIGHT_TEXELS: usize = 12 + local::TEXELS;
 
 fn create_light_map(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let image = Image::new_uninit(
@@ -287,12 +289,14 @@ fn extract_sky(
     clouds: Extract<Res<Clouds>>,
     map: Extract<Res<LightMap>>,
     frame: Extract<Res<crate::rendering::reflection::Frame>>,
+    local: Extract<Res<local::Field>>,
 ) {
     commands.insert_resource(**sky);
     commands.insert_resource(**lighting);
     commands.insert_resource(**clouds);
     commands.insert_resource((**map).clone());
     commands.insert_resource(ShadowMapping(frame.shadows.binding()));
+    commands.insert_resource((**local).clone());
 }
 
 #[derive(Resource)]
@@ -330,7 +334,7 @@ fn upload(
     sky: Res<Sky>,
     lighting: Res<Lighting>,
     map: Res<LightMap>,
-    (clouds, shadow): (Res<Clouds>, Res<ShadowMapping>),
+    (clouds, shadow, local): (Res<Clouds>, Res<ShadowMapping>, Res<local::Field>),
     images: Res<RenderAssets<GpuImage>>,
     queue: Res<RenderQueue>,
     mut last: Local<Option<[Vec4; LIGHT_TEXELS]>>,
@@ -352,7 +356,8 @@ fn upload(
     );
     let daylight = smoothstep(-0.12, 0.35, sky.sun.direction.z);
     let sky_scale = sky.exposure * (lighting.night_sky + daylight * (1.0 - lighting.night_sky));
-    let data = [
+    let mut data = [Vec4::ZERO; LIGHT_TEXELS];
+    data[..12].copy_from_slice(&[
         a,
         b,
         c,
@@ -363,9 +368,10 @@ fn upload(
         attenuation,
         sprites,
         shadow.0,
-        (sky.horizon * sky_scale).extend(0.0),
+        (sky.horizon * sky_scale).extend(local.view as f32),
         (sky.zenith * sky_scale).extend(0.0),
-    ];
+    ]);
+    data[12..].copy_from_slice(&local.data);
     if *last == Some(data) {
         return;
     }
