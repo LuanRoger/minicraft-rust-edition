@@ -204,7 +204,7 @@ fn offscreen_tree_moves_and_disappears() {
         mip_level_count: 1,
         sample_count: 1,
         dimension: TextureDimension::D2,
-        format: TextureFormat::Rgba8Unorm,
+        format: TextureFormat::Rgba16Float,
         usage: TextureUsages::STORAGE_BINDING | TextureUsages::COPY_SRC,
         view_formats: &[],
     });
@@ -239,7 +239,8 @@ fn offscreen_tree_moves_and_disappears() {
             &view,
             UVec2::splat(8),
         );
-        read_patch(&device, &queue, encoder, texture.as_image_copy(), 3)
+        // The high byte of the positive f16 distance is nonzero on hits.
+        read_patch::<8>(&device, &queue, encoder, texture.as_image_copy(), 7)
     };
     let a = capture(Some(0), 0.);
     let b = capture(Some(1), 0.);
@@ -249,7 +250,7 @@ fn offscreen_tree_moves_and_disappears() {
     assert_eq!(capture(None, 0.), vec![0; 64]);
 }
 
-fn read_patch(
+fn read_patch<const TEXEL_BYTES: usize>(
     device: &RenderDevice,
     queue: &bevy::render::renderer::RenderQueue,
     mut encoder: CommandEncoder,
@@ -291,7 +292,13 @@ fn read_patch(
     data.as_chunks::<256>()
         .0
         .iter()
-        .flat_map(|row| row[..32].as_chunks::<4>().0.iter().map(move |p| p[channel]))
+        .flat_map(|row| {
+            row[..8 * TEXEL_BYTES]
+                .as_chunks::<TEXEL_BYTES>()
+                .0
+                .iter()
+                .map(move |p| p[channel])
+        })
         .collect::<Vec<_>>()
 }
 
@@ -342,7 +349,7 @@ fn offscreen_shadow_occludes_land_only_toward_the_light() {
         frame.params.moon = Vec4::ZERO;
         let mut encoder = raw.create_command_encoder(&default());
         pass.draw(&device, &queue, &mut encoder, &frame, &output, &scene);
-        read_patch(&device, &queue, encoder, texture.as_image_copy(), channel)
+        read_patch::<4>(&device, &queue, encoder, texture.as_image_copy(), channel)
     };
     let mode = shadows::Mode::Projected;
     let east = capture(mode, 1., 0);
@@ -393,7 +400,7 @@ fn offscreen_shadow_occludes_land_only_toward_the_light() {
             frame.params.moon = Vec4::ZERO;
             let mut encoder = raw.create_command_encoder(&default());
             pass.draw(&device, &queue, &mut encoder, &frame, &output, &casters);
-            read_patch(&device, &queue, encoder, texture.as_image_copy(), channel)
+            read_patch::<4>(&device, &queue, encoder, texture.as_image_copy(), channel)
         };
         let night = sample(Vec4::ZERO, 2);
         assert!(night[3 * 8 + 4] > 0, "{kind:?}");

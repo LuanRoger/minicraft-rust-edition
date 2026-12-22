@@ -1,6 +1,6 @@
 # Minicraft Rust Edition — Day/Night and Environmental Lighting Implementation Plan
 
-**Status:** Phases 0–5 and the [Phase 5.5 refinement](#phase-55--shadow-visual-refinement) implemented. Phase 6 has not started.
+**Status:** Phases 0–6 implemented, including the [Phase 5.5 refinement](#phase-55--shadow-visual-refinement). Next: Phase 7, local lights and emission.
 **Prerequisite:** Streamed procedural terrain, pixel-perfect rendering, and the existing water implementation.  
 **Next milestone:** Ambient particles, followed by the character controller and interactions.
 
@@ -405,18 +405,21 @@ Cloud transmittance and object visibility are independent multiplicative factors
 
 Extend the existing water implementation instead of replacing its shading model or reintroducing the earlier nine-band depth palette and overly regular highlights.
 
-- [ ] **Share the celestial state with water.** Replace fixed light directions/colors with the sun and moon states. Preserve the current continuous depth field, absorption model, world-space waves, surface normals, shoreline mask and foam.
-- [ ] **Implement an analytic sky-radiance approximation.** Use a smooth directional gradient from horizon to zenith, dependent on time of day, with adjustable night radiance. Define sun and moon angular discs or smooth lobes using the dot product of a normalized view/reflection ray and the corresponding direction. Control angular radius and intensity to avoid excessively bright or moving isolated blobs.
-- [ ] **Integrate reflected clouds.** Evaluate the cloud plane for upward sky rays using Phase 3. Render a subtle cloud-tinted sky reflection when a ray misses geometry. Keep sky/cloud color continuous across chunk boundaries and camera movement.
-- [ ] **Update direct specular lighting.** Use the existing wave normals with both celestial directions; multiply the source contribution by its geometry visibility and cloud transmittance. Use roughness/highlight width controls to preserve the restrained motion achieved during water refinement.
-- [ ] **Prevent sun/moon double counting.** Choose whether a celestial disc contributes through the analytic reflected sky or through a separate direct specular lobe. If both paths are retained, split their radiance or define the environment term without those discs.
-- [ ] **Update hardware reflection hit shading if available.** Reuse the same scene coordinates and light model when shading proxy intersections. Include cloud transmittance and geometric visibility as appropriate. Begin with a simplified hit-material diffuse model and compare before increasing ray count.
-- [ ] **Retain the existing view convention.** A physically overhead view of a horizontal water plane reflects mainly the sky. If the previous water implementation uses a stylized oblique reflected view, keep it consistent, document the approximation and avoid changing it solely to force the sun or moon into view.
-- [ ] **Illuminate the underwater floor exactly once.** Determine whether the pre-water scene already contains lit terrain. Apply depth attenuation and refraction to that result without multiplying it by the world illumination again. If the floor is shaded directly inside the water material, evaluate its own lighting at that point.
-- [ ] **Modulate caustics and foam.** Make caustics primarily dependent on direct light reaching the surface, with a depth falloff and cloud/object visibility. Shade foam with the ambient and directional state. Keep the opaque water mask and shoreline cutouts intact.
+- [x] **Share the celestial state with water.** Reuse the sun and moon directions and radiance. Keep continuous depth, absorption, world-space waves, surface normals and shoreline artwork.
+- [x] **Implement an analytic sky-radiance approximation.** Blend horizon to zenith by reflected ray elevation, using the current celestial palette. F3 Lighting adjusts night sky radiance. F3 Water adjusts glint width and intensity.
+- [x] **Integrate reflected clouds.** Environment rays and hardware misses sample the same upward cloud projection, tinted by the current sky. Receiver visibility does not attenuate reflected sky.
+- [x] **Update direct specular lighting.** Each source gets a smooth lobe based on alignment with the reflected wave ray. Cloud transmittance and object visibility independently attenuate each source.
+- [x] **Prevent sun/moon double counting.** The analytic sky contains no discs; direct specular owns both highlights.
+- [x] **Update hardware reflection hit shading.** Return proxy albedo and hit distance in the existing half-resolution target, now `Rgba16Float`. Shade the reconstructed hit with ambient and directional diffuse light and cloud visibility at hit altitude. Ground-field occlusion fades over the first 8 px of height to limit self-shadow artifacts. No extra rays.
+- [x] **Retain the existing view convention.** Sky reflections and glints both use the stylized oblique incident ray. The default remains 20° above horizontal; an overhead view shows more zenith.
+- [x] **Illuminate the underwater floor exactly once.** The pre-water target contains unlit sand. Light the accepted refraction sample at its world position, then apply depth transmission.
+- [x] **Modulate caustics and foam.** Caustics add depth-faded light from the sun reaching the water surface. Foam uses ambient and both directional sources. Wet masks and authored shore cutouts are unchanged.
 - [ ] **Integrate local sources later.** Ensure the water material can consume the same local-light field used by terrain and sprites. Evaluate direct highlights from nearby emitters if useful after Phase 7.
 
 **Acceptance:** Day and night change the water coherently with the surrounding land. Passing clouds and object shadows suppress direct sunlight and glints. Sky reflections change smoothly, depth gradients remain natural, and no previous camera stability regressions occur.
+
+See [Phase 6 validation](benchmark/lighting.md#phase-6--celestial-water) for the
+day/night comparison, chunk crossing and unsupported-device fallback.
 
 ### Phase 7 — Local lights and emissive effects
 

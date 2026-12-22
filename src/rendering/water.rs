@@ -55,7 +55,6 @@ pub struct WaterSettings {
     pub speed: f32,
     pub frequency: f32,
     pub direction: f32,
-    pub light_direction: f32,
     pub intensity: f32,
     pub roughness: f32,
     pub foam_width: f32,
@@ -106,7 +105,6 @@ impl Default for WaterSettings {
             speed: 1.0,
             frequency: 1.0,
             direction: 18.0,
-            light_direction: 125.0,
             intensity: 0.08,
             roughness: 0.8,
             foam_width: 2.0,
@@ -122,8 +120,7 @@ impl Default for WaterSettings {
 pub(super) struct Surface {
     // Each wave stores spatial frequency (xy), angular speed and height.
     pub(super) waves: [Vec4; 3],
-    half_vector: Vec3,
-    exponent: f32,
+    glint_cosines: Vec2,
     intensity: f32,
     frame_rate: f32,
     sand_layer: u32,
@@ -165,9 +162,7 @@ impl WaterSettings {
             let amplitude = if self.waves { self.amplitude } else { 0. };
             Vec4::new(k.x, k.y, TAU * cycles / 3600., height * amplitude)
         };
-        let light = Vec2::from_angle(self.light_direction.to_radians())
-            .extend(2.4)
-            .normalize();
+        let glint_radius = (5.0 + 15.0 * self.roughness).to_radians();
         let floor_visible = self.floor_visible;
         Surface {
             reflections: self.reflections.uniform(),
@@ -177,8 +172,7 @@ impl WaterSettings {
                 wave(53., 33., 0.32, 0.48),
                 wave(-69., 17., 0.46, 0.20),
             ],
-            half_vector: (light + Vec3::Z).normalize(),
-            exponent: 64. + 700. * (1. - self.roughness).powi(2),
+            glint_cosines: Vec2::new(glint_radius.cos(), (glint_radius * 0.25).cos()),
             intensity: if self.highlights { self.intensity } else { 0. },
             frame_rate: if self.animate_atlas {
                 6. * self.speed

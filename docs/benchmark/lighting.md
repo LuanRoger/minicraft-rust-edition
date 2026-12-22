@@ -385,3 +385,34 @@ filter produced 75/92/75 partially covered pixels for oak/fern/cactus;
 five nearest alpha taps produced 59/76/60. At 16 × 6 the counts were
 30/43/31 versus 27/34/23. Keep alpha taps for sharper edges. This was
 a coverage experiment, not a GPU timing comparison.
+
+## Phase 6 — Celestial water
+
+Release `debug-tools`, RTX 5060 Vulkan, seed 42, 1050 × 730 window,
+526 × 366 logical pixels. Freeze the clouds, waves and atlas animation at
+their starting phases. At (−1024, −300), inspect 00:00, 05:30, 06:30,
+08:00, 12:00, 15:00, 17:30 and 18:30 in Environment and Hardware. Both
+show a cool night, warm twilight, and brighter water and shore at noon.
+The shallow-to-deep gradient and foam remain visible. Hardware adds
+shoreline and vegetation reflections over the same sky used for misses.
+
+- At noon, all 173,118 overlapping RGB pixels matched across a frozen
+  53 px westward chunk crossing in each mode.
+- Requests for Hardware with `WGPU_SETTINGS_PRIO=webgpu` matched
+  Environment pixel-for-pixel at midnight, 08:00, noon and twilight.
+- For an isolated glint check, turn waves off, set view elevation to
+  65° and azimuth to 90°, and use full cloud coverage. With solar cloud
+  strength zero, toggling noon highlights changed 64,969 pixels by up to
+  33 RGB levels. With solar cloud strength one, toggling highlights
+  changed zero pixels. At midnight with lunar cloud strength zero, the
+  same toggle changed 64,969 pixels by up to 11 levels. Disabling
+  object shadows at noon changed 4,530 pixels near casters.
+- The hardware reflection preview had 2,023 hit pixels at noon. Increasing
+  solar cloud strength changed 148 of those hits and left the reflected
+  sky on miss pixels independent of receiver transmittance.
+
+The light upload grows from 160 to 192 bytes. The 264 × 184 hardware
+reflection target grows from 194,304 to 388,608 bytes before padding to
+store hit distance at half-float precision. Trace resolution and ray count
+are unchanged. This pass was validated visually and functionally; no new
+timing comparison was recorded.

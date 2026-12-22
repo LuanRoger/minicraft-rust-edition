@@ -18,11 +18,16 @@ fn directional(normal: vec3<f32>, index: i32) -> vec3<f32> {
 
 // Sky radiance is not direct light at the receiver. Sample the reflected
 // ray separately and never multiply it by the receiver's cloud shadow.
-fn reflected_cloud_sky(clear_sky: vec3<f32>, world: vec2<f32>, direction: vec3<f32>) -> vec3<f32> {
+fn reflected_sky(world: vec2<f32>, direction: vec3<f32>) -> vec3<f32> {
+    let elevation = smoothstep(0.0, 1.0, direction.z);
+    let horizon = light_texel(10).rgb;
+    let zenith = light_texel(11).rgb;
+    // Celestial lobes live exclusively in direct specular.
+    let clear_sky = mix(horizon, zenith, elevation);
     let enabled = light_texel(7).z;
     if enabled == 0.0 { return clear_sky; }
     let density = projected_cloud_density(vec3<f32>(world, 0.0), direction, light_texel(5), light_texel(6));
-    let cloud_radiance = vec3<f32>(0.69, 0.76, 0.82);
+    let cloud_radiance = mix(horizon, zenith, 0.45) * vec3<f32>(1.25, 1.18, 1.07);
     return mix(clear_sky, cloud_radiance, density * 0.45);
 }
 
@@ -39,6 +44,14 @@ fn object_visibility(world: vec2<f32>, mapping: vec4<f32>) -> vec4<f32> {
 }
 
 fn shadow_view() -> f32 { return light_texel(9).w; }
+
+fn directional_visibility(receiver: vec3<f32>, geometry: vec2<f32>) -> vec2<f32> {
+    let strength = light_texel(7).xy;
+    let plane = light_texel(5);
+    let shape = light_texel(6);
+    return geometry * vec2<f32>(cloud_transmission(receiver, 1, strength.x, plane, shape),
+        cloud_transmission(receiver, 3, strength.y, plane, shape));
+}
 
 // Local irradiance is evaluated at the same physical receiver. Emission
 // bypasses ambient, direct light and cloud attenuation.
@@ -67,9 +80,15 @@ fn shade_receiver(albedo: vec3<f32>, normal: vec3<f32>, receiver: vec3<f32>,
     return albedo * (ambient.rgb * geometry.z + direct + local_light) + emission;
 }
 
-fn water_direct(world:vec2<f32>, index:i32, channel:i32) -> vec3<f32> {
-    let cloud = cloud_transmission(vec3(world,0.),index,light_texel(7)[channel],light_texel(5),light_texel(6));
-    return directional(vec3(0.,0.,1.),index)*cloud*object_visibility(world,light_texel(9))[channel];
+// Ground-field visibility is representative near the base of a proxy.
+// Fade it on raised hits rather than reprojecting the proxy onto itself.
+fn reflection_hit(albedo: vec3<f32>, hit: vec3<f32>) -> vec3<f32> {
+    let ground = object_visibility(hit.xy, light_texel(9)).rgb;
+    let visibility = mix(ground, vec3<f32>(1.0), smoothstep(0.0, 8.0, hit.z));
+    let direct = directional_visibility(hit, visibility.xy);
+    let up = vec3<f32>(0.0, 0.0, 1.0);
+    return albedo * (light_texel(0).rgb * visibility.z
+        + direct.x * directional(up, 1) + direct.y * directional(up, 3));
 }
 
 fn shade_diffuse(albedo: vec3<f32>, slope: vec2<f32>, world: vec2<f32>) -> vec3<f32> {

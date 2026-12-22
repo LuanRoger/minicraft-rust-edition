@@ -1,12 +1,12 @@
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
-import package::lighting::{shade_diffuse, reflected_cloud_sky, light_texel, shadow_view, water_direct};
+import package::lighting::{shade_diffuse, reflected_sky, reflection_hit, light_texel, shadow_view,
+    directional, directional_visibility, object_visibility};
 import bevy_sprite_render::mesh2d::view_bindings::globals;
-import package::rendering::waves::{flow, surface_normal, reflection_texel, REFLECTION_CELL_SIZE};
+import package::rendering::waves::{flow, surface_normal, reflection_texel, reflection_origin, REFLECTION_CELL_SIZE};
 
 struct Surface {
     waves: array<vec4<f32>, 3>,
-    half_vector: vec3<f32>,
-    exponent: f32,
+    glint_cosines: vec2<f32>,
     intensity: f32,
     frame_rate: f32,
     sand_layer: u32,
@@ -57,9 +57,9 @@ fn noise(p: vec2<f32>) -> f32 {
     return fract((v.x + v.y) * v.z);
 }
 
-fn shoreline(color: vec3<f32>, world: vec2<f32>, distance: f32, time: f32, rim: bool) -> vec3<f32> {
+fn shoreline(world: vec2<f32>, distance: f32, time: f32, rim: bool) -> f32 {
     let reach = settings.coast.x;
-    if max(settings.foam.y, settings.coast.y) == 0.0 || distance >= max(reach, 1.0) { return color; }
+    if max(settings.foam.y, settings.coast.y) == 0.0 || distance >= max(reach, 1.0) { return 0.0; }
     let t = time * settings.foam.z;
     let grain = noise(world);
     let variation = sin(dot(world, vec2<f32>(0.094, 0.133)) + 6.2831853 * t);
@@ -80,7 +80,14 @@ fn shoreline(color: vec3<f32>, world: vec2<f32>, distance: f32, time: f32, rim: 
     let foam = 1.0 - smoothstep(width - 0.5, width + 0.5, pixels + grain * 1.5);
     let amount = max(settings.foam.y * foam * (0.6 + 0.4 * grain),
                      settings.coast.y * wave * (0.65 + 0.35 * grain));
-    return mix(color, vec3<f32>(0.79, 0.98, 0.94), round(amount * 16.0) / 16.0);
+    return round(amount * 16.0) / 16.0;
+}
+
+fn glint(ray: vec3<f32>, index: i32, visibility: f32) -> vec3<f32> {
+    let direction = light_texel(index).xyz;
+    let alignment = dot(ray, direction);
+    let lobe = smoothstep(settings.glint_cosines.x, settings.glint_cosines.y, alignment);
+    return light_texel(index + 1).rgb * (lobe * visibility * max(direction.z, 0.0));
 }
 
 // Walk at most one source texel per step. An invalid sample anywhere along
@@ -164,56 +171,69 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
         bed = select(bed, source.rgb, valid);
         bed_world = select(world, world + delta, valid);
     }
-    var caustics = vec3<f32>(0.);
-    if settings.optics.z > 0.0 && depth < 0.68 {
-        caustics = bed * caustic_light(bed_world, time, depth) * water_direct(bed_world,1,0);
+    if light_texel(6).w != 0.0 || shadow_view() != 0.0 {
+        return vec4<f32>(shade_diffuse(vec3<f32>(1.0), vec2<f32>(0.0), world), 1.0);
     }
-    // The sRGB atlas is decoded to linear light by textureLoad.
-    let shallow = mix(vec3<f32>(0.04, 0.42, 0.51), bed * vec3<f32>(0.32, 0.68, 1.1), 0.32 * settings.floor_visibility);
+    let geometry = object_visibility(world, light_texel(9)).rgb;
+    let visibility = directional_visibility(vec3<f32>(world, 0.0), geometry.xy);
+    let up = vec3<f32>(0.0, 0.0, 1.0);
+    let ambient = light_texel(0).rgb * geometry.z;
+    let sunlight = visibility.x * directional(up, 1);
+    let moonlight = visibility.y * directional(up, 3);
+    let flat_light = ambient + sunlight + moonlight;
+    let surface_light = ambient + visibility.x * directional(normal, 1)
+        + visibility.y * directional(normal, 3);
+
+    // The floor target contains unlit sand. Light it at the accepted
+    // refracted texel before transmitting it through the water.
+    let bed_weight = 0.32 * settings.floor_visibility;
+    var lit_bed = vec3<f32>(0.0);
+    if bed_weight > 0.0 {
+        lit_bed = shade_diffuse(bed, vec2<f32>(0.0), bed_world);
+        if settings.optics.z > 0.0 && depth < 0.68 {
+            lit_bed += bed * sunlight * caustic_light(bed_world, time, depth);
+        }
+    }
+    let shallow = mix(vec3<f32>(0.04, 0.42, 0.51) * surface_light,
+        lit_bed * vec3<f32>(0.32, 0.68, 1.1), bed_weight);
     let deep = vec3<f32>(0.018, 0.125, 0.31);
     let transmission = exp(-settings.absorption * (depth * settings.depth_scale));
-    var color = mix(deep, shallow, transmission);
-    let mode = settings.reflections.x;
-    var reflected = vec4<f32>(0.34, 0.59, 0.79, 0.0);
-    var reflection_weight = 0.0;
-    if mode > 0.0 {
-        let dims = vec2<i32>(textureDimensions(reflections));
-        // Bevy binds a one-pixel fallback when hardware is unavailable.
-        if mode == 2.0 && dims.x > 1 {
-            let cell_id = vec2<i32>(floor(world / REFLECTION_CELL_SIZE));
-            let ray = textureLoad(reflections, reflection_texel(cell_id, dims), 0);
-            if any(ray.rgb > vec3<f32>(0.0)) { reflected = ray; }
-            if settings.reflections.y == 1.0 { return vec4<f32>(vec3<f32>(reflected.a), 1.0); }
-            if settings.reflections.y == 2.0 { return vec4<f32>(reflected.rgb, 1.0); }
-        }
-        if reflected.a < 0.5 {
-            let ray_direction = reflect(settings.incident.xyz, normal);
-            reflected = vec4<f32>(reflected_cloud_sky(reflected.rgb, world, ray_direction), 0.0);
-        }
-        let cosine = clamp(dot(-settings.incident.xyz, normal), 0.0, 1.0);
-        let fresnel = 0.02 + 0.98 * pow(1.0 - cosine, 5.0);
-        reflection_weight = min(0.48, fresnel * mix(0.32, 2.0, reflected.a)) * settings.reflections.z;
-    }
-    let facing = max(dot(normal, settings.half_vector), 0.0);
-    let specular = pow(facing, settings.exponent);
-    color *= 1.0 + 1.25 * dot(normal.xy, settings.half_vector.xy);
-    let glint = settings.intensity * specular;
+    var color = mix(deep * surface_light, shallow, transmission);
     if art.g > 0.15 {
-        color = mix(color, vec3<f32>(0.48, 0.87, 0.94), 0.045);
+        color = mix(color, vec3<f32>(0.48, 0.87, 0.94) * flat_light, 0.045);
     } else if art.b < 0.5 {
         color *= 0.78;
     }
-    // Both the pre-water bed and fallback sand are unlit albedo. Apply
-    // the baseline once, leaving diagnostic views above unmodified.
-    let surface = shoreline(color, world, distance, time, art.b < 0.5);
-    let lit_surface = shade_diffuse(surface, vec2<f32>(0.0), world);
-    // Diagnostic views replace the composite and must remain independent.
-    if light_texel(6).w != 0.0 || shadow_view() != 0.0 { return vec4<f32>(lit_surface, 1.0); }
-    // Geometry proxies are still albedo in this baseline; the sky is radiance.
-    let sky_light = light_texel(0).rgb + light_texel(2).rgb * max(light_texel(1).z, 0.0)
-        + light_texel(4).rgb * max(light_texel(3).z, 0.0);
-    let reflection_color = reflected.rgb * sky_light;
-    let highlights = (water_direct(world,1,0)+water_direct(world,3,1))*glint*(vec3(0.79,0.96,1.)-color);
-    let floor_light = caustics * transmission * vec3(0.32,0.68,1.1) * (0.32*settings.floor_visibility);
-    return vec4<f32>(mix(lit_surface+highlights+floor_light, reflection_color, reflection_weight), 1.0);
+    let foam = shoreline(world, distance, time, art.b < 0.5);
+    let lit_surface = mix(color, vec3<f32>(0.79, 0.98, 0.94) * flat_light, foam);
+    let ray = reflect(settings.incident.xyz, normal);
+    let highlights = settings.intensity * (glint(ray, 1, visibility.x) + glint(ray, 3, visibility.y));
+    let mode = settings.reflections.x;
+    var reflection = vec3<f32>(0.0);
+    var reflection_weight = 0.0;
+    if mode > 0.0 {
+        let dims = vec2<i32>(textureDimensions(reflections));
+        var hit = false;
+        // Bevy binds a one-pixel fallback when hardware is unavailable.
+        if mode == 2.0 && dims.x > 1 {
+            let cell_id = vec2<i32>(floor(world / REFLECTION_CELL_SIZE));
+            let sample = textureLoad(reflections, reflection_texel(cell_id, dims), 0);
+            hit = sample.a > 0.0;
+            if settings.reflections.y == 1.0 { return vec4<f32>(vec3<f32>(f32(hit)), 1.0); }
+            if hit {
+                let origin = reflection_origin(cell_id);
+                let hit_normal = surface_normal(origin.xy, time, settings.waves, settings.drift, settings.variation);
+                let hit_ray = reflect(settings.incident.xyz, hit_normal);
+                reflection = reflection_hit(sample.rgb, origin + hit_ray * sample.a);
+            }
+        }
+        if !hit { reflection = reflected_sky(world, ray); }
+        if mode == 2.0 && dims.x > 1 && settings.reflections.y == 2.0 {
+            return vec4<f32>(reflection, 1.0);
+        }
+        let cosine = clamp(dot(-settings.incident.xyz, normal), 0.0, 1.0);
+        let fresnel = 0.02 + 0.98 * pow(1.0 - cosine, 5.0);
+        reflection_weight = min(0.48, fresnel * select(0.32, 2.0, hit)) * settings.reflections.z;
+    }
+    return vec4<f32>(mix(lit_surface, reflection, reflection_weight) + highlights * (1.0 - foam), 1.0);
 }

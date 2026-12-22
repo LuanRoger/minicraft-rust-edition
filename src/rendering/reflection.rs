@@ -301,7 +301,7 @@ fn update(
                     depth_or_array_layers: 1,
                 },
                 TextureDimension::D2,
-                TextureFormat::Rgba8Unorm,
+                TextureFormat::Rgba16Float,
                 RenderAssetUsages::RENDER_WORLD,
             );
             image.texture_descriptor.usage =

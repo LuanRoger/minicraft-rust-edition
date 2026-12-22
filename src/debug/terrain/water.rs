@@ -92,9 +92,8 @@ pub(super) fn controls(ui: &mut egui::Ui, water: &mut WaterSettings, now: f32, f
     ui.add(egui::Slider::new(&mut water.frequency, 0.25..=2.0).text("Frequency ×"));
     ui.add(egui::Slider::new(&mut water.direction, 0.0..=360.0).text("Direction °"));
     ui.checkbox(&mut water.highlights, "Specular highlights");
-    ui.add(egui::Slider::new(&mut water.light_direction, 0.0..=360.0).text("Light direction °"));
     ui.add(egui::Slider::new(&mut water.intensity, 0.0..=1.0).text("Intensity"));
-    ui.add(egui::Slider::new(&mut water.roughness, 0.0..=1.0).text("Glint roughness"));
+    ui.add(egui::Slider::new(&mut water.roughness, 0.0..=1.0).text("Glint width"));
     ui.label("Shoreline");
     ui.checkbox(&mut water.foam, "Foam");
     ui.add(egui::Slider::new(&mut water.foam_width, 0.5..=4.0).text("Foam width (px)"));

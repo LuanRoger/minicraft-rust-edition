@@ -125,6 +125,7 @@ pub(super) fn controls(ui: &mut egui::Ui, clock: &mut WorldClock, sky: &Sky, lig
     ));
     ui.checkbox(&mut light.ambient, "Ambient light");
     ui.checkbox(&mut light.directional, "Directional light");
+    ui.add(egui::Slider::new(&mut light.night_sky, 0.0..=2.0).text("Night sky radiance"));
     ui.checkbox(&mut light.slopes, "Elevation normals");
     ui.add_enabled(
         light.slopes,

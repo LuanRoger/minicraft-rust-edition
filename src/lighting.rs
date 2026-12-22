@@ -206,6 +206,7 @@ pub(crate) struct Lighting {
     pub sprite_normals: bool,
     pub sprite_strength: f32,
     pub sprite_view: SpriteView,
+    pub night_sky: f32,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -231,6 +232,7 @@ impl Default for Lighting {
             sprite_normals: true,
             sprite_strength: 0.35,
             sprite_view: SpriteView::Lit,
+            night_sky: 1.0,
         }
     }
 }
@@ -262,7 +264,7 @@ impl Material2d for TerrainMaterial {
 #[derive(Resource, Clone, Default)]
 pub(crate) struct LightMap(pub Handle<Image>);
 
-const LIGHT_TEXELS: usize = 10;
+const LIGHT_TEXELS: usize = 12;
 
 fn create_light_map(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let image = Image::new_uninit(
@@ -348,7 +350,22 @@ fn upload(
         0.,
         0.,
     );
-    let data = [a, b, c, d, e, plane, shape, attenuation, sprites, shadow.0];
+    let daylight = smoothstep(-0.12, 0.35, sky.sun.direction.z);
+    let sky_scale = sky.exposure * (lighting.night_sky + daylight * (1.0 - lighting.night_sky));
+    let data = [
+        a,
+        b,
+        c,
+        d,
+        e,
+        plane,
+        shape,
+        attenuation,
+        sprites,
+        shadow.0,
+        (sky.horizon * sky_scale).extend(0.0),
+        (sky.zenith * sky_scale).extend(0.0),
+    ];
     if *last == Some(data) {
         return;
     }

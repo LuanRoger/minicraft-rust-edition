@@ -53,6 +53,8 @@ cargo run --locked --features debug-tools
   depth range, preview normals or disable highlights. Turn off
   **Animate atlas** and enable **Pause procedural motion** to freeze the
   water for camera checks. **Reset water** restores the defaults.
+  Sun and moon drive water glints. **F3 → Lighting · live** adjusts night
+  sky radiance; **Water · live** adjusts glint width and intensity.
   Toggle surface waves, foam, coastal crests, the underwater floor, refraction
   and procedural caustics independently. Turn off refraction and caustics to
   compare the original floor. Inspect the wet mask, depth, shore distance and
