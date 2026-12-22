@@ -1,6 +1,6 @@
 # Minicraft Rust Edition — Day/Night and Environmental Lighting Implementation Plan
 
-**Status:** Proposed  
+**Status:** Phase 0 complete. Next: Phase 1, world clock and celestial system.
 **Prerequisite:** Streamed procedural terrain, pixel-perfect rendering, and the existing water implementation.  
 **Next milestone:** Ambient particles, followed by the character controller and interactions.
 
@@ -116,11 +116,13 @@ A global ambient tint is a baseline lighting approximation. The indirect term mu
 
 ### Phase 0 — Audit and establish a baseline
 
-- [ ] **Inspect the existing rendering pipeline.** Identify how the terrain, surface objects, water, reflection targets and final pixel-perfect camera are currently drawn. Document relevant render ordering and texture formats.
-- [ ] **Inspect ray-tracing status.** Determine whether the water uses working hardware ray queries, software ray traversal, or another reflection mode. Inspect the existing acceleration structures and geometry format before assuming they can be shared.
-- [ ] **Inspect available Bevy features.** Identify the pinned Bevy and wgpu versions, relevant adapter features, render scheduling API, storage texture support and HDR configuration.
-- [ ] **Capture a visual and performance baseline.** Record the current water appearance and camera traversal with a fixed seed and viewport. Measure release-build CPU/GPU frame timings where available.
-- [ ] **Establish a repeatable test scene.** Include flat ground, trees, rocks, shallow and deep water, narrow shorelines, multiple adjacent chunks and an object just outside the visible camera region.
+See the [Phase 0 audit, test scenes and measurements](benchmark/lighting.md).
+
+- [x] **Inspect the existing rendering pipeline.** Identify how the terrain, surface objects, water, reflection targets and final pixel-perfect camera are currently drawn. Document relevant render ordering and texture formats.
+- [x] **Inspect ray-tracing status.** Determine whether the water uses working hardware ray queries, software ray traversal, or another reflection mode. Inspect the existing acceleration structures and geometry format before assuming they can be shared.
+- [x] **Inspect available Bevy features.** Identify the pinned Bevy and wgpu versions, relevant adapter features, render scheduling API, storage texture support and HDR configuration.
+- [x] **Capture a visual and performance baseline.** Record the current water appearance and camera traversal with a fixed seed and viewport. Measure release-build CPU/GPU frame timings where available.
+- [x] **Establish a repeatable test scene.** Include flat ground, trees, rocks, shallow and deep water, narrow shorelines, multiple adjacent chunks and an object just outside the visible camera region.
 
 **Acceptance:** The current rendering path and usable GPU capabilities are understood, and later phases can be compared against a reproducible baseline.
 
