@@ -88,7 +88,7 @@ dropped handles. These counts do not measure driver allocations or VRAM.
 
 ### Water depth
 
-Workers derive a two-channel `Rg8Unorm` image from the same chunk as the
+Workers derive a four-channel `Rgba8Unorm` image from the same chunk as the
 packed tiles. R is the exact shallow/deep water mask. G holds
 `clamp((thresholds[1] - elevation) / 0.30, 0, 1)` for water and zero on
 land. The render-only image includes a one-tile halo on every side. The
@@ -99,9 +99,12 @@ The terrain pass hides wet quadrants but keeps their packed indices. A
 child mesh with `WaterMaterial` reuses the rectangle, tile indices and
 atlas and discards dry cells. For cutouts on the border sheet, zero alpha
 marks land whose RGB the water shader returns unchanged. The shader mixes
-the supplied sand texture into nine depth bands, fading out the sandy bed
-at depth 0.625. This simulates transmission in the shader; it needs no
-scene-color copy. The existing water frames supply animated flecks and the
+the tinted sand bed toward deep blue in linear light. The bed's weight
+per RGB channel is `exp(-absorption * G * 0.30 / depth_range)`. Default
+coefficients are (3.8, 2.8, 2.0). The live range is 0.05–0.30 elevation
+units; the field saturates at 0.30. Bilinear interpolation of its 8-bit
+samples preserves gradual depth changes. Only the F3 comparison mode
+rounds depth to nine bands. The existing water frames supply animated flecks and the
 border art supplies the darker rim. The child and its field follow their
 parent through streaming and regeneration. Dry chunks and elevation view
 require no water resources. F2 reports the number of live water materials.
@@ -110,9 +113,12 @@ require no water resources. F2 reports the number of live water materials.
 
 `water.wesl` samples three directional sine waves at the center of each
 logical world pixel. Their default wavelengths are 58, 33 and 17 pixels;
-their rates are 0.21, 0.32 and 0.46 cycles per second. Their analytic
-gradients produce one surface normal. A top-down view vector and directional
-light produce discrete specular glints, with roughness controlling their width.
+their rates are 0.21, 0.32 and 0.46 cycles per second. Two smoothly
+interpolated noise fields (27 and 9 pixels) drift along different paths.
+They offset the wave coordinates and perturb the slopes before normalization.
+Setting surface variation to zero isolates the sine waves. The base
+amplitude is 0.42 pixels. Continuous specular lighting uses intensity 0.08
+and roughness 0.80 to keep highlights faint and broad.
 The camera and chunk origin do not enter the phase calculation.
 
 The shader uses Bevy's shared `globals.time`, optionally rounded down to
@@ -123,6 +129,27 @@ requires no CPU texture writes. Only changes to `WaterSettings` update the
 uniforms on existing materials; newly streamed chunks use the same resource.
 F3 exposes these controls independently of the generator draft. Angles
 increase counterclockwise from east. Speed zero selects the time-zero pose.
+Pausing captures the current procedural time. Resuming subtracts the
+current clock from that value to preserve phase across the clock wrap.
+The atlas runs independently and can be pinned to frame zero.
+
+### Shoreline
+
+For wet chunks the worker samples a five-tile margin using the generator's
+global terrain sampler. It reuses the chunk's existing one-tile margin and
+samples only the outer four rings. The worker computes Euclidean distance
+from each wet tile center to the closest dry **square**, capped at four
+tiles. It minimizes squared horizontal distance in each row, then adds
+squared vertical distance and takes the minimum across rows. This includes
+the interpolation margin even when neighboring chunks have never loaded.
+
+B stores distance divided by four, independent of depth. A packs eight
+dry-neighbor bits. The shader uses those bits to measure the distance to
+edges and corners within half a tile, blending back to interpolated B by
+one tile. This keeps foam narrow in channels. Land cutouts return before
+shading. The wet rim, world-pixel noise and a shared pulse shape the foam.
+Noise breaks up the coastal contours. Crests travel toward decreasing distance and fade by 2.75 tiles
+by default. Both effects follow the surface clock and speed control.
 
 ### Presentation
 

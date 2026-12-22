@@ -17,7 +17,11 @@ pub(super) fn panel(
     camera: Single<&Transform, With<crate::rendering::TerrainCamera>>,
     stream: Res<Stream>,
     mut config: ResMut<WorldConfig>,
-    (mut overlay, mut water): (ResMut<ChunkOverlay>, ResMut<WaterSettings>),
+    (mut overlay, mut water, time): (
+        ResMut<ChunkOverlay>,
+        ResMut<WaterSettings>,
+        Res<Time<Virtual>>,
+    ),
 ) -> Result {
     let Inspector {
         visible,
@@ -40,7 +44,7 @@ pub(super) fn panel(
             ui.checkbox(&mut overlay.0, "Chunk boundaries");
             ui.collapsing("Water · live", |ui| {
                 let mut next = *water;
-                water_controls(ui, &mut next);
+                water_controls(ui, &mut next, time.elapsed_secs_wrapped());
                 water.set_if_neq(next);
             });
             ui.label(format!("Seed: {}", config.settings.seed));
@@ -93,8 +97,29 @@ pub(super) fn panel(
     Ok(())
 }
 
-fn water_controls(ui: &mut egui::Ui, water: &mut WaterSettings) {
+fn water_controls(ui: &mut egui::Ui, water: &mut WaterSettings, now: f32) {
+    ui.checkbox(&mut water.banded, "Compare original depth bands");
+    ui.add_enabled_ui(!water.banded, |ui| {
+        ui.checkbox(&mut water.absorption_enabled, "Depth absorption");
+        ui.add(egui::Slider::new(&mut water.depth_range, 0.05..=0.30).text("Depth range"));
+        for (label, value) in ["Red", "Green", "Blue"]
+            .into_iter()
+            .zip(water.absorption.as_mut())
+        {
+            ui.add(egui::Slider::new(value, 0.0..=8.0).text(label));
+        }
+    });
+    ui.checkbox(&mut water.animate_atlas, "Animate atlas");
+    let mut paused = water.paused();
+    if ui
+        .checkbox(&mut paused, "Pause procedural motion")
+        .changed()
+    {
+        water.toggle_pause(now);
+    }
+    ui.checkbox(&mut water.show_normals, "Preview normals");
     ui.label("Waves");
+    ui.add(egui::Slider::new(&mut water.variation, 0.0..=2.0).text("Surface variation"));
     ui.add(egui::Slider::new(&mut water.amplitude, 0.0..=2.0).text("Amplitude (px)"));
     ui.add(egui::Slider::new(&mut water.speed, 0.0..=3.0).text("Speed ×"));
     ui.add(egui::Slider::new(&mut water.frequency, 0.25..=2.0).text("Frequency ×"));
@@ -105,10 +130,16 @@ fn water_controls(ui: &mut egui::Ui, water: &mut WaterSettings) {
             ui.selectable_value(&mut water.updates_per_second, rate, label);
         }
     });
-    ui.label("Highlights");
+    ui.checkbox(&mut water.highlights, "Specular highlights");
     ui.add(egui::Slider::new(&mut water.light_direction, 0.0..=360.0).text("Light direction °"));
     ui.add(egui::Slider::new(&mut water.intensity, 0.0..=1.0).text("Intensity"));
     ui.add(egui::Slider::new(&mut water.roughness, 0.0..=1.0).text("Roughness"));
+    ui.label("Shoreline");
+    ui.add(egui::Slider::new(&mut water.foam_width, 0.5..=4.0).text("Foam width (px)"));
+    ui.add(egui::Slider::new(&mut water.foam_intensity, 0.0..=1.0).text("Foam intensity"));
+    ui.add(egui::Slider::new(&mut water.pulse_speed, 0.0..=3.0).text("Pulse speed ×"));
+    ui.add(egui::Slider::new(&mut water.coast_radius, 1.0..=4.0).text("Reach (tiles)"));
+    ui.add(egui::Slider::new(&mut water.coast_strength, 0.0..=1.0).text("Coastal waves"));
     if ui.button("Reset water").clicked() {
         *water = WaterSettings::default();
     }

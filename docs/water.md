@@ -126,19 +126,125 @@ Acceptance: waves move consistently across the entire surface, without phase res
 
 ### Stage 3 — Shoreline, foam and coastal waves
 
-- [ ] Compute a signed or unsigned distance field from the water/land mask. A truncated distance-to-shore field is sufficient for the first version.
-- [ ] Sample a neighbor halo at least as wide as the maximum effect radius, plus any interpolation/gradient margin. Use deterministic generation or available neighbors; do not treat unloaded neighbors as land.
-- [ ] Begin with a CPU distance transform on chunk generation (prefer an exact Euclidean distance transform or compare a simpler bounded transform).
-- [ ] Store the distance in tile or world-pixel units and upload it alongside depth.
-- [ ] Generate a narrow foam band on the wet side of the boundary using distance, world-space noise and animated pulses.
-- [ ] Add coastal waves propagating toward the shore using the same distance field.
-- [ ] Fade or reduce wave amplitude in shallow water if visually desirable.
+- [x] Compute unsigned Euclidean distance to dry tile squares, capped at four tiles.
+- [x] Sample a deterministic five-tile halo including the interpolation margin.
+- [x] Run the bounded CPU distance transform on chunk workers.
+- [x] Upload distance in normalized tile units alongside depth.
+- [x] Generate wet-side foam with world-space noise and animated pulses.
+- [x] Propagate coastal waves toward shore using the same distance field.
+- [x] Keep surface amplitude consistent in shallows; fade coastal waves by distance to shore.
+
+See [shoreline design](terrain.md#shoreline) and [Stage 3 measurements](benchmarks.md#water-shoreline).
 
 Distance calculation and water depth are separate concepts: a deep lake can have steep banks, and a shallow area can be far from shore. Do not substitute one field for the other.
 
 If tile-resolution distance looks blocky, test a higher-resolution field, a smooth coastline mask, or sub-tile interpolation that respects the underlying terrain. Keep foam clipped to water. Recompute affected chunks when the mask changes; no per-frame distance transform is necessary for static shorelines.
 
 Acceptance: foam follows coastlines, including diagonal and concave boundaries, remains stable while streaming chunks, and never forms artificial lines at chunk edges.
+
+### Phase 3.5 — Water visual refinement
+
+See [depth and motion](terrain.md#water-depth), [visual comparisons and timings](benchmarks.md#water-visual-refinement).
+
+#### Depth shading
+
+- [x] **Remove discrete depth color bands.** Use the continuous depth value
+  when calculating the water color. Keep pixel-grid sampling for spatial
+  consistency, but do not quantize depth into a fixed number of color bands.
+
+- [x] **Implement continuous depth-based light absorption.** Experiment with
+  exponential attenuation using the water depth and configurable RGB
+  absorption coefficients. Blend the visible underwater floor toward a
+  water color as depth increases. Perform color calculations in linear space.
+
+- [x] **Reduce shallow-to-deep color contrast.** Tune the shallow-water tint,
+  deep-water color, and absorption coefficients together. Start with a
+  narrower range of brightness and saturation, then compare the result across
+  multiple bodies of water.
+
+- [x] **Preserve pixel-perfect spatial sampling.** Evaluate the final effect
+  on the existing logical pixel grid and keep nearest-neighbor sampling for
+  the pixel-art atlas. Allow depth values and lighting calculations to remain
+  continuous internally.
+
+- [x] **Verify depth interpolation across chunk boundaries.** Sample the
+  continuous depth field smoothly using the existing one-tile border. Keep the
+  water mask and shoreline cutouts separate from depth interpolation to avoid
+  color leaking onto land. Inspect wet/dry boundaries and adjacent chunks,
+  including when neighboring chunks are unloaded.
+
+#### Surface motion
+
+- [x] **Reduce directional sine wave influence.** Lower the amplitude of the
+  current waves and compare their contribution independently. Keep their
+  world-space coordinates and shared clock so the surface remains stable when
+  the camera moves.
+
+- [x] **Experiment with multi-scale surface variation.** Add one or two subtle
+  procedural noise layers at different scales and speeds. Use them to perturb
+  the wave slopes or surface normals, and compare the visual result against
+  the existing sine-wave model before choosing a default.
+
+- [x] **Break repetitive wave interference patterns.** Test a small
+  world-space distortion of the wave sampling coordinates, or vary wave
+  directions and frequencies. Keep the distortion continuous across chunks
+  and avoid excessive motion.
+
+- [x] **Reduce specular highlight intensity.** Expose highlight intensity and
+  the parameter controlling its width. Adjust both while viewing shallow and
+  deep water, so highlights do not appear as bright objects floating above the
+  surface.
+
+- [x] **Investigate the moving oval patterns.** Compare the surface with the
+  atlas animation, wave normals, and specular highlights enabled individually.
+  Use the comparison to identify the source of the shapes before replacing
+  any part of the shader.
+
+#### Debug tools
+
+- [x] **Toggle atlas animation.** Add a control that switches between the
+  animated atlas and a fixed frame without rebuilding textures.
+
+- [x] **Toggle procedural surface animation.** Allow the wave time to be
+  paused independently from the atlas animation. Preserve the current wave
+  phase when pausing.
+
+- [x] **Toggle specular highlights.** Add a switch that removes the specular
+  contribution while leaving depth shading and surface motion available.
+
+- [x] **Toggle depth absorption.** Provide a comparison mode that disables
+  depth-based attenuation while keeping the water mask and other effects.
+
+- [x] **Adjust absorption coefficients.** Expose the RGB coefficients and
+  relevant depth range in the existing Water debug panel. Apply changes to
+  the material without regenerating chunks.
+
+- [x] **Preview surface normals.** Add a debug view that maps the normal
+  components to RGB, making large gradients, repeated shapes, and seams
+  visible.
+
+- [x] **Compare shading models.** Keep a temporary switch between the
+  existing banded model and the continuous model. Use the same seed, camera
+  position, and lighting settings for comparison.
+
+#### Validation
+
+- [x] **Inspect depth transitions.** Verify that shallow water gradually
+  becomes deeper without prominent nested color bands or visible seams.
+
+- [x] **Inspect surface motion.** Check that highlights appear subtle and
+  irregular during motion, without repeated oval shapes dominating the lake.
+
+- [x] **Repeat the camera stability test.** With animation paused, move the
+  camera across chunk boundaries and compare aligned overlapping pixels.
+  Investigate any changes introduced by the new shader.
+
+- [x] **Check representative scenes.** Compare narrow rivers, small ponds,
+  large lakes, diagonal shorelines, and areas crossing chunk boundaries.
+
+- [x] **Record a baseline before Phase 4.** Save screenshots or a short
+  recording and measure frame time with identical settings before and after
+  the refinement.
 
 ### Stage 4 — Refraction and optional caustics
 
@@ -255,8 +361,8 @@ These are suggested starting points, not finalized artistic requirements or meas
 
 ### Correctness
 
-- [ ] Unit test depth mapping, mask handling and distance-field behavior for simple shore shapes.
-- [ ] Test the same chunk regenerated with different loading order and the same seed/configuration.
+- [x] Unit test depth mapping, mask handling and distance-field behavior for simple shore shapes.
+- [x] Test the same chunk regenerated with different loading order and the same seed/configuration.
 - [ ] Test negative coordinates, diagonal shores, entirely wet/dry chunks and neighboring chunks with different load/unload order.
 - [ ] Move the camera across boundaries and inspect wave phase, foam, reflections and refraction.
 - [ ] Test different window sizes and integer scaling; verify stable pixel edges.

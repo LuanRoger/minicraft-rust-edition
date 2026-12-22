@@ -5,6 +5,23 @@ development. Keep experiments small enough to run, inspect and measure.
 See [the project plan](docs/plan.md) for scope and milestones. Keep roadmap
 updates there and implementation conventions here.
 
+## Caveman skills
+
+- Use `caveman` for concise responses while preserving technical details,
+  clarity and the user's language. Return to normal style if the user asks;
+  use clear, uncompressed wording for safety warnings and confirmations.
+- Use `caveman-explore` for broad repository discovery; skip it when the
+  relevant file or symbol is already known. Use `caveman-review` for code
+  reviews and `caveman-commit` when writing a commit message.
+- When delegation is available and appropriate, consult `cavecrew` for its
+  investigator, builder and reviewer workflows. Follow the host's delegation
+  and permission rules.
+- Use `caveman-help` when asked for skill guidance. Use `caveman-compress`,
+  Caveman Cloud and its setup, discovery, optimization or management skills
+  only when requested; follow their consent and approval requirements.
+- Load the applicable skill before using it, and preserve all project
+  conventions and verification requirements below.
+
 ## Repository map
 
 ```text

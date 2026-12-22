@@ -1,4 +1,5 @@
-use super::SIDE;
+mod shore;
+use super::{SIDE, TILE_SIZE};
 use crate::world::{Chunk, Terrain, Tile};
 use bevy::{
     asset::{AssetPath, RenderAssetUsages, embedded_asset, embedded_path},
@@ -25,6 +26,17 @@ impl Plugin for WaterPlugin {
 
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct WaterSettings {
+    pub animate_atlas: bool,
+    pub highlights: bool,
+    pub show_normals: bool,
+    pub banded: bool,
+    pub absorption_enabled: bool,
+    pub absorption: Vec3,
+    pub depth_range: f32,
+    pub variation: f32,
+    // Running: offset from globals.time. Paused: frozen procedural time.
+    clock_offset: f32,
+    paused: bool,
     pub amplitude: f32,
     pub speed: f32,
     pub frequency: f32,
@@ -33,19 +45,39 @@ pub struct WaterSettings {
     pub light_direction: f32,
     pub intensity: f32,
     pub roughness: f32,
+    pub foam_width: f32,
+    pub foam_intensity: f32,
+    pub pulse_speed: f32,
+    pub coast_radius: f32,
+    pub coast_strength: f32,
 }
 
 impl Default for WaterSettings {
     fn default() -> Self {
         Self {
-            amplitude: 1.0,
+            animate_atlas: true,
+            highlights: true,
+            show_normals: false,
+            banded: false,
+            absorption_enabled: true,
+            absorption: Vec3::new(3.8, 2.8, 2.0),
+            depth_range: DEPTH_RANGE,
+            variation: 1.,
+            clock_offset: 0.,
+            paused: false,
+            amplitude: 0.42,
             speed: 1.0,
             frequency: 1.0,
             direction: 18.0,
             updates_per_second: 0,
             light_direction: 125.0,
-            intensity: 0.32,
-            roughness: 0.35,
+            intensity: 0.08,
+            roughness: 0.8,
+            foam_width: 2.0,
+            foam_intensity: 0.72,
+            pulse_speed: 1.0,
+            coast_radius: 2.75,
+            coast_strength: 0.24,
         }
     }
 }
@@ -60,9 +92,30 @@ pub(super) struct Surface {
     frame_rate: f32,
     time_steps: f32,
     sand_layer: u32,
+    foam: Vec4,
+    coast: Vec4,
+    absorption: Vec3,
+    depth_scale: f32,
+    clock: Vec2,
+    drift: f32,
+    variation: f32,
+    banded: u32,
+    show_normals: u32,
 }
 
 impl WaterSettings {
+    #[cfg(any(feature = "debug-tools", test))]
+    pub fn paused(&self) -> bool {
+        self.paused
+    }
+
+    #[cfg(any(feature = "debug-tools", test))]
+    pub fn toggle_pause(&mut self, now: f32) {
+        self.clock_offset =
+            (self.clock_offset + if self.paused { -now } else { now }).rem_euclid(3600.);
+        self.paused = !self.paused;
+    }
+
     pub(super) fn uniform(&self) -> Surface {
         use std::f32::consts::TAU;
         let wave = |offset: f32, wavelength: f32, hz: f32, height: f32| {
@@ -83,10 +136,37 @@ impl WaterSettings {
             ],
             half_vector: (light + Vec3::Z).normalize(),
             exponent: 64. + 700. * (1. - self.roughness).powi(2),
-            intensity: self.intensity,
-            frame_rate: 6. * self.speed,
+            intensity: if self.highlights { self.intensity } else { 0. },
+            frame_rate: if self.animate_atlas {
+                6. * self.speed
+            } else {
+                0.
+            },
+            absorption: if self.absorption_enabled {
+                self.absorption
+            } else {
+                Vec3::ZERO
+            },
+            depth_scale: DEPTH_RANGE / self.depth_range,
+            clock: Vec2::new(f32::from(!self.paused), self.clock_offset),
+            drift: (self.speed * 360.).round() * TAU / 3600.,
+            variation: self.variation,
+            banded: self.banded.into(),
+            show_normals: self.show_normals.into(),
             time_steps: self.updates_per_second as f32,
             sand_layer: super::SAND.into(),
+            foam: Vec4::new(
+                self.foam_width,
+                self.foam_intensity,
+                (self.pulse_speed * self.speed * 0.38 * 3600.).round() / 3600.,
+                TILE_SIZE as f32,
+            ),
+            coast: Vec4::new(
+                self.coast_radius,
+                self.coast_strength,
+                shore::RADIUS as f32,
+                0.,
+            ),
         }
     }
 }
@@ -122,8 +202,12 @@ impl Material2d for WaterMaterial {
 // Elevation units from the active water level to the darkest palette band.
 const DEPTH_RANGE: f32 = 0.30;
 
+fn wet(terrain: Terrain) -> bool {
+    matches!(terrain, Terrain::ShallowWater | Terrain::DeepWater)
+}
+
 fn sample(tile: Tile, level: f32) -> [u8; 2] {
-    if matches!(tile.terrain, Terrain::ShallowWater | Terrain::DeepWater) {
+    if wet(tile.terrain) {
         let depth = ((level - tile.elevation) / DEPTH_RANGE).clamp(0., 1.);
         [255, (depth * 255.).round() as u8]
     } else {
@@ -131,22 +215,27 @@ fn sample(tile: Tile, level: f32) -> [u8; 2] {
     }
 }
 
-pub fn water_image(chunk: &Chunk, level: f32) -> Option<Image> {
+pub fn water_image(
+    chunk: &Chunk,
+    level: f32,
+    neighbor: impl Fn(i16, i16) -> Terrain,
+) -> Option<Image> {
     // Store south-to-north like the packed terrain. The halo supplies the
     // same four depth samples on both sides of every chunk boundary.
     let width = (SIDE + 2) as u32;
-    let mut data = Vec::with_capacity((width * width * 2) as usize);
+    let mut data = Vec::with_capacity((width * width * 4) as usize);
     let mut wet = false;
     for y in -1..=SIDE {
         for x in -1..=SIDE {
             let pixel = sample(chunk.tile(x, y), level);
             wet |= pixel[0] != 0 && (0..SIDE).contains(&x) && (0..SIDE).contains(&y);
-            data.extend_from_slice(&pixel);
+            data.extend_from_slice(&[pixel[0], pixel[1], 0, 0]);
         }
     }
     if !wet {
         return None;
     }
+    shore::fill(&mut data, chunk, neighbor);
     let mut image = Image::new(
         Extent3d {
             width,
@@ -155,12 +244,12 @@ pub fn water_image(chunk: &Chunk, level: f32) -> Option<Image> {
         },
         TextureDimension::D2,
         data,
-        TextureFormat::Rg8Unorm,
+        TextureFormat::Rgba8Unorm,
         RenderAssetUsages::RENDER_WORLD,
     );
-    // Only depth uses this sampler; the categorical mask uses textureLoad.
+    // Only depth and distance use this sampler. Both masks use textureLoad.
     image.sampler = ImageSampler::linear();
-    image.texture_descriptor.label = Some("terrain water mask and depth");
+    image.texture_descriptor.label = Some("terrain water and shore");
     Some(image)
 }
 
@@ -191,6 +280,26 @@ mod tests {
         .uniform();
         assert!(stopped.waves.iter().all(|wave| wave.z == 0.));
         assert_eq!(stopped.frame_rate, 0.);
+        assert_eq!(stopped.foam.z, 0.);
+        assert_eq!(stopped.drift, 0.);
+    }
+
+    #[test]
+    fn pause_keeps_procedural_phase_across_clock_wrap_and_leaves_atlas_running() {
+        let mut settings = WaterSettings::default();
+        let phase = |s: Surface, now: f32| (s.clock.x * now + s.clock.y) % 3600.;
+        settings.toggle_pause(3599.5);
+        assert!(settings.paused());
+        let paused = settings.uniform();
+        assert_eq!(phase(paused, 0.5), 3599.5);
+        assert_eq!(paused.frame_rate, 6.);
+        settings.toggle_pause(1.5);
+        let resumed = settings.uniform();
+        assert_eq!(phase(resumed, 1.5), 3599.5);
+        assert_eq!(phase(resumed, 2.5), 0.5);
+        settings.animate_atlas = false;
+        assert_eq!(settings.uniform().frame_rate, 0.);
+        assert_eq!(settings.uniform().clock, resumed.clock);
     }
 
     #[test]
@@ -214,10 +323,16 @@ mod tests {
             .add(material.clone());
         app.update();
         let changed = WaterSettings {
+            absorption: Vec3::new(1., 2., 3.),
+            depth_range: 0.15,
+            highlights: false,
+            show_normals: true,
             amplitude: 0.5,
             direction: 90.,
             updates_per_second: 12,
             roughness: 0.8,
+            foam_width: 3.,
+            coast_strength: 0.5,
             ..default()
         };
         app.world_mut().insert_resource(changed);
@@ -229,9 +344,18 @@ mod tests {
             .unwrap();
         assert_ne!(current.surface, material.surface);
         assert_eq!(current.surface, changed.uniform());
+        assert_eq!(current.surface.depth_scale, 2.);
+        assert_eq!(current.surface.absorption, changed.absorption);
+        assert_eq!(current.surface.intensity, 0.);
+        assert_eq!(current.surface.show_normals, 1);
         assert_eq!(current.field, material.field);
         assert_eq!(current.tiles, material.tiles);
         assert_eq!(current.atlas, material.atlas);
+        let disabled = WaterSettings {
+            absorption_enabled: false,
+            ..changed
+        };
+        assert_eq!(disabled.uniform().absorption, Vec3::ZERO);
     }
 
     #[test]
@@ -271,23 +395,30 @@ mod tests {
             thresholds: [0.; 4],
             ..default()
         };
-        assert!(water_image(&generate(&settings, 0, 0).unwrap(), 0.).is_none());
+        assert!(
+            water_image(
+                &generate(&settings, 0, 0).unwrap(),
+                0.,
+                |_, _| unreachable!()
+            )
+            .is_none()
+        );
     }
 
     fn pixel(image: &Image, x: i32, y: i32) -> &[u8] {
-        let offset = 2 * ((y + 1) * (SIDE + 2) + x + 1) as usize;
-        &image.data.as_ref().unwrap()[offset..offset + 2]
+        let offset = 4 * ((y + 1) * (SIDE + 2) + x + 1) as usize;
+        &image.data.as_ref().unwrap()[offset..offset + 4]
     }
 
     #[test]
-    fn mask_matches_packed_visibility_and_depth_halos_match_across_zero() {
+    fn mask_matches_packed_visibility_and_water_fields_match_across_zero() {
         let settings = Settings {
             thresholds: [0.36, 0.55, 0.6, 0.8],
             ..default()
         };
         let build = |x, y| {
-            let chunk = generate(&settings, x, y).unwrap();
-            let image = water_image(&chunk, settings.thresholds[1]).unwrap();
+            let (chunk, neighbor) = crate::world::generate_with_neighbors(&settings, x, y).unwrap();
+            let image = water_image(&chunk, settings.thresholds[1], neighbor).unwrap();
             let mut i = 0;
             crate::rendering::transitions::visit_tiles(&chunk, false, |tile| {
                 let x = i % (SIDE * 2) / 2;

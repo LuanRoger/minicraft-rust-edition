@@ -31,8 +31,12 @@ cargo run --locked --features debug-tools
   3 × 3 chunks without applying draft settings.
   Changes last until you close the app.
 - **F3 → Water · live** adjusts wave amplitude, speed, frequency, direction
-  and lighting without regenerating chunks. Choose smooth animation or a
-  stepped 12 or 24 Hz look. **Reset water** restores the defaults.
+  and lighting, plus foam width, intensity, pulse speed and coastal wave
+  reach and strength without regenerating chunks. Choose smooth animation or a
+  stepped 12 or 24 Hz look. Tune RGB absorption and depth range, compare
+  original depth bands, preview normals or disable highlights. Turn off
+  **Animate atlas** and enable **Pause procedural motion** to freeze the
+  water for camera checks. **Reset water** restores the defaults.
 - The console keeps the latest 512 events captured by Bevy's logger. Use the
   level menu and target filter to narrow the view. To capture more verbose
   logs, set `RUST_LOG` before launching (for example, `RUST_LOG=info,minicraft::terrain=debug`).

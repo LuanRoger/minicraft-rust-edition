@@ -46,14 +46,15 @@ struct PreparedChunk {
 fn prepare(config: WorldConfig, position: IVec2) -> Result<PreparedChunk, world::GenerationError> {
     #[cfg(feature = "debug-tools")]
     let start = Instant::now();
-    let chunk = world::generate(&config.settings, position.x, position.y)?;
+    let (chunk, neighbor) =
+        world::generate_with_neighbors(&config.settings, position.x, position.y)?;
     #[cfg(feature = "debug-tools")]
     let elapsed = start.elapsed();
     let tiles = rendering::tile_image(&chunk, config.elevation_view);
     let water = if config.elevation_view {
         None
     } else {
-        rendering::water_image(&chunk, config.settings.thresholds[1])
+        rendering::water_image(&chunk, config.settings.thresholds[1], neighbor)
     };
     Ok(PreparedChunk {
         chunk,

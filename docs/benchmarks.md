@@ -3,6 +3,85 @@
 For the release frame timings and screenshots before the water changes,
 see the [Water Stage 0 baseline](experiments/water-baseline.md).
 
+## Water visual refinement
+
+Phase 3.5 used the [Stage 0 hardware and protocol](experiments/water-baseline.md#captures-and-timing-protocol).
+Seed 42, 1050 × 730 surface, 526 × 366 target, FIFO, release builds,
+five seconds stationary, 7.75 seconds sampled moving west. One run per
+row with default water settings for each version. Times are median / p95.
+
+| Build | Start | Updates | Stage 3 frame (ms) | Phase 3.5 frame (ms) |
+|---|---|---:|---:|---:|
+| Default | [Wet](experiments/water-refined-wet.png) | 930 | 8.335 / 8.467 | 8.328 / 8.532 |
+| Default | [Dry](experiments/water-refined-dry.png) | 929 | 8.333 / 8.456 | 8.334 / 8.448 |
+| `debug-tools` | Wet | 929 | 8.331 / 8.464 | 8.323 / 8.552 |
+| `debug-tools` | Dry | 930 | 8.332 / 8.558 | 8.325 / 8.584 |
+
+Opaque 2D pass in µs, summed across cameras, panels closed:
+
+| Start | Batches | CPU | GPU | Stage 3 GPU |
+|---|---:|---:|---:|---:|
+| Wet | 915 | 7.80 / 12.32 | 14.59 / 23.81 | 11.52 / 14.34 |
+| Dry | 916 | 7.94 / 13.66 | 15.87 / 32.00 | 11.78 / 15.87 |
+
+GPU medians rose 3–4 µs for the whole pass. FIFO frame medians stayed
+near 8.33 ms. Logging, single samples and the previous dry run's concurrent
+work limit attribution. Chunk field storage and upload sizes are unchanged.
+
+The [original shader crops](experiments/water-oval-source.png) show the
+atlas on the banded base, then wave shading added (top row), the isolated
+specular mask and the combined surface (bottom row). The oval shapes
+match the specular mask. The atlas contributes small flecks.
+
+The [comparison crops](experiments/water-refined-controls.png) hold
+camera, lighting, atlas frame and procedural phase fixed. Top: original
+bands and continuous absorption. Middle: sine waves alone at amplitudes
+1.0 and 0.42. Bottom: normal preview and absorption disabled. Compare
+the middle right to the top right for the contribution of surface noise.
+
+With procedural time paused and the atlas fixed, moving 53 world pixels
+west across X = 0 produced zero differences over 944 × 730 aligned pixels.
+After moving to X = −5000 and returning, all 1050 × 730 pixels matched.
+Additional seed 42 views at X = −520, 0 and 520 and Y = 50, 410 and
+770 covered narrow channels, ponds, diagonal banks and open water.
+
+## Water shoreline
+
+Stage 3 used the [baseline hardware and routes](experiments/water-baseline.md#captures-and-timing-protocol),
+seed 42, 1050 × 730 window, 526 × 366 target and FIFO. One release run
+per row, default water settings, panels closed, five seconds stationary,
+7.75 seconds sampled. Timings show median / p95.
+
+| Build | Start | Updates | Frame (ms) | Wet chunk field (µs) |
+|---|---|---:|---:|---:|
+| Default | [Wet](experiments/water-shore-wet.png) | 929 | 8.335 / 8.467 | 130.34 / 186.70 |
+| Default | [Dry](experiments/water-shore-dry.png) | 930 | 8.333 / 8.456 | 130.68 / 184.71 |
+| `debug-tools` | Wet | 930 | 8.331 / 8.464 | 128.98 / 147.59 |
+| `debug-tools` | Dry | 930 | 8.332 / 8.558 | 130.13 / 139.20 |
+
+Field timings cover 45 worker calls per run, including initial loading,
+extra terrain samples, distance transform and image construction. GPU upload
+time and peak allocation were not isolated. Each 66 × 66 field now holds
+17,424 bytes of texels (+8,712), at most 435,600 bytes across 25 resident
+wet chunks, excluding alignment, transient images and driver overhead.
+
+Separate `debug-tools` runs summed opaque 2D timings across cameras by
+timestamp, discarding the first 60 batches to exclude retained history.
+Median / p95 in µs:
+
+| Start | Batches | CPU | GPU | Stage 2 GPU |
+|---|---:|---:|---:|---:|
+| Wet | 923 | 7.71 / 12.62 | 11.52 / 14.34 | 9.73 / 22.27 |
+| Dry | 580 | 16.72 / 41.16 | 11.78 / 15.87 | 9.47 / 28.67 |
+
+Whole-pass GPU medians rose roughly 2 µs. FIFO frame medians stayed near
+8.33 ms. Single runs, diagnostic logging and concurrent verification work
+during the dry pass limit comparisons, particularly for CPU timings.
+
+With speed zero, moving from (0, −300) to (−53, −300) produced zero
+differences across 944 × 730 aligned pixels. After moving to (−5000, −300)
+and returning to the start, all 1050 × 730 pixels matched the original.
+
 ## Water motion
 
 Stage 2 used the [Stage 0 protocol and hardware](experiments/water-baseline.md#captures-and-timing-protocol)

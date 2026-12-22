@@ -219,7 +219,9 @@ fn water_uses_the_chunk_mesh_and_is_released_on_dry_or_elevation_regeneration() 
             );
             assert_eq!(
                 image.data,
-                rendering::water_image(chunk, level).unwrap().data
+                rendering::water_image(chunk, level, |_, _| world::Terrain::ShallowWater)
+                    .unwrap()
+                    .data
             );
         }
     }
