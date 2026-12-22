@@ -37,6 +37,10 @@ cargo run --locked --features debug-tools
   or disable **Elevation normals** for flat shading. **Slope strength** sets
   how much the terrain's elevation affects light. Water uses the same clock
   and lighting while its animation continues independently.
+- **F3 → Clouds · live** controls cloud shadows, wind, altitude, shape,
+  and solar and lunar attenuation. **Pause cloud motion** holds the cloud
+  pattern independently of the world clock. Compare the raw cloud field
+  with its projected shadow using **Density** and **Solar transmittance**.
 - **F3 → Water · live** adjusts wave amplitude, speed, frequency, direction
   and lighting, plus foam width, intensity, pulse speed and coastal wave
   reach and strength without regenerating chunks. Tune RGB absorption and

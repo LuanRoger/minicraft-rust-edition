@@ -1,5 +1,5 @@
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
-import package::lighting::diffuse;
+import package::lighting::shade_diffuse;
 import bevy_sprite_render::mesh2d::view_bindings::globals;
 import package::rendering::waves::{flow, surface_normal, reflection_texel, REFLECTION_CELL_SIZE};
 
@@ -136,8 +136,9 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let piece = textureDimensions(atlas);
     let pixel = min(vec2<u32>(input.uv * vec2<f32>(grid * piece)), grid * piece - 1u) % piece;
     let art = textureLoad(atlas, pixel, layer, 0);
+    let world = floor(input.world_position.xy) + 0.5;
     if art.a == 0.0 {
-        return vec4<f32>(art.rgb * diffuse(vec2<f32>(0.0)), 1.0);
+        return vec4<f32>(shade_diffuse(art.rgb, vec2<f32>(0.0), world), 1.0);
     }
     if settings.view == 1u { return vec4<f32>(1.0); }
 
@@ -147,7 +148,6 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     if settings.view == 2u { return vec4<f32>(vec3<f32>(depth), 1.0); }
     if settings.view == 3u { return vec4<f32>(vec3<f32>(distance / settings.coast.z), 1.0); }
     let sand = settings.sand_layer + q.x % 2u + 2u * (1u - q.y % 2u);
-    let world = floor(input.world_position.xy) + 0.5;
     let normal = surface_normal(world, time, settings.waves, settings.drift, settings.variation);
     if settings.view == 4u {
         return vec4<f32>(normal * 0.5 + 0.5, 1.0);
@@ -201,5 +201,5 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     // Both the pre-water bed and fallback sand are unlit albedo. Apply
     // the baseline once, leaving diagnostic views above unmodified.
     let surface = shoreline(color, world, distance, time, art.b < 0.5);
-    return vec4<f32>(surface * diffuse(vec2<f32>(0.0)), 1.0);
+    return vec4<f32>(shade_diffuse(surface, vec2<f32>(0.0), world), 1.0);
 }

@@ -193,3 +193,34 @@ adds cool morning and warm evening fill near the horizon. At midnight
 the rocks, vegetation, sand and water remain distinguishable. Also
 checked hardware reflections at 08:00 and midnight. Captures used
 temporary instrumentation and are excluded from Git.
+
+## Phase 3 — Procedural cloud shadows
+
+The Phase 0 mixed scene was checked at noon with water and clouds frozen.
+The 53-pixel move west across the chunk boundary matched all 173,118
+overlapping pixels. Traveling to X = −5000 and returning matched all
+192,516 pixels. With directional light disabled, switching cloud shadows
+off changed zero pixels and the solar transmittance view was white.
+The 07:00 and 17:00 projections differed at the same cloud displacement.
+At fixed noon and camera position, resuming only the wind moved the shadow.
+
+The noon comparison with and without clouds had a maximum difference
+of 24/255 and a mean absolute difference of 4.69/255 across RGB channels.
+The solar transmission view showed a soft band spanning land and water.
+
+Same release `debug-tools` protocol and RTX 5060/Vulkan setup as Phase 2.
+One paired run per route, toggling only cloud shadows. Frame interval and
+summed opaque CPU/GPU timings are median / p95.
+
+| Start | Clouds | Frames | Frame ms | Complete groups | Opaque CPU µs | Opaque GPU µs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Wet | Off | 930 | 8.320 / 8.587 | 923 | 12.47 / 20.11 | 27.14 / 82.18 |
+| Wet | On | 924 | 8.314 / 11.205 | 857 | 16.79 / 37.61 | 31.49 / 83.20 |
+| Dry | Off | 930 | 8.313 / 8.750 | 900 | 12.34 / 21.80 | 28.67 / 78.85 |
+| Dry | On | 930 | 8.322 / 8.604 | 922 | 11.88 / 18.13 | 33.02 / 92.67 |
+
+Paired opaque GPU medians rose about 4.35 µs on both routes. An initial
+clouds-on run reached 16.66 ms median FIFO interval on the wet route,
+which did not repeat in the paired run. Treat frame cadence and tail
+differences as inconclusive. No cached cloud texture or extra pass was
+added; the shared lighting upload is now 128 bytes.

@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    lighting::{Lighting, Sky, WorldClock},
+    lighting::{Clouds, Lighting, Sky, WorldClock},
     rendering::{WaterSettings, reflection},
 };
 use bevy::ecs::system::SystemParam;
@@ -25,6 +25,7 @@ pub(super) struct LiveSettings<'w> {
     clock: ResMut<'w, WorldClock>,
     sky: Res<'w, Sky>,
     lighting: ResMut<'w, Lighting>,
+    clouds: ResMut<'w, Clouds>,
 }
 
 pub(super) fn panel(
@@ -52,6 +53,7 @@ pub(super) fn panel(
         mut clock,
         sky,
         mut lighting,
+        mut clouds,
     } = live;
     egui::Window::new("Terrain inspector (F3)")
         .open(visible)
@@ -70,6 +72,11 @@ pub(super) fn panel(
                 if next.valid() {
                     clock.set_if_neq(next);
                 }
+            });
+            ui.collapsing("Clouds · live", |ui| {
+                let mut next = *clouds;
+                lighting::cloud_controls(ui, &mut next);
+                clouds.set_if_neq(next);
             });
             ui.collapsing("Water · live", |ui| {
                 let mut next = *water;

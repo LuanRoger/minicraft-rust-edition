@@ -1,4 +1,4 @@
-use crate::lighting::{Lighting, Sky, WorldClock};
+use crate::lighting::{CloudView, Clouds, Lighting, Sky, WorldClock};
 use bevy_egui::egui;
 
 pub(super) fn controls(ui: &mut egui::Ui, clock: &mut WorldClock, sky: &Sky, light: &mut Lighting) {
@@ -57,4 +57,27 @@ pub(super) fn controls(ui: &mut egui::Ui, clock: &mut WorldClock, sky: &Sky, lig
         light.slopes,
         egui::Slider::new(&mut light.strength, 0.0..=4.0).text("Slope strength"),
     );
+}
+
+pub(super) fn cloud_controls(ui: &mut egui::Ui, clouds: &mut Clouds) {
+    ui.checkbox(&mut clouds.enabled, "Cloud shadows");
+    ui.checkbox(&mut clouds.paused, "Pause cloud motion");
+    ui.add(egui::Slider::new(&mut clouds.coverage, 0.0..=1.0).text("Coverage"));
+    ui.add(egui::Slider::new(&mut clouds.contrast, 0.5..=2.0).text("Density contrast"));
+    ui.add(egui::Slider::new(&mut clouds.scale, 256.0..=768.0).text("Feature size (px)"));
+    ui.add(egui::Slider::new(&mut clouds.softness, 0.025..=0.25).text("Edge softness"));
+    ui.add(egui::Slider::new(&mut clouds.altitude, 128.0..=256.0).text("Altitude (px)"));
+    ui.add(egui::Slider::new(&mut clouds.solar_strength, 0.0..=0.65).text("Solar attenuation"));
+    ui.add(egui::Slider::new(&mut clouds.lunar_strength, 0.0..=0.35).text("Lunar attenuation"));
+    ui.add(egui::Slider::new(&mut clouds.wind_speed, 0.0..=20.0).text("Wind speed (px/s)"));
+    ui.add(egui::Slider::new(&mut clouds.wind_angle, 0.0..=360.0).text("Wind direction °"));
+    ui.horizontal_wrapped(|ui| {
+        for (view, label) in [
+            (CloudView::Composite, "Composite"),
+            (CloudView::Density, "Density"),
+            (CloudView::SolarTransmission, "Solar transmittance"),
+        ] {
+            ui.selectable_value(&mut clouds.view, view, label);
+        }
+    });
 }

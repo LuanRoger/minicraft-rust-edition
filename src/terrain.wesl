@@ -1,5 +1,5 @@
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
-import package::lighting::diffuse;
+import package::lighting::shade_diffuse;
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var atlas: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var tiles: texture_2d<u32>;
@@ -20,5 +20,6 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     if (tile.a & 2u) != 0u { pixel = pixel.yx; }
     let albedo = textureLoad(atlas, pixel, tile.r, 0);
     let slope = (vec2<f32>(f32(tile.g & 255u), f32(tile.g >> 8u)) - 128.0) / 255.0;
-    return vec4<f32>(albedo.rgb * diffuse(slope), albedo.a);
+    let world = floor(input.world_position.xy) + 0.5;
+    return vec4<f32>(shade_diffuse(albedo.rgb, slope, world), albedo.a);
 }

@@ -1,3 +1,8 @@
+mod clouds;
+#[cfg(feature = "debug-tools")]
+pub(crate) use clouds::CloudView;
+pub(crate) use clouds::Clouds;
+
 use bevy::{
     asset::{AssetPath, RenderAssetUsages, embedded_asset, embedded_path},
     math::DVec3,
@@ -26,10 +31,12 @@ impl Plugin for LightingPlugin {
         app.init_resource::<WorldClock>()
             .init_resource::<Sky>()
             .init_resource::<Lighting>()
+            .init_resource::<Clouds>()
             .add_systems(PostUpdate, update);
         if app.get_sub_app(RenderApp).is_some() {
             embedded_asset!(app, "terrain.wesl");
             bevy::shader::load_shader_library!(app, "lighting.wesl");
+            bevy::shader::load_shader_library!(app, "lighting/clouds.wesl");
             app.add_plugins(Material2dPlugin::<TerrainMaterial>::default())
                 .add_systems(Startup, create_light_map);
             app.sub_app_mut(RenderApp)
@@ -175,11 +182,19 @@ fn smoothstep(low: f32, high: f32, value: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-fn update_sky(time: Res<Time<Virtual>>, mut clock: ResMut<WorldClock>, mut sky: ResMut<Sky>) {
+fn update_sky(
+    time: Res<Time<Virtual>>,
+    mut clock: ResMut<WorldClock>,
+    mut sky: ResMut<Sky>,
+    mut clouds: ResMut<Clouds>,
+) {
     let mut next = *clock;
     next.advance(time.delta_secs_f64());
     clock.set_if_neq(next);
     sky.set_if_neq(Sky::evaluate(&next));
+    let mut next_clouds = *clouds;
+    next_clouds.advance(time.delta_secs_f64());
+    clouds.set_if_neq(next_clouds);
 }
 
 #[derive(Resource, Clone, Copy, PartialEq)]
@@ -224,10 +239,12 @@ impl Material2d for TerrainMaterial {
 #[derive(Resource, Clone, Default)]
 pub(crate) struct LightMap(pub Handle<Image>);
 
+const LIGHT_TEXELS: usize = 8;
+
 fn create_light_map(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let image = Image::new_uninit(
         Extent3d {
-            width: 5,
+            width: LIGHT_TEXELS as u32,
             height: 1,
             depth_or_array_layers: 1,
         },
@@ -242,10 +259,12 @@ fn extract_sky(
     mut commands: Commands,
     sky: Extract<Res<Sky>>,
     lighting: Extract<Res<Lighting>>,
+    clouds: Extract<Res<Clouds>>,
     map: Extract<Res<LightMap>>,
 ) {
     commands.insert_resource(**sky);
     commands.insert_resource(**lighting);
+    commands.insert_resource(**clouds);
     commands.insert_resource((**map).clone());
 }
 
@@ -281,14 +300,17 @@ fn upload(
     sky: Res<Sky>,
     lighting: Res<Lighting>,
     map: Res<LightMap>,
+    clouds: Res<Clouds>,
     images: Res<RenderAssets<GpuImage>>,
     queue: Res<RenderQueue>,
-    mut last: Local<Option<[Vec4; 5]>>,
+    mut last: Local<Option<[Vec4; LIGHT_TEXELS]>>,
 ) {
     let Some(image) = images.get(&map.0) else {
         return;
     };
-    let data = light_data(&sky, &lighting);
+    let [a, b, c, d, e] = light_data(&sky, &lighting);
+    let [plane, shape, attenuation] = clouds.texels();
+    let data = [a, b, c, d, e, plane, shape, attenuation];
     if *last == Some(data) {
         return;
     }
@@ -348,10 +370,12 @@ mod tests {
         assert_eq!((clock.day, clock.fraction), (1, 0.0));
         clock.paused = true;
         clock.seek(-6.0);
+        let cloud_plane = world.resource::<Clouds>().texels()[0];
         app.update();
         let clock = app.world().resource::<WorldClock>();
         assert_eq!((clock.day, clock.fraction), (1, 0.75));
         assert_eq!(*app.world().resource::<Sky>(), Sky::evaluate(clock));
+        assert_ne!(app.world().resource::<Clouds>().texels()[0], cloud_plane);
         app.world_mut().resource_mut::<WorldClock>().paused = false;
         app.update();
         assert_eq!(app.world().resource::<WorldClock>().day, 2);
