@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 const MAX_PENDING: usize = 4;
-const RADIUS: i32 = 2;
+pub(crate) const RADIUS: i32 = 2;
 const CAPACITY: usize = (2 * RADIUS + 1).pow(2) as usize;
 pub(crate) const CAMERA_LIMIT: f32 = (world::CHUNK_LIMIT - RADIUS) as f32 * CHUNK_SIZE;
 
@@ -36,6 +36,7 @@ pub(crate) struct Stream {
 }
 
 struct PreparedChunk {
+    shore: rendering::reflection::Shore,
     chunk: world::Chunk,
     tiles: Image,
     water: Option<Image>,
@@ -57,6 +58,7 @@ fn prepare(config: WorldConfig, position: IVec2) -> Result<PreparedChunk, world:
         rendering::water_image(&chunk, config.settings.thresholds[1], neighbor)
     };
     Ok(PreparedChunk {
+        shore: rendering::reflection::Shore::new(&chunk, position),
         chunk,
         tiles,
         water,
@@ -132,6 +134,7 @@ impl Stream {
             };
             let origin = (p.as_vec2() + 0.5) * CHUNK_SIZE;
             let entity = renderer.spawn(commands, origin, ready.tiles, ready.water);
+            commands.entity(entity).insert(ready.shore);
             self.loaded.insert(p, (entity, ready.chunk));
             self.generated += 1;
             #[cfg(feature = "debug-tools")]

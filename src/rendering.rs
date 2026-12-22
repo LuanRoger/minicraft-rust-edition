@@ -1,5 +1,6 @@
 mod atlas;
 pub mod presentation;
+pub mod reflection;
 pub use presentation::TerrainCamera;
 #[cfg(test)]
 mod tests;
@@ -11,7 +12,7 @@ use crate::world::{Plant, SIDE};
 pub use atlas::Tileset;
 pub use atlas::{ChunkRenderer, load_tileset};
 pub use transitions::tile_image;
-pub use water::{WaterMaterial, WaterPlugin, WaterSettings, water_image};
+pub use water::{FloorMaterial, WaterMaterial, WaterPlugin, WaterSettings, water_image};
 
 pub(crate) const TILE_SIZE: u32 = 16;
 pub(crate) const CHUNK_SIZE: f32 = SIDE as f32 * TILE_SIZE as f32;

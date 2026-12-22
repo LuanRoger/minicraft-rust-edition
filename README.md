@@ -11,6 +11,7 @@ Use stable Rust (1.97.1 or later) and the [Bevy Linux dependencies](https://gith
 cargo run --locked
 cargo run --locked -- --direct
 cargo run --locked --features debug-tools
+cargo run --locked --release --features debug-tools -- --ray-query
 ```
 
 - **WASD** pans the camera. Coordinates are in world pixels, with north positive.
@@ -18,6 +19,11 @@ cargo run --locked --features debug-tools
   the window, with the visible terrain area changing as the window resizes.
   Append `-- --direct` to either build to use direct rendering instead. Debug
   windows stay at window resolution.
+- Water uses sky reflections by default. `--ray-query` requests experimental
+  hardware reflections of nearby trees, rocks and banks. It needs native
+  Vulkan ray queries and falls back to the sky on unsupported devices.
+  `--no-reflections` disables reflections. Both switches also work without
+  `debug-tools`.
 - With `debug-tools` enabled, **F1** toggles Hardware, **F2** Performance,
   **F3** the Terrain Inspector, **F4** Rendering, and **F5** the Log Console.
   The windows can stay open
@@ -37,6 +43,11 @@ cargo run --locked --features debug-tools
   original depth bands, preview normals or disable highlights. Turn off
   **Animate atlas** and enable **Pause procedural motion** to freeze the
   water for camera checks. **Reset water** restores the defaults.
+  **Compare original floor** bypasses refraction and procedural caustics.
+  Adjust refraction strength, depth falloff and caustic intensity live.
+  Select **Hardware ray query** to inspect the effective mode, proxy count,
+  full/half/quarter resolution, ray length, virtual view and hit mask.
+  **F4** reports `water_trace`, `water_blas` and `water_tlas` timings.
 - The console keeps the latest 512 events captured by Bevy's logger. Use the
   level menu and target filter to narrow the view. To capture more verbose
   logs, set `RUST_LOG` before launching (for example, `RUST_LOG=info,minicraft::terrain=debug`).

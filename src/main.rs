@@ -28,7 +28,15 @@ fn main() {
         .add_systems(Startup, rendering::presentation::setup)
         .add_systems(Update, rendering::presentation::fit_canvas)
         .add_systems(Startup, rendering::load_tileset)
-        .add_systems(Update, (move_camera, stream_chunks).chain());
+        .add_systems(
+            Update,
+            (
+                move_camera,
+                rendering::presentation::fit_floor,
+                stream_chunks,
+            )
+                .chain(),
+        );
     #[cfg(feature = "debug-tools")]
     app.add_plugins(debug::DebugPlugin);
     app.run();

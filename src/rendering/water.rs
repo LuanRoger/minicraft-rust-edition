@@ -15,10 +15,15 @@ pub struct WaterPlugin;
 impl Plugin for WaterPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "water.wesl");
+        embedded_asset!(app, "floor.wesl");
+        bevy::shader::load_shader_library!(app, "waves.wesl");
+        super::reflection::install(app);
         app.add_plugins(Material2dPlugin::<WaterMaterial>::default())
+            .add_plugins(Material2dPlugin::<FloorMaterial>::default())
+            .init_resource::<super::presentation::FloorTarget>()
             .init_resource::<WaterSettings>()
             .add_systems(
-                Update,
+                PostUpdate,
                 sync_surface.run_if(resource_changed::<WaterSettings>),
             );
     }
@@ -26,6 +31,12 @@ impl Plugin for WaterPlugin {
 
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct WaterSettings {
+    pub reflections: super::reflection::Options,
+    pub direct_floor: bool,
+    pub refraction: f32,
+    pub falloff: f32,
+    pub caustics: bool,
+    pub caustic_strength: f32,
     pub animate_atlas: bool,
     pub highlights: bool,
     pub show_normals: bool,
@@ -55,7 +66,13 @@ pub struct WaterSettings {
 impl Default for WaterSettings {
     fn default() -> Self {
         Self {
+            reflections: default(),
             animate_atlas: true,
+            direct_floor: false,
+            refraction: 18.,
+            falloff: 2.,
+            caustics: true,
+            caustic_strength: 0.18,
             highlights: true,
             show_normals: false,
             banded: false,
@@ -85,22 +102,26 @@ impl Default for WaterSettings {
 #[derive(Clone, Copy, Debug, ShaderType, PartialEq)]
 pub(super) struct Surface {
     // Each wave stores spatial frequency (xy), angular speed and height.
-    waves: [Vec4; 3],
+    pub(super) waves: [Vec4; 3],
     half_vector: Vec3,
     exponent: f32,
     intensity: f32,
     frame_rate: f32,
-    time_steps: f32,
+    pub(super) time_steps: f32,
     sand_layer: u32,
     foam: Vec4,
     coast: Vec4,
     absorption: Vec3,
     depth_scale: f32,
-    clock: Vec2,
-    drift: f32,
-    variation: f32,
+    pub(super) clock: Vec2,
+    pub(super) drift: f32,
+    pub(super) variation: f32,
     banded: u32,
     show_normals: u32,
+    // Signed strength (negative selects the atlas), falloff, caustics and guard pixels.
+    optics: Vec4,
+    reflections: Vec4,
+    incident: Vec4,
 }
 
 impl WaterSettings {
@@ -129,6 +150,8 @@ impl WaterSettings {
             .extend(2.4)
             .normalize();
         Surface {
+            reflections: self.reflections.uniform(),
+            incident: self.reflections.incident(),
             waves: [
                 wave(0., 58., 0.21, 1.),
                 wave(53., 33., 0.32, 0.48),
@@ -153,6 +176,20 @@ impl WaterSettings {
             variation: self.variation,
             banded: self.banded.into(),
             show_normals: self.show_normals.into(),
+            optics: Vec4::new(
+                if self.direct_floor {
+                    -1.
+                } else {
+                    self.refraction
+                },
+                self.falloff,
+                if self.caustics {
+                    self.caustic_strength
+                } else {
+                    0.
+                },
+                super::presentation::FLOOR_PADDING as f32,
+            ),
             time_steps: self.updates_per_second as f32,
             sand_layer: super::SAND.into(),
             foam: Vec4::new(
@@ -179,7 +216,31 @@ fn sync_surface(settings: Res<WaterSettings>, mut materials: ResMut<Assets<Water
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+pub struct FloorMaterial {
+    #[texture(0)]
+    pub field: Handle<Image>,
+    #[texture(1, sample_type = "u_int")]
+    pub tiles: Handle<Image>,
+    #[texture(2, dimension = "2d_array")]
+    pub atlas: Handle<Image>,
+    #[uniform(3)]
+    pub sand: u32,
+}
+
+impl Material2d for FloorMaterial {
+    fn fragment_shader() -> ShaderRef {
+        ShaderRef::Path(
+            AssetPath::from_path_buf(embedded_path!("floor.wesl")).with_source("embedded"),
+        )
+    }
+}
+
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 pub struct WaterMaterial {
+    #[texture(6)]
+    pub reflection: Option<Handle<Image>>,
+    #[texture(5)]
+    pub floor: Handle<Image>,
     #[texture(0)]
     #[sampler(1)]
     pub field: Handle<Image>,
@@ -312,6 +373,8 @@ mod tests {
                 sync_surface.run_if(resource_changed::<WaterSettings>),
             );
         let material = WaterMaterial {
+            reflection: None,
+            floor: default(),
             field: default(),
             tiles: default(),
             atlas: default(),
@@ -323,6 +386,9 @@ mod tests {
             .add(material.clone());
         app.update();
         let changed = WaterSettings {
+            refraction: 24.,
+            falloff: 3.,
+            caustics: false,
             absorption: Vec3::new(1., 2., 3.),
             depth_range: 0.15,
             highlights: false,
@@ -348,14 +414,18 @@ mod tests {
         assert_eq!(current.surface.absorption, changed.absorption);
         assert_eq!(current.surface.intensity, 0.);
         assert_eq!(current.surface.show_normals, 1);
+        assert_eq!(current.surface.optics.truncate(), Vec3::new(24., 3., 0.));
+        assert_eq!(current.floor, material.floor);
         assert_eq!(current.field, material.field);
         assert_eq!(current.tiles, material.tiles);
         assert_eq!(current.atlas, material.atlas);
         let disabled = WaterSettings {
+            direct_floor: true,
             absorption_enabled: false,
             ..changed
         };
         assert_eq!(disabled.uniform().absorption, Vec3::ZERO);
+        assert!(disabled.uniform().optics.x < 0.);
     }
 
     #[test]

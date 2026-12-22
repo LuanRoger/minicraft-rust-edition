@@ -11,6 +11,67 @@ const SIZE: UVec2 = UVec2::new(480, 270);
 #[derive(Component)]
 pub struct TerrainCamera;
 
+#[derive(Resource, Default)]
+pub struct FloorTarget {
+    pub(super) image: Handle<Image>,
+    camera: Option<Entity>,
+    pub(super) size: UVec2,
+}
+
+pub(super) const FLOOR_LAYER: usize = 2;
+pub(super) const FLOOR_PADDING: u32 = 4;
+
+// Parent the source camera to the terrain camera so both see the same
+// rounded transform, including the frame that crosses a chunk boundary.
+pub fn fit_floor(
+    mut commands: Commands,
+    window: Single<&Window, With<PrimaryWindow>>,
+    screen: Single<&Screen>,
+    terrain: Single<Entity, With<TerrainCamera>>,
+    mut floor: ResMut<FloorTarget>,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<super::WaterMaterial>>,
+) {
+    let physical = window.physical_size().max(UVec2::ONE);
+    let view = if screen.grid {
+        grid_layout(physical).1
+    } else {
+        physical
+    };
+    let size = view + UVec2::splat(2 * FLOOR_PADDING);
+    if size == floor.size {
+        return;
+    }
+    let mut image = Image::new_target_texture(size.x, size.y, TextureFormat::Bgra8UnormSrgb, None);
+    image.sampler = ImageSampler::nearest();
+    image.asset_usage = bevy::asset::RenderAssetUsages::RENDER_WORLD;
+    // New handle forces existing material bind groups to follow the resize.
+    floor.image = images.add(image);
+    floor.size = size;
+    for (_, material) in materials.iter_mut() {
+        material.floor = floor.image.clone();
+    }
+    let camera = *floor.camera.get_or_insert_with(|| {
+        commands
+            .spawn((
+                Camera2d,
+                Camera {
+                    order: -2,
+                    clear_color: ClearColorConfig::Custom(Color::NONE),
+                    ..default()
+                },
+                Msaa::Off,
+                RenderLayers::layer(FLOOR_LAYER),
+                ChildOf(*terrain),
+            ))
+            .id()
+    });
+    commands.entity(camera).insert((
+        Projection::Orthographic(fit(size, false)),
+        RenderTarget::Image(floor.image.clone().into()),
+    ));
+}
+
 #[derive(Component)]
 pub struct Screen {
     grid: bool,
@@ -119,6 +180,70 @@ pub fn fit_canvas(
             }
         }
         *last = Some(size);
+    }
+}
+
+#[test]
+fn floor_camera_tracks_grid_and_direct_resizes_without_accumulating_views() {
+    let mut app = App::new();
+    app.init_resource::<FloorTarget>()
+        .init_resource::<Assets<Image>>()
+        .init_resource::<Assets<super::WaterMaterial>>()
+        .add_systems(Update, fit_floor);
+    let window = app
+        .world_mut()
+        .spawn((Window::default(), PrimaryWindow))
+        .id();
+    let terrain = app
+        .world_mut()
+        .spawn((Camera2d, TerrainCamera, Screen { grid: true }))
+        .id();
+    let material = app
+        .world_mut()
+        .resource_mut::<Assets<super::WaterMaterial>>()
+        .add(super::WaterMaterial {
+            reflection: None,
+            floor: default(),
+            field: default(),
+            tiles: default(),
+            atlas: default(),
+            surface: super::WaterSettings::default().uniform(),
+        });
+    let mut previous = None;
+    for (grid, width, expected) in [(true, 1050, 534), (false, 1051, 1059), (true, 1050, 534)] {
+        app.world_mut()
+            .get_mut::<Window>(window)
+            .unwrap()
+            .resolution
+            .set_physical_resolution(width, 730);
+        app.world_mut().get_mut::<Screen>(terrain).unwrap().grid = grid;
+        app.update();
+        let world = app.world();
+        let floor = world.resource::<FloorTarget>();
+        let camera = floor.camera.unwrap();
+        assert_eq!(
+            world
+                .resource::<Assets<super::WaterMaterial>>()
+                .get(&material)
+                .unwrap()
+                .floor,
+            floor.image
+        );
+        assert_eq!(world.get::<ChildOf>(camera).unwrap().parent(), terrain);
+        assert_eq!(world.get::<Camera>(camera).unwrap().order, -2);
+        assert_eq!(
+            world
+                .resource::<Assets<Image>>()
+                .get(&floor.image)
+                .unwrap()
+                .width(),
+            expected
+        );
+        if let Some((old_camera, old_image)) = previous {
+            assert_eq!(camera, old_camera);
+            assert_ne!(floor.image.id(), old_image);
+        }
+        previous = Some((camera, floor.image.id()));
     }
 }
 

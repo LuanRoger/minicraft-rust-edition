@@ -1,5 +1,6 @@
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
 import bevy_sprite_render::mesh2d::view_bindings::globals;
+import package::rendering::waves::{flow, surface_normal, reflection_texel};
 
 struct Surface {
     waves: array<vec4<f32>, 3>,
@@ -18,6 +19,9 @@ struct Surface {
     variation: f32,
     banded: u32,
     show_normals: u32,
+    optics: vec4<f32>,
+    reflections: vec4<f32>,
+    incident: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var field: texture_2d<f32>;
@@ -25,37 +29,8 @@ struct Surface {
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var tiles: texture_2d<u32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var atlas: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var<uniform> settings: Surface;
-
-fn lattice(p: vec2<f32>) -> vec2<f32> {
-    var v = fract(p.xyx * vec3<f32>(0.1031, 0.1030, 0.0973));
-    v += dot(v, v.yzx + 33.33);
-    return fract((v.xx + v.yz) * v.zy) * 2.0 - 1.0;
-}
-
-fn flow(p: vec2<f32>) -> vec2<f32> {
-    let cell = floor(p);
-    let f = fract(p);
-    let w = f * f * (3.0 - 2.0 * f);
-    let south = mix(lattice(cell), lattice(cell + vec2<f32>(1.0, 0.0)), w.x);
-    let north = mix(lattice(cell + vec2<f32>(0.0, 1.0)), lattice(cell + 1.0), w.x);
-    return mix(south, north, w.y);
-}
-
-fn surface_normal(world_pixel: vec2<f32>, time: f32) -> vec3<f32> {
-    let angle = time * settings.drift;
-    let drift = vec2<f32>(cos(angle), sin(angle));
-    let swell = flow(world_pixel / 27.0 + drift) * settings.variation;
-    let ripple = flow(world_pixel / 9.0 - drift.yx * 1.7) * settings.variation;
-    let position = world_pixel + 5.0 * swell + 1.5 * ripple;
-    // Analytic derivative of height = amplitude * sin(dot(k, p) - omega*t).
-    var slope = settings.waves[0].w * (0.08 * swell + 0.15 * ripple);
-    for (var i = 0u; i < 3u; i++) {
-        let wave = settings.waves[i];
-        let phase = dot(wave.xy, position) - wave.z * time;
-        slope += wave.xy * (wave.w * cos(phase));
-    }
-    return normalize(vec3<f32>(-slope, 1.0));
-}
+@group(constants::MATERIAL_BIND_GROUP) @binding(5) var floor_scene: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(6) var reflections: texture_2d<f32>;
 
 // Match shore.rs: west, east, south, north, then SW, SE, NW, NE.
 // Exact distances near the edge keep thin channels and diagonal contacts.
@@ -105,6 +80,31 @@ fn shoreline(color: vec3<f32>, world: vec2<f32>, distance: f32, time: f32, rim: 
     return mix(color, vec3<f32>(0.79, 0.98, 0.94), round(amount * 16.0) / 16.0);
 }
 
+// Walk at most one source texel per step. An invalid sample anywhere along
+// the displacement rejects the whole ray, including one-pixel sand bars.
+fn refract_bed(screen: vec2<i32>, offset: vec2<i32>) -> vec4<f32> {
+    let center = textureLoad(floor_scene, screen, 0);
+    if center.a < 0.5 { return center; }
+    let steps = max(abs(offset.x), abs(offset.y));
+    var bed = center;
+    for (var i = 1; i <= steps; i++) {
+        let delta = vec2<i32>(round(vec2<f32>(offset) * (f32(i) / f32(steps))));
+        let sample = textureLoad(floor_scene, screen + delta, 0);
+        if sample.a < 0.5 { return sample; }
+        bed = sample;
+    }
+    return bed;
+}
+
+// Procedural approximation: bright, moving ridges on the submerged floor.
+fn caustic_light(world: vec2<f32>, time: f32, depth: f32) -> f32 {
+    let angle = time * settings.drift;
+    let p = world / 15.0 + vec2<f32>(sin(angle), cos(angle)) * 0.65;
+    let pattern = flow(p) + 0.42 * flow(p.yx * 1.8 - vec2<f32>(cos(angle), sin(angle)));
+    let ridge = 1.0 - smoothstep(0.0, 0.16, min(abs(pattern.x), abs(pattern.y)));
+    return settings.optics.z * ridge * (1.0 - smoothstep(0.08, 0.68, depth));
+}
+
 @fragment
 fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let size = textureDimensions(field);
@@ -145,7 +145,24 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let fields = textureSampleLevel(field, depth_sampler, (tile_pos + 1.0) / vec2<f32>(size), 0.0);
     let depth = fields.g;
     let sand = settings.sand_layer + q.x % 2u + 2u * (1u - q.y % 2u);
-    let bed = textureLoad(atlas, pixel, sand, 0).rgb;
+    let world = floor(input.world_position.xy) + 0.5;
+    let normal = surface_normal(world, time, settings.waves, settings.drift, settings.variation);
+    if settings.show_normals != 0u {
+        return vec4<f32>(normal * 0.5 + 0.5, 1.0);
+    }
+    var bed = textureLoad(atlas, pixel, sand, 0).rgb;
+    if settings.optics.x >= 0.0 {
+        let padding = settings.optics.w;
+        let strength = settings.optics.x * smoothstep(0.0, 0.2, depth) * exp(-depth * settings.optics.y);
+        let delta = round(clamp(normal.xy * strength, vec2<f32>(-padding), vec2<f32>(padding)));
+        let screen = vec2<i32>(input.position.xy + padding);
+        let source = refract_bed(screen, vec2<i32>(delta * vec2<f32>(1.0, -1.0)));
+        let valid = source.a >= 0.5;
+        bed = select(bed, source.rgb, valid);
+        if settings.optics.z > 0.0 && depth < 0.68 {
+            bed *= 1.0 + caustic_light(select(world, world + delta, valid), time, depth);
+        }
+    }
     // The sRGB atlas is decoded to linear light by textureLoad.
     let shallow = mix(vec3<f32>(0.04, 0.42, 0.51), bed * vec3<f32>(0.32, 0.68, 1.1), 0.32);
     let deep = vec3<f32>(0.018, 0.125, 0.31);
@@ -157,10 +174,22 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
         let surface = mix(near, vec3<f32>(0.009, 0.036, 0.19), max(2.0 * band - 1.0, 0.0));
         color = mix(surface, bed * vec3<f32>(0.43, 0.84, 1.1), 0.52 * (1.0 - smoothstep(0.0, 0.625, band)));
     }
-    let world = floor(input.world_position.xy) + 0.5;
-    let normal = surface_normal(world, time);
-    if settings.show_normals != 0u {
-        return vec4<f32>(normal * 0.5 + 0.5, 1.0);
+    let mode = settings.reflections.x;
+    if mode > 0.0 {
+        var reflected = vec4<f32>(0.34, 0.59, 0.79, 0.0);
+        let dims = vec2<i32>(textureDimensions(reflections));
+        // Bevy binds a one-pixel fallback when hardware is unavailable.
+        if mode == 2.0 && dims.x > 1 {
+            let cell_id = vec2<i32>(floor(world / settings.reflections.y));
+            let ray = textureLoad(reflections, reflection_texel(cell_id, dims), 0);
+            if any(ray.rgb > vec3<f32>(0.0)) { reflected = ray; }
+            if settings.reflections.z == 1.0 { return vec4<f32>(vec3<f32>(reflected.a), 1.0); }
+            if settings.reflections.z == 2.0 { return vec4<f32>(reflected.rgb, 1.0); }
+        }
+        let cosine = clamp(dot(-settings.incident.xyz, normal), 0.0, 1.0);
+        let fresnel = 0.02 + 0.98 * pow(1.0 - cosine, 5.0);
+        let weight = min(0.48, fresnel * mix(0.32, 2.0, reflected.a)) * settings.reflections.w;
+        color = mix(color, reflected.rgb, weight);
     }
     let facing = max(dot(normal, settings.half_vector), 0.0);
     let specular = pow(facing, settings.exponent);

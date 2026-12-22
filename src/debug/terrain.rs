@@ -17,10 +17,11 @@ pub(super) fn panel(
     camera: Single<&Transform, With<crate::rendering::TerrainCamera>>,
     stream: Res<Stream>,
     mut config: ResMut<WorldConfig>,
-    (mut overlay, mut water, time): (
+    (mut overlay, mut water, time, rays): (
         ResMut<ChunkOverlay>,
         ResMut<WaterSettings>,
         Res<Time<Virtual>>,
+        Res<crate::rendering::reflection::Frame>,
     ),
 ) -> Result {
     let Inspector {
@@ -44,6 +45,7 @@ pub(super) fn panel(
             ui.checkbox(&mut overlay.0, "Chunk boundaries");
             ui.collapsing("Water · live", |ui| {
                 let mut next = *water;
+                reflection_controls(ui, &mut next.reflections, &rays);
                 water_controls(ui, &mut next, time.elapsed_secs_wrapped());
                 water.set_if_neq(next);
             });
@@ -97,7 +99,62 @@ pub(super) fn panel(
     Ok(())
 }
 
+fn reflection_controls(
+    ui: &mut egui::Ui,
+    options: &mut crate::rendering::reflection::Options,
+    frame: &crate::rendering::reflection::Frame,
+) {
+    use crate::rendering::reflection::Mode;
+    ui.label("Reflections");
+    ui.horizontal_wrapped(|ui| {
+        for (mode, label) in [
+            (Mode::Off, "Off"),
+            (Mode::Environment, "Environment"),
+            (Mode::Hardware, "Hardware ray query"),
+        ] {
+            ui.selectable_value(&mut options.mode, mode, label);
+        }
+    });
+    ui.small(format!(
+        "Effective: {:?} · Ray query: {} · {} proxies",
+        options.effective(frame.supported),
+        if frame.supported {
+            "available"
+        } else {
+            "unavailable"
+        },
+        frame.count()
+    ));
+    if options.mode == Mode::Off {
+        return;
+    }
+    ui.add(egui::Slider::new(&mut options.strength, 0.0..=1.0).text("Reflection strength"));
+    ui.add(egui::Slider::new(&mut options.angle, 0.0..=360.0).text("View azimuth °"));
+    ui.add(egui::Slider::new(&mut options.elevation, 8.0..=90.0).text("View elevation °"));
+    if options.effective(frame.supported) != Mode::Hardware {
+        return;
+    }
+    ui.add(egui::Slider::new(&mut options.distance, 1.0..=32.0).text("Ray length (tiles)"));
+    ui.horizontal(|ui| {
+        for (d, label) in [(1, "Full"), (2, "Half"), (4, "Quarter")] {
+            ui.selectable_value(&mut options.divisor, d, label);
+        }
+    });
+    ui.horizontal(|ui| {
+        for (v, label) in [(0, "Composite"), (1, "Hit mask"), (2, "Reflection texture")] {
+            ui.selectable_value(&mut options.preview, v, label);
+        }
+    });
+}
+
 fn water_controls(ui: &mut egui::Ui, water: &mut WaterSettings, now: f32) {
+    ui.checkbox(&mut water.direct_floor, "Compare original floor");
+    ui.add_enabled_ui(!water.direct_floor, |ui| {
+        ui.add(egui::Slider::new(&mut water.refraction, 0.0..=48.0).text("Refraction (px)"));
+        ui.add(egui::Slider::new(&mut water.falloff, 0.0..=6.0).text("Depth falloff"));
+        ui.checkbox(&mut water.caustics, "Procedural caustics");
+        ui.add(egui::Slider::new(&mut water.caustic_strength, 0.0..=1.0).text("Caustic intensity"));
+    });
     ui.checkbox(&mut water.banded, "Compare original depth bands");
     ui.add_enabled_ui(!water.banded, |ui| {
         ui.checkbox(&mut water.absorption_enabled, "Depth absorption");

@@ -28,6 +28,9 @@ pub struct ChunkRenderer<'w> {
     tileset: Res<'w, Tileset>,
     materials: ResMut<'w, Assets<TilemapChunkMaterial>>,
     water: ResMut<'w, Assets<WaterMaterial>>,
+    floors: ResMut<'w, Assets<FloorMaterial>>,
+    target: Res<'w, presentation::FloorTarget>,
+    reflections: Res<'w, reflection::Frame>,
     settings: Res<'w, WaterSettings>,
     images: ResMut<'w, Assets<Image>>,
 }
@@ -53,13 +56,27 @@ impl ChunkRenderer<'_> {
             Transform::from_translation(origin.extend(0.)),
         ));
         if let Some(field) = field {
+            let field = self.images.add(field);
+            let floor = self.floors.add(FloorMaterial {
+                field: field.clone(),
+                tiles: tile_data.clone(),
+                atlas: self.tileset.image.clone(),
+                sand: SAND.into(),
+            });
             let water = self.water.add(WaterMaterial {
-                field: self.images.add(field),
+                reflection: self.reflections.target.clone(),
+                field,
+                floor: self.target.image.clone(),
                 tiles: tile_data,
                 atlas: self.tileset.image.clone(),
                 surface: self.settings.uniform(),
             });
-            chunk.with_child((mesh, MeshMaterial2d(water), Transform::default()));
+            chunk.with_child((mesh.clone(), MeshMaterial2d(water), Transform::default()));
+            chunk.with_child((
+                mesh,
+                MeshMaterial2d(floor),
+                bevy::camera::visibility::RenderLayers::layer(presentation::FLOOR_LAYER),
+            ));
         }
         chunk.id()
     }

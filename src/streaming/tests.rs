@@ -30,6 +30,9 @@ fn streaming_app() -> (App, Entity) {
         .init_asset::<Mesh>()
         .init_asset::<TilemapChunkMaterial>()
         .init_asset::<rendering::WaterMaterial>()
+        .init_asset::<rendering::FloorMaterial>()
+        .init_resource::<rendering::presentation::FloorTarget>()
+        .init_resource::<rendering::reflection::Frame>()
         .init_resource::<rendering::WaterSettings>()
         .init_resource::<WorldConfig>()
         .init_resource::<Stream>()
@@ -156,6 +159,7 @@ fn assets_settled(world: &World, stream: &Stream) -> bool {
     let water = world.resource::<Assets<rendering::WaterMaterial>>().len();
     stream.loaded.len() == CAPACITY
         && stream.pending.is_empty()
+        && world.resource::<Assets<rendering::FloorMaterial>>().len() == water
         && world.resource::<Assets<Image>>().len() == CAPACITY + 1 + water
         && stream
             .loaded
@@ -190,7 +194,7 @@ fn water_uses_the_chunk_mesh_and_is_released_on_dry_or_elevation_regeneration() 
                 continue;
             }
             let children = children.unwrap();
-            assert_eq!(children.len(), 1);
+            assert_eq!(children.len(), 2);
             let child = children[0];
             assert_eq!(
                 world.get::<Mesh2d>(child).unwrap().0,
@@ -200,6 +204,16 @@ fn water_uses_the_chunk_mesh_and_is_released_on_dry_or_elevation_regeneration() 
                 .get::<MeshMaterial2d<rendering::WaterMaterial>>(child)
                 .unwrap();
             let material = water.get(&handle.0).unwrap();
+            let floor = world
+                .get::<MeshMaterial2d<rendering::FloorMaterial>>(children[1])
+                .unwrap();
+            let floor = world
+                .resource::<Assets<rendering::FloorMaterial>>()
+                .get(&floor.0)
+                .unwrap();
+            assert_eq!(floor.field, material.field);
+            assert_eq!(floor.tiles, material.tiles);
+            assert_eq!(floor.atlas, material.atlas);
             let ground = world
                 .get::<MeshMaterial2d<TilemapChunkMaterial>>(*entity)
                 .unwrap();

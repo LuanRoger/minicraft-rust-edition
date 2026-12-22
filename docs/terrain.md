@@ -151,6 +151,73 @@ shading. The wet rim, world-pixel noise and a shared pulse shape the foam.
 Noise breaks up the coastal contours. Crests travel toward decreasing distance and fade by 2.75 tiles
 by default. Both effects follow the surface clock and speed control.
 
+### Refraction
+
+The terrain camera has a child camera at order −2. It clears a separate
+nearest-filtered sRGB target to transparent each frame. Only submerged
+floor meshes on render layer 2 draw there. They share their chunk's mesh,
+atlas, tile indices and water field. The floor shader writes opaque sand
+only under water, leaving dry tiles and authored shoreline cutouts clear.
+The terrain camera runs next (order −1 in grid mode, 0 in direct mode).
+Its output never feeds back into the floor pass.
+
+The source extends four logical pixels past each edge so the same world
+pixel can refract identically at the viewport edge and in the center.
+On resize, the camera and existing materials receive the new target.
+Newly streamed materials use the current handle. Offsets follow the surface
+normal, grow over the first 0.2 normalized depth units and decay exponentially
+with depth. The shader rounds to whole pixels and caps each axis at four.
+If any sampled pixel along the offset is transparent, the shader uses
+the original atlas bed and undisplaced lighting coordinates.
+
+Procedural caustics approximate light focused on sand using two moving
+noise fields. They fade out by normalized depth 0.68, before the existing
+RGB absorption and surface lighting. F3's original floor comparison bypasses
+both effects while keeping the source camera active for live switching.
+
+### Hardware reflections
+
+The default environment mode mixes in a sky color. Off keeps the local
+surface highlights, floor effects and foam. `--ray-query` uses the logical
+device feature `EXPERIMENTAL_RAY_QUERY` selected by Bevy. Unsupported
+requests fall back to environment mode. Only hardware mode allocates the
+storage texture, acceleration structures and native compute pipeline.
+
+Chunk workers prepare a wet-cell bitset and a list of reflection proxies.
+Each proxy occupies one global tile. X/Y stay in game pixels and Z measures
+height above the water. Tall vegetation uses a crossed trunk and asymmetric
+crown, 44 pixels tall. Exposed rock and raised banks use a second crossed
+shape scaled to 19 and 4 pixels respectively. These are opaque silhouettes
+with material colors and shading from triangle barycentrics. Neither shape
+enters the 2D draw list. Instance IDs pack a four-bit material plus X and Y
+modulo 1024 tiles, unique within the 320-tile-wide resident region.
+
+The reflection scene includes the camera chunk and enough neighbors for
+the viewport and maximum ray travel, bounded by the loaded 5 × 5 region.
+An immutable snapshot holds the packed mask and nearby instances. When
+relevant chunks change, the render world builds a new top-level acceleration
+structure (TLAS) and uploads the mask. Two bottom-level structures (BLAS)
+hold reusable triangles. Movement inside a chunk, wave motion and resolution
+changes reuse the existing scene when coverage is unchanged.
+
+In Bevy's render preparation, the same GPU queue receives the acceleration
+structure builds and compute dispatch before the cameras draw. Each wet
+reflection texel traces one bounded ray from just above the surface. The
+virtual view looks north at 20° below horizontal by default. This stylized
+angle lets an overhead camera show off-screen objects. Surface and compute
+shaders share `waves.wesl` and use the same paused or stepped time. A miss
+returns sky; a hit returns the shaded material with alpha one.
+
+The reflection lattice is anchored in world space. Both shaders wrap signed
+cell coordinates into the storage texture, with space for partial cells at
+the edges. Full, half and quarter modes group 1, 2 or 4 world pixels per
+axis. Integer loads preserve the grid. The water shader applies a bounded
+Fresnel blend after absorption and before highlights and shoreline foam.
+The ray mask is tile-granular; the final shader still clips individual
+shoreline cutouts. The proxies approximate the artwork, and single rays
+can produce abrupt changes at silhouette edges. Large coordinates remain
+subject to the existing single-precision world-position limits.
+
 ### Presentation
 
 The camera retains fractional motion and rounds its displayed position.

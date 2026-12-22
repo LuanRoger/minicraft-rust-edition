@@ -3,6 +3,121 @@
 For the release frame timings and screenshots before the water changes,
 see the [Water Stage 0 baseline](experiments/water-baseline.md).
 
+## Water reflections
+
+Stage 5 used the [baseline hardware and two camera routes](experiments/water-baseline.md#captures-and-timing-protocol):
+Ryzen 7 5700X, RTX 5060, NVIDIA 620.85.02, native Vulkan, seed 42,
+1050 × 730 window, 526 × 366 target, FIFO. One release traversal per
+route, build and resolution. Five seconds stationary, 7.75 seconds
+sampled moving west. Hardware mode, northward rays, 20° elevation,
+16-tile maximum, one ray per wet reflection texel, one bounce.
+
+Frame median / p95 in ms. The default build here has `--ray-query`
+enabled explicitly. See [Stage 4](#water-refraction) for the baseline.
+
+| Dimensions | Start | Default | `debug-tools` |
+|---|---|---:|---:|
+| Full | Wet | 8.327 / 8.494 | 8.333 / 8.512 |
+| Full | Dry | 8.335 / 8.493 | 8.335 / 8.511 |
+| Half | [Wet](experiments/water-ray-wet.png) | 8.334 / 8.461 | 8.332 / 8.493 |
+| Half | [Dry](experiments/water-ray-dry.png) | 8.331 / 8.467 | 8.332 / 8.471 |
+| Quarter | Wet | 8.328 / 8.509 | 8.334 / 8.476 |
+| Quarter | Dry | 8.333 / 8.498 | 8.336 / 8.734 |
+
+Each row had 930 updates per build except quarter dry with diagnostics (929).
+
+The [mode comparison](experiments/water-ray-modes.png) shows off,
+environment and hardware across the top. Below are the hit mask, raw
+reflection colors and hardware with azimuth changed from 90° to 15°.
+The [resolution comparison](experiments/water-ray-resolution.png) shows
+full, half and quarter dimensions with the same frozen surface. Half
+retains more silhouette detail than quarter and is the hardware preset.
+Environment remains the default. Frozen half-resolution captures matched
+across all 944 × 730 overlapping pixels after moving 53 world pixels west
+across X = 0. After eviction at X = −5000 and return, all pixels matched.
+
+Separate `debug-tools` measurements with panels closed. CPU and GPU
+durations in µs, median / p95. `water_trace` includes binding and dispatch;
+opaque GPU totals sum all three cameras and exclude tracing.
+
+| Resolution | Route | Batches | Trace CPU | Trace GPU | Opaque GPU |
+|---|---|---:|---:|---:|---:|
+| Full | Wet | 892 | 16.91 / 21.71 | 24.32 / 41.22 | 26.62 / 38.14 |
+| Full | Dry | 902 | 16.21 / 22.20 | 26.88 / 41.47 | 28.67 / 38.14 |
+| Half | Wet | 906 | 16.15 / 21.93 | 17.15 / 25.86 | 26.88 / 38.14 |
+| Half | Dry | 912 | 16.75 / 21.57 | 17.92 / 25.60 | 28.42 / 37.63 |
+| Quarter | Wet | 908 | 16.78 / 22.50 | 15.62 / 21.50 | 26.37 / 37.63 |
+| Quarter | Dry | 903 | 17.11 / 25.85 | 14.85 / 21.25 | 28.67 / 38.40 |
+
+The active 3 × 3 region contained 3,784–3,924 proxies on the wet route
+and 3,876–4,023 on the dry route. Three TLAS builds per timed traversal
+gave 18 samples: CPU 316.71 / 499.48 µs and GPU 122.37 / 127.74 µs.
+The five available startup BLAS measurements ranged from 98.30 to 99.84 µs
+on GPU. CPU startup includes shader and pipeline creation: 63.83 ms on
+the first run and 1.26–1.38 ms on four subsequent runs. Switching back
+to hardware recreates these resources and may hitch.
+
+The RGBA8 storage image uses 770,064 bytes at full (526 × 366), 194,304
+at half (264 × 184) and 49,476 at quarter (133 × 93), including space
+for partial edge cells. The packed scene mask uses 12,800 bytes.
+Driver allocations, acceleration structure memory, peak memory, worker
+derivation and upload times were not separately measured. Timing spans
+exclude queue submission. FIFO pacing, logging and one run per setting
+limit comparisons.
+
+Run the fixed-patch GPU check explicitly on a supported device:
+
+```sh
+cargo test --locked --bin minicraft-rust-edition offscreen_tree -- --ignored
+```
+
+The actual compute shader traced a 16 × 16 patch below an asymmetric
+tree centered at Y = 40. Moving the tree from X = 8 to 24 moved the
+hit silhouette, changing the incident direction changed the mask, and
+removing the tree produced 256 misses.
+
+Both release builds also ran with `--no-reflections` on the grid and
+`--ray-query` in grid and direct presentation. `WGPU_SETTINGS_PRIO=webgpu` on the
+same Vulkan adapter disabled the logical device's ray-query feature.
+With `--ray-query`, both builds then reported effective environment mode.
+The debug build also logged an egui texture-binding-array warning under
+this restricted feature set. Other GPU vendors and backends remain untested.
+
+## Water refraction
+
+Stage 4 used the [same hardware and routes](experiments/water-baseline.md#captures-and-timing-protocol)
+as Phase 3.5. Seed 42, FIFO, 1050 × 730 window, 526 × 366 grid, five
+seconds stationary, 7.75 seconds sampled per release run. One run per row,
+refraction and procedural caustics enabled, panels closed. Median / p95:
+
+| Build | Start | Updates | Phase 3.5 frame (ms) | Stage 4 frame (ms) |
+|---|---|---:|---:|---:|
+| Default | [Wet](experiments/water-refraction-wet.png) | 930 | 8.328 / 8.532 | 8.333 / 8.491 |
+| Default | [Dry](experiments/water-refraction-dry.png) | 930 | 8.334 / 8.448 | 8.334 / 8.464 |
+| `debug-tools` | Wet | 929 | 8.323 / 8.552 | 8.333 / 8.515 |
+| `debug-tools` | Dry | 930 | 8.325 / 8.584 | 8.331 / 8.629 |
+
+Opaque 2D timings in µs summed by timestamp across all three cameras:
+
+| Start | Batches | CPU | GPU | Phase 3.5 GPU (two cameras) |
+|---|---:|---:|---:|---:|
+| Wet | 915 | 12.06 / 17.51 | 23.55 / 34.30 | 14.59 / 23.81 |
+| Dry | 899 | 13.56 / 23.17 | 25.86 / 34.56 | 15.87 / 32.00 |
+
+The median GPU sum increased by 9–10 µs. These totals include the new
+camera and surface changes. FIFO pacing and single runs limit frame-time
+comparisons. The 534 × 374 floor target adds 798,864 bytes of color
+texels, excluding intermediate attachments, alignment and driver overhead.
+The chunk textures are shared. Peak GPU memory was not measured.
+
+[Frozen crops](experiments/water-floor-comparison.png), left to right:
+original floor, refraction alone, refraction with procedural caustics.
+At the wet start, zero displacement with caustics off matched the atlas
+path exactly. Refraction changed 8,128 physical pixels; enabling caustics
+as well changed 101,521 relative to the atlas. Moving 53 world pixels
+west yielded zero differences across the aligned 944 × 730 overlap.
+The full frame matched after traveling to X = −5000 and returning.
+
 ## Water visual refinement
 
 Phase 3.5 used the [Stage 0 hardware and protocol](experiments/water-baseline.md#captures-and-timing-protocol).

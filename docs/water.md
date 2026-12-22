@@ -248,12 +248,14 @@ See [depth and motion](terrain.md#water-depth), [visual comparisons and timings]
 
 ### Stage 4 — Refraction and optional caustics
 
-- [ ] Produce a pre-water scene texture containing the underwater floor and eligible background layers. If the floor is shaded directly in the water material, retain that as the simpler comparison.
-- [ ] Sample the scene/floor with UV offsets derived from water normals, scaled by depth and refraction strength.
-- [ ] Reject or clamp displaced samples that cross the shoreline; use the undistorted sample when necessary.
-- [ ] Render water after the source texture is complete, using a distinct output attachment. Never sample from the same attachment currently being written.
-- [ ] Add optional caustic-like light patterns on the floor, fading with depth. A procedural approximation is sufficient; label it as such.
-- [ ] Quantize offsets and sampling to the virtual pixel grid, using nearest filtering for pixel-art textures.
+- [x] Produce a pre-water scene texture containing the underwater floor and eligible background layers. If the floor is shaded directly in the water material, retain that as the simpler comparison.
+- [x] Sample the scene/floor with UV offsets derived from water normals, scaled by depth and refraction strength.
+- [x] Reject or clamp displaced samples that cross the shoreline; use the undistorted sample when necessary.
+- [x] Render water after the source texture is complete, using a distinct output attachment. Never sample from the same attachment currently being written.
+- [x] Add optional caustic-like light patterns on the floor, fading with depth. A procedural approximation is sufficient; label it as such.
+- [x] Quantize offsets and sampling to the virtual pixel grid, using nearest filtering for pixel-art textures.
+
+See [refraction design](terrain.md#refraction) and [Stage 4 measurements](benchmarks.md#water-refraction).
 
 Use the existing camera/render-to-texture approach where possible. A custom render pass is justified when explicit scene-color access or reflection composition requires it. Adapt the relevant Bevy 2D render schedule rather than copying a 3D example verbatim.
 
@@ -278,11 +280,11 @@ Recent wgpu documentation exposes experimental ray queries on native Vulkan. API
 
 The game remains 2D. A hidden 2.5D representation gives the rays something geometrically meaningful to intersect.
 
-- [ ] Define a consistent coordinate mapping: game world X/Y maps to a horizontal plane, with a separate height axis.
-- [ ] Represent a limited set of nearby shore elements (rocks, vegetation, raised banks) as simple textured vertical quads, crossed billboards or low-poly proxy meshes with explicit heights.
-- [ ] Maintain stable material/object identifiers and texture coordinates for hit shading. If alpha-cutout sprites are used, handle alpha in the supported ray-query path or use solid geometry proxies initially.
-- [ ] Build reusable BLAS for repeated proxy types; update TLAS instances when relevant chunks load/unload or objects change. Avoid rebuilding static geometry every frame.
-- [ ] Limit the reflection scene to nearby chunks plus a buffer around the camera. Do not inject proxies into the visible 2D terrain pass.
+- [x] Define a consistent coordinate mapping: game world X/Y maps to a horizontal plane, with a separate height axis.
+- [x] Represent nearby rocks, tall vegetation and raised banks with crossed opaque geometry and explicit heights.
+- [x] Maintain stable material/object identifiers and use barycentric coordinates for solid proxy shading.
+- [x] Build reusable BLAS for repeated proxy types; update TLAS instances when relevant chunks load/unload or objects change. Avoid rebuilding static geometry every frame.
+- [x] Limit the reflection scene to nearby chunks plus a buffer around the camera. Do not inject proxies into the visible 2D terrain pass.
 
 Begin with one recognizable asymmetric object and a fixed water patch before integrating procedural chunks.
 
@@ -304,6 +306,9 @@ Start with one ray per reflection texel and one bounce. Additional rays, rough r
 Run the reflection pass before the water composition and after acceleration structures are ready. Evaluate full virtual resolution, half resolution and quarter resolution (dimensions, not pixel count), sampling only water where practical. Preserve the final pixel grid when upscaling.
 
 #### 5.4 Reflection modes
+
+Implemented in [hardware reflections](terrain.md#hardware-reflections).
+See [GPU checks and measurements](benchmarks.md#water-reflections).
 
 | Mode | Behavior |
 | --- | --- |
@@ -363,11 +368,11 @@ These are suggested starting points, not finalized artistic requirements or meas
 
 - [x] Unit test depth mapping, mask handling and distance-field behavior for simple shore shapes.
 - [x] Test the same chunk regenerated with different loading order and the same seed/configuration.
-- [ ] Test negative coordinates, diagonal shores, entirely wet/dry chunks and neighboring chunks with different load/unload order.
-- [ ] Move the camera across boundaries and inspect wave phase, foam, reflections and refraction.
+- [x] Test negative coordinates, diagonal shores, entirely wet/dry chunks and neighboring chunks with different load/unload order.
+- [x] Move the camera across boundaries and inspect wave phase, foam, reflections and refraction.
 - [ ] Test different window sizes and integer scaling; verify stable pixel edges.
-- [ ] Test reflection mode fallback when the device feature is unavailable.
-- [ ] Run formatting, lint and tests. Check native builds with and without `debug-tools`.
+- [x] Test reflection mode fallback when the device feature is unavailable.
+- [x] Run formatting, lint and tests. Check native builds with and without `debug-tools`.
 
 ### Benchmark protocol
 
@@ -387,11 +392,11 @@ Use 60 FPS (16.67 ms per frame) as an initial reference target on the selected t
 
 ## 7. Milestone completion criteria
 
-- [ ] Water integrates with the existing deterministic, streamed terrain.
-- [ ] Shallow and deep water are distinguishable, with stable waves and shore effects.
-- [ ] Refraction and subtle highlights preserve pixel-art readability.
-- [ ] Hardware ray-query reflections are demonstrated on a supported configuration, or the compatibility blocker and isolated experiment results are explicitly documented as an unresolved objective.
-- [ ] Normal gameplay rendering remains functional with reflections disabled or unsupported.
+- [x] Water integrates with the existing deterministic, streamed terrain.
+- [x] Shallow and deep water are distinguishable, with stable waves and shore effects.
+- [x] Refraction and subtle highlights preserve pixel-art readability.
+- [x] Hardware ray-query reflections demonstrated on native NVIDIA Vulkan with an off-screen tree and streamed terrain.
+- [x] Normal gameplay rendering remains functional with reflections disabled or unsupported.
 - [ ] All water effects can be inspected and tuned using the optional debug tools.
 - [ ] Performance and visual comparisons are recorded with reproducible conditions in project documentation.
 - [ ] No player, general-purpose particle system or full fluid simulation is required.
