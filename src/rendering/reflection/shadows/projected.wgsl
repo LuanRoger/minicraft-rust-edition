@@ -11,20 +11,14 @@ fn vertex(@builtin(vertex_index) id: u32, @location(0) caster: vec4<f32>) -> Ver
     let light = select(params.sun, params.moon, moon);
     let shape = params.shapes[u32(caster.z)];
     let pivot = shape.pivot_height;
-    let legacy = params.tuning.x == 3.0;
-    let contact_only = params.tuning.x != 1.0 && !legacy;
-    var anchor = caster.xy + (pivot.xy - 0.5) * vec2(16.,-16.);
+    let anchor = caster.xy + (pivot.xy - 0.5) * vec2(16.,-16.);
     let horizontal = length(light.xy);
     let direction = -light.xy / max(horizontal, 0.0001);
     let raw = pivot.z * horizontal / max(light.z, 0.05);
-    var reach = pivot.w * tanh(raw / pivot.w);
-    if legacy {
-        anchor = caster.xy;
-        reach = min(192.0, select(44.,19.,caster.z >= 5.) * horizontal / max(light.z,0.001));
-    }
-    let segment = select(direction * reach, vec2(0.), contact_only || light.w == 0.0);
+    let reach = pivot.w * tanh(raw / pivot.w);
+    let segment = select(direction * reach, vec2(0.), light.w == 0.0);
     let contact_margin = select(shape.footprint.xy,vec2(8.+shape.footprint.y),caster.z==6.);
-    let margin = select(max(contact_margin, vec2(max(11., 16. * params.options.x * max(pivot.x,1.-pivot.x)+2.))),contact_margin,contact_only);
+    let margin = max(contact_margin, vec2(max(11., 16. * params.options.x * max(pivot.x,1.-pivot.x)+2.)));
     let corners = array(vec2(0.,0.),vec2(1.,0.),vec2(0.,1.),vec2(0.,1.),vec2(1.,0.),vec2(1.,1.));
     let world = anchor + mix(min(vec2(0.),segment)-margin,max(vec2(0.),segment)+margin,corners[id%6u]);
     let uv = (world - vec2<f32>(params.origin_size.xy)) / (vec2<f32>(params.origin_size.zw)*params.settings.x);
@@ -52,11 +46,6 @@ fn fragment(in:Vertex) -> @location(0) vec4<f32> {
     let span = length(in.segment);
     let axis = in.segment/max(span,0.001);
     let along = dot(p,axis);
-    if params.tuning.x == 3.0 {
-        let d = length(p-axis*clamp(along,select(0.,0.35*span,kind<4u),span));
-        let r = select(7.,7.5,kind>=5u);
-        return vec4(in.weight*(1.-smoothstep(r-3.,r+3.,d)),0.,0.) * select(1.,0.,kind==4u);
-    }
     var d = length(p/foot.xy);
     if kind == 6u {
         let edges = u32(in.caster.w);
@@ -71,7 +60,6 @@ fn fragment(in:Vertex) -> @location(0) vec4<f32> {
     if view == 4. { debug_value = select(0.,1.,length(p)<=1.); }
     if view == 5. { debug_value = select(0.,1.,d<=1.); }
     if view == 6. { debug_value = select(0.,shape.pivot_height.z/20.,d<=1.); }
-    if params.tuning.x != 1. { return vec4(0.,0.,contact,debug_value); }
 
     let pivot = shape.pivot_height.xy;
     let across = dot(p,vec2(-axis.y,axis.x));

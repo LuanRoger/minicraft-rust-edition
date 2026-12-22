@@ -513,10 +513,12 @@ Key rules:
 
 ## Phase 5.5 — Shadow visual refinement
 
-**Implementation:** Sprite silhouettes with contact are the default and
-hardware fallback. See [measurements and visual checks](benchmark/lighting.md#phase-55--shadow-refinement).
-The legacy comparisons retain the 192 px reach and original heights.
-All refined modes use logical pixels, including hardware by default.
+**Implementation:** Sprite silhouettes with contact are the only shadow
+technique, enabled by default and switchable in F3. The legacy comparison
+implementations were removed; their historical results remain in
+[measurements and visual checks](benchmark/lighting.md#phase-55--shadow-refinement).
+The global virtual-height multiplier defaults to 1.55; per-object reach
+limits are unchanged. Shadows use logical pixels.
 The target encodes occlusion in RGB (solar, lunar, ambient contact) and
 uses A for diagnostics. Maximum blending takes the strongest coverage.
 Ground and water receive shadows. Elevated pixels retain their cloud
@@ -526,7 +528,7 @@ The worker emits one variant and exposed edge bits per caster. An
 immutable 16² mask array uses the embedded sprites, a reconstructed
 isolated rock and a solid boundary mask. The pivot is the midpoint
 of the lowest occupied row, with explicit Y overrides for fern and rock.
-Tree variants share alpha and volume geometry, with separate dimensions.
+Tree variants share alpha, with separate dimensions.
 Projection rotates the mask's width perpendicular to the horizontal
 light direction and scales its height by `reach * tanh(raw / reach)`.
 The footprint stays fixed. Exposed cliff faces sweep along the same
@@ -534,17 +536,8 @@ displacement. Penumbra uses five nearest samples within 1.25 px, fading
 to zero at the base. Contact modulates ambient only. Solar and lunar
 weights fade over Z = 0.02–0.20; lunar occlusion peaks at 65%.
 
-The hardware path uses the same light directions, reduced virtual
-heights and an origin bias of 0.06 px. It fades hits over the last
-quarter of each caster’s horizontal range, without bending rays.
-Crossed planes reconstruct UV from triangle parity and barycentrics.
-Transparent candidates continue traversal. Volumes use exposed faces
-of a 16³ occupancy grid, greedily merged per slice. Their inferred depth
-is an artistic approximation. Volume instances serve both water and
-shadow rays. Separate masks preserve the original reflection silhouettes
-for boxes and cutouts; connected cliffs use solid geometry in both
-refined hardware modes. Only scene or geometry changes invalidate the
-TLAS. Changing time, opacity, fade or contact does not.
+Hardware water reflections retain their independent ray-query geometry.
+The shadow toggle does not disable or change water reflection settings.
 
 ### Objective
 

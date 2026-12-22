@@ -44,12 +44,9 @@ cargo run --locked --features debug-tools
   and solar and lunar attenuation. **Pause cloud motion** holds the cloud
   pattern independently of the world clock. Compare the raw cloud field
   with its projected shadow using **Density** and **Solar transmittance**.
-- **F3 → Shadows · live** defaults to sprite silhouettes with contact shadows.
-  Compare Off, legacy capsules, hardware boxes, alpha-tested billboards and
-  volumes. Unsupported hardware falls back to silhouettes. Adjust pivots,
-  height, reach, opacity and footprint per caster. Inspect solar, lunar,
-  contact and combined visibility. F4 shows pass and acceleration structure
-  build timings where supported.
+- **F3 → Shadows · live** enables or disables sprite silhouettes with contact shadows.
+  Adjust pivots, height, reach, opacity and footprint per caster. Inspect solar,
+  lunar, contact and combined visibility. F4 shows pass timings where supported.
 - **F3 → Water · live** adjusts wave amplitude, speed, frequency, direction
   and lighting, plus foam width, intensity, pulse speed and coastal wave
   reach and strength without regenerating chunks. Tune RGB absorption and

@@ -8,7 +8,6 @@ struct Params {
     origin_size: vec4<i32>,
     settings: vec4<f32>, // cell size, distance cap, edge softness
     options: vec4<f32>, // width, cutoff, ray bias, diagnostic
-    tuning: vec4<f32>, // mode, thickness, length scale, height scale
     shapes: array<Shape,7>,
 }
 @group(0) @binding(0) var<uniform> params: Params;

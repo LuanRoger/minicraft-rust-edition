@@ -17,16 +17,6 @@ pub(crate) enum Mode {
     Off,
     #[default]
     Projected,
-    Hardware,
-    Capsule,
-    Billboard,
-    Volume,
-}
-
-impl Mode {
-    pub fn hardware(self) -> bool {
-        matches!(self, Self::Hardware | Self::Billboard | Self::Volume)
-    }
 }
 
 #[derive(Resource, Clone, Copy, PartialEq)]
@@ -43,10 +33,7 @@ pub(crate) struct Settings {
     pub cutoff: f32,
     pub contact: f32,
     pub radius: f32,
-    pub bias: f32,
-    pub thickness: f32,
     pub definitions: [Definition; COUNT],
-    pub ray_cell: u32,
     pub view: u32,
 }
 
@@ -54,7 +41,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             mode: Mode::Projected,
-            height: 1.,
+            height: 1.55,
             length: 1.,
             opacity: 1.,
             width: 1.,
@@ -65,12 +52,22 @@ impl Default for Settings {
             cutoff: 0.5,
             contact: 1.,
             radius: 1.,
-            bias: 0.06,
-            thickness: 1.,
             definitions: ASSETS.definitions,
-            ray_cell: 1,
             view: 0,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_projection_uses_requested_height() {
+        let settings = Settings::default();
+        assert_eq!(settings.mode, Mode::Projected);
+        assert_eq!(settings.height, 1.55);
+        assert_eq!(settings.length, 1.0);
     }
 }
 
@@ -96,7 +93,6 @@ pub(crate) struct Params {
     pub origin_size: IVec4,
     pub settings: Vec4,
     pub options: Vec4,
-    pub tuning: Vec4,
     pub shapes: [Shape; COUNT],
 }
 
@@ -106,25 +102,16 @@ impl Frame {
         &mut self,
         images: &mut Assets<Image>,
         settings: Settings,
-        supported: bool,
         (sky, directional): (&Sky, bool),
         (view, camera): (UVec2, IVec2),
     ) -> bool {
-        self.mode = match settings.mode {
-            mode if mode.hardware() && !supported => Mode::Projected,
-            mode => mode,
-        };
-        self.view = match settings.view {
-            7 if self.mode != Mode::Projected => 0,
-            10 | 11 if !self.mode.hardware() => 0,
-            _ if self.mode == Mode::Off => 0,
-            view => view,
-        };
-        let cell = if self.mode.hardware() {
-            settings.ray_cell
+        self.mode = settings.mode;
+        self.view = if self.mode == Mode::Off {
+            0
         } else {
-            1
+            settings.view
         };
+        let cell = 1;
         let off = self.mode == Mode::Off;
         let size = if off || view.min_element() == 0 {
             UVec2::ZERO
@@ -150,28 +137,13 @@ impl Frame {
                 ),
             }
         });
-        let reach = if self.mode == Mode::Capsule || self.mode == Mode::Hardware {
-            192.
-        } else {
-            shapes.iter().map(|s| s.pivot_height.w).fold(0., f32::max)
-        };
+        let reach = shapes.iter().map(|s| s.pivot_height.w).fold(0., f32::max);
         self.params = Params {
             sun: source(sky.sun, directional, settings.horizon),
             moon: source(sky.moon, directional, settings.horizon) * Vec4::new(1., 1., 1., 0.65),
             origin_size: IVec4::new(origin.x, origin.y, size.x as i32, size.y as i32),
             settings: Vec4::new(cell as f32, reach, settings.softness, settings.minimum),
-            options: Vec4::new(
-                settings.width,
-                settings.cutoff,
-                settings.bias,
-                self.view as f32,
-            ),
-            tuning: Vec4::new(
-                self.mode as u8 as f32,
-                settings.thickness,
-                settings.length,
-                settings.height,
-            ),
+            options: Vec4::new(settings.width, settings.cutoff, 0., self.view as f32),
             shapes,
         };
         if size == self.size {
@@ -189,9 +161,8 @@ impl Frame {
                 TextureFormat::Rgba8Unorm,
                 RenderAssetUsages::RENDER_WORLD,
             );
-            image.texture_descriptor.usage = TextureUsages::TEXTURE_BINDING
-                | TextureUsages::RENDER_ATTACHMENT
-                | TextureUsages::STORAGE_BINDING;
+            image.texture_descriptor.usage =
+                TextureUsages::TEXTURE_BINDING | TextureUsages::RENDER_ATTACHMENT;
             images.add(image)
         });
         true

@@ -74,7 +74,7 @@ fn fallback_and_region_changes_control_texture_and_scene_lifetimes() {
 }
 
 #[test]
-fn shadows_keep_a_scene_without_water_reflections_and_fall_back() {
+fn shadows_toggle_without_water_reflections() {
     let mut app = App::new();
     app.init_resource::<Frame>()
         .init_resource::<WaterSettings>()
@@ -88,8 +88,6 @@ fn shadows_keep_a_scene_without_water_reflections_and_fall_back() {
         .add_systems(PostUpdate, update);
     let world = app.world_mut();
     world.resource_mut::<FloorTarget>().size = UVec2::new(534, 374);
-    world.resource_mut::<shadows::Settings>().mode = shadows::Mode::Hardware;
-    world.resource_mut::<shadows::Settings>().ray_cell = 2;
     world.spawn((Transform::from_xyz(-1., 0., 0.), TerrainCamera));
     app.update();
     let frame = app.world().resource::<Frame>();
@@ -101,15 +99,27 @@ fn shadows_keep_a_scene_without_water_reflections_and_fall_back() {
     app.world_mut().resource_mut::<Frame>().supported = true;
     app.update();
     let frame = app.world().resource::<Frame>();
-    assert_eq!(frame.shadows.mode, shadows::Mode::Hardware);
-    assert_eq!(frame.shadows.size, UVec2::new(264, 184));
-    assert_eq!(frame.shadows.params.origin_size.x.rem_euclid(2), 0);
+    assert_eq!(frame.shadows.mode, shadows::Mode::Projected);
+    assert_eq!(frame.shadows.size, UVec2::new(526, 366));
     assert!(Arc::ptr_eq(&scene, &frame.scene));
     app.world_mut().resource_mut::<shadows::Settings>().mode = shadows::Mode::Off;
     app.update();
     let frame = app.world().resource::<Frame>();
     assert!(frame.shadows.target.is_none());
     assert!(frame.scene.mask.is_empty());
+    app.world_mut().resource_mut::<shadows::Settings>().mode = shadows::Mode::Projected;
+    app.update();
+    assert!(app.world().resource::<Frame>().shadows.target.is_some());
+    app.world_mut()
+        .resource_mut::<WaterSettings>()
+        .reflections
+        .mode = Mode::Hardware;
+    app.world_mut().resource_mut::<shadows::Settings>().mode = shadows::Mode::Off;
+    app.update();
+    let frame = app.world().resource::<Frame>();
+    assert!(frame.target.is_some());
+    assert!(frame.shadows.target.is_none());
+    assert!(!frame.scene.mask.is_empty());
 }
 
 #[test]
@@ -220,7 +230,7 @@ fn offscreen_tree_moves_and_disappears() {
             ..default()
         };
         let mut encoder = raw.create_command_encoder(&default());
-        tracer.prepare(&device, &mut encoder, &scene, None);
+        tracer.prepare(&device, &mut encoder, &scene);
         tracer.trace(
             &device,
             &queue,
@@ -319,55 +329,26 @@ fn offscreen_shadow_occludes_land_only_toward_the_light() {
         }],
         mask: vec![0; 3200], // All receivers are dry.
     });
-    let mut encoder = raw.create_command_encoder(&default());
-    let mut tracer = Tracer::new(&device, &mut encoder);
-    queue.submit([encoder.finish()]);
     let mut pass = shadows::gpu::Pass::new(&device, &queue);
     let mut capture = |mode, x: f32, channel| {
         let mut frame = shadows::Frame::default();
         frame.update(
             &mut default(),
             shadows::Settings { mode, ..default() },
-            true,
             (&Sky::default(), true),
             (UVec2::splat(8), IVec2::new(12, 17)),
         );
         frame.params.sun = Vec3::new(x, 0., 1.).normalize().extend(1.);
         frame.params.moon = Vec4::ZERO;
         let mut encoder = raw.create_command_encoder(&default());
-        tracer.prepare(
-            &device,
-            &mut encoder,
-            &scene,
-            gpu::Geometry::from_frame(&frame),
-        );
-        pass.draw(
-            &device,
-            &queue,
-            &mut encoder,
-            &frame,
-            &output,
-            (&scene, Some(tracer.tlas())),
-        );
+        pass.draw(&device, &queue, &mut encoder, &frame, &output, &scene);
         read_patch(&device, &queue, encoder, texture.as_image_copy(), channel)
     };
-    for mode in [
-        shadows::Mode::Projected,
-        shadows::Mode::Hardware,
-        shadows::Mode::Billboard,
-        shadows::Mode::Volume,
-    ] {
-        let east = capture(mode, 1., 0);
-        assert!(east.iter().any(|v| *v > 128), "{mode:?}: {east:?}");
-        if mode == shadows::Mode::Billboard {
-            // The vertical YZ quad covers both rays. Only its center has
-            // leaves in the top row; the other ray must traverse the cutout.
-            assert_eq!(east[0], 0);
-            assert!(east[4 * 8] > 128);
-        }
-        assert_eq!(capture(mode, -1., 0), vec![0; 64]);
-        assert_eq!(capture(mode, 1., 1), vec![0; 64]);
-    }
+    let mode = shadows::Mode::Projected;
+    let east = capture(mode, 1., 0);
+    assert!(east.iter().any(|v| *v > 128));
+    assert_eq!(capture(mode, -1., 0), vec![0; 64]);
+    assert_eq!(capture(mode, 1., 1), vec![0; 64]);
 
     // Center an 8×8 receiver patch on each pivot. Crossing the zenith
     // or losing both direct lights must never move ambient contact.
@@ -404,7 +385,6 @@ fn offscreen_shadow_occludes_land_only_toward_the_light() {
         frame.update(
             &mut default(),
             settings,
-            true,
             (&Sky::default(), true),
             (UVec2::splat(8), center),
         );
@@ -412,14 +392,7 @@ fn offscreen_shadow_occludes_land_only_toward_the_light() {
             frame.params.sun = sun;
             frame.params.moon = Vec4::ZERO;
             let mut encoder = raw.create_command_encoder(&default());
-            pass.draw(
-                &device,
-                &queue,
-                &mut encoder,
-                &frame,
-                &output,
-                (&casters, None),
-            );
+            pass.draw(&device, &queue, &mut encoder, &frame, &output, &casters);
             read_patch(&device, &queue, encoder, texture.as_image_copy(), channel)
         };
         let night = sample(Vec4::ZERO, 2);

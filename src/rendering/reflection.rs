@@ -187,55 +187,20 @@ impl Frame {
         let end = origin + frame.size.as_ivec2() * params.settings.x as i32;
         let mut visible = 0;
         let mut total = 0;
-        let mut instances = 0;
-        let hardware = frame.mode.hardware();
-        let tracing = hardware || self.target.is_some();
         for proxy in &self.scene.objects {
-            if proxy.kind == Kind::Fern
-                && matches!(frame.mode, shadows::Mode::Hardware | shadows::Mode::Capsule)
-            {
-                continue;
-            }
             if proxy.kind != Kind::Bank {
                 total += 1;
                 let p = proxy.tile * 16;
                 visible += i32::from((p + 16).cmpgt(origin).all() && p.cmplt(end).all());
-                if hardware {
-                    instances += 1;
-                    if frame.mode == shadows::Mode::Volume
-                        || (frame.mode == shadows::Mode::Billboard && proxy.kind == Kind::Ridge)
-                    {
-                        continue;
-                    }
-                }
             }
-            instances += i32::from(tracing && proxy.kind != Kind::Fern);
         }
         let pixels = frame.size.element_product();
-        let rays = if hardware {
-            pixels
-                * (u32::from(params.sun.w > 0.)
-                    + u32::from(params.moon.w > 0.)
-                    + u32::from(frame.view == 10))
-        } else {
-            0
-        };
-        let meshes = if tracing { 9 } else { 0 };
-        let triangles = if tracing {
-            28 + shadows::assets::VOLUMES
-                .iter()
-                .map(|v| v.len() / 36)
-                .sum::<usize>()
-        } else {
-            0
-        };
-        let draws = u32::from(frame.mode != shadows::Mode::Hardware);
         format!(
-            "{visible} visible · {} offscreen · {draws} draws · {rays} shadow rays\n{} × {} · ~{} KiB field, masks and raster instances (excludes AS)\n{meshes} unique meshes / BLAS · {triangles} unique triangles · {instances} TLAS instances",
+            "{visible} visible · {} offscreen · 1 draw\n{} × {} · ~{} KiB field, masks and instances",
             total - visible,
             frame.size.x,
             frame.size.y,
-            (pixels * 4 + 1792 + total as u32 * 16 * draws) / 1024
+            (pixels * 4 + 1792 + total as u32 * 16) / 1024
         )
     }
 }
@@ -303,12 +268,10 @@ fn update(
     let hardware = options.effective(frame.supported) == Mode::Hardware;
     let view = floor.size.saturating_sub(UVec2::splat(FLOOR_PADDING * 2));
     let camera = camera.translation.truncate().as_ivec2();
-    let supported = frame.supported;
     if let (Some(shadows), Some(sky), Some(lighting)) = (shadows, sky, lighting)
         && frame.shadows.update(
             &mut images,
             *shadows,
-            supported,
             (&sky, lighting.directional),
             (view, camera),
         )

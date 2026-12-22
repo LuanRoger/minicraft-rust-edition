@@ -6,27 +6,10 @@ use crate::rendering::reflection::{
 use bevy_egui::egui;
 
 pub(super) fn shadow_controls(ui: &mut egui::Ui, settings: &mut Settings, frame: &Frame) {
-    ui.horizontal_wrapped(|ui| {
-        for (mode, label) in [
-            (Mode::Off, "Off"),
-            (Mode::Capsule, "Legacy capsules"),
-            (Mode::Projected, "Sprite silhouettes"),
-            (Mode::Hardware, "Hardware boxes"),
-            (Mode::Billboard, "Hardware alpha"),
-            (Mode::Volume, "Hardware volumes"),
-        ] {
-            ui.selectable_value(&mut settings.mode, mode, label);
-        }
-    });
-    ui.label(format!(
-        "Effective: {:?} · Ray queries: {}",
-        frame.shadows.mode,
-        if frame.supported {
-            "available"
-        } else {
-            "unavailable"
-        }
-    ));
+    let mut enabled = settings.mode == Mode::Projected;
+    if ui.checkbox(&mut enabled, "Sprite silhouettes").changed() {
+        settings.mode = if enabled { Mode::Projected } else { Mode::Off };
+    }
     ui.collapsing("Projection and contact", |ui| {
         for (label, value, min, max) in [
             ("Height", &mut settings.height, 0.1, 2.),
@@ -40,8 +23,6 @@ pub(super) fn shadow_controls(ui: &mut egui::Ui, settings: &mut Settings, frame:
             ("Min penumbra (px)", &mut settings.minimum, 0., 2.),
             ("Max penumbra (px)", &mut settings.softness, 0., 2.),
             ("Alpha cutoff", &mut settings.cutoff, 0.01, 1.),
-            ("Ray bias (px)", &mut settings.bias, 0.01, 0.5),
-            ("Volume depth", &mut settings.thickness, 0.25, 2.),
         ] {
             ui.add(egui::Slider::new(value, min..=max).text(label));
         }
@@ -71,17 +52,7 @@ pub(super) fn shadow_controls(ui: &mut egui::Ui, settings: &mut Settings, frame:
             *settings = Settings::default();
         }
     });
-    if settings.mode.hardware() {
-        ui.horizontal(|ui| {
-            for (cell, label) in [(1, "Full"), (2, "Half"), (4, "Quarter")] {
-                ui.selectable_value(&mut settings.ray_cell, cell, label);
-            }
-        });
-    }
     ui.horizontal_wrapped(|ui| {
-        if settings.mode != frame.shadows.mode && frame.supported {
-            settings.view = 0;
-        }
         for (view, label) in [
             (0, "Lit"),
             (1, "Solar visibility"),
@@ -93,25 +64,13 @@ pub(super) fn shadow_controls(ui: &mut egui::Ui, settings: &mut Settings, frame:
             (7, "Silhouette"),
             (8, "Clouds R/G"),
             (9, "Combined R/G"),
-            (10, "Proxy geometry"),
-            (11, "Ray hits"),
         ] {
-            if (3..=6).contains(&view)
-                && matches!(frame.shadows.mode, Mode::Hardware | Mode::Capsule)
-            {
-                continue;
-            }
-            if view >= 10 && !frame.shadows.mode.hardware()
-                || view == 7 && frame.shadows.mode != Mode::Projected
-            {
-                continue;
-            }
             ui.selectable_value(&mut settings.view, view, label);
         }
     });
     ui.collapsing("Shadow statistics", |ui| {
         ui.label(frame.shadow_stats());
-        ui.label("F4: object_shadows includes contact. Shared builds: water_blas / water_tlas.");
+        ui.label("F4: object_shadows includes contact.");
     });
 }
 
