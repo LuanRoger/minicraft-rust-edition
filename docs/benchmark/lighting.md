@@ -224,3 +224,37 @@ clouds-on run reached 16.66 ms median FIFO interval on the wet route,
 which did not repeat in the paired run. Treat frame cadence and tail
 differences as inconclusive. No cached cloud texture or extra pass was
 added; the shared lighting upload is now 128 bytes.
+
+### Reflected-cloud follow-up
+
+At the mixed scene with noon and water frozen, compare coverage 0 and 1
+with solar and lunar cloud-shadow strengths both zero. Coverage changed
+64,892 pixels in Environment mode and 62,867 in Hardware mode, with a
+maximum channel difference of 6/255. A 53-pixel frozen westward crossing
+matched all 173,118 overlapping pixels. This verifies that reflected
+clouds are independent of the receiver's direct cloud attenuation.
+Hardware geometry hits are unchanged by the reflected-cloud field.
+
+## Phase 4 — Sprite lighting
+
+Same Phase 0 hardware and routes, release `debug-tools`, default settings
+and Environment reflections. One run per route, median / p95. These
+measurements include the reflected-cloud follow-up and sprite lighting;
+the earlier Phase 3 runs cannot isolate the cost of sprite shading.
+
+| Start | Frames | Frame ms | Complete groups | Opaque CPU µs | Opaque GPU µs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Wet | 930 | 8.329 / 8.546 | 920 | 12.12 / 18.58 | 38.40 / 99.58 |
+| Dry | 922 | 8.322 / 11.599 | 839 | 16.52 / 46.22 | 40.96 / 107.78 |
+
+The additional static atlas uses 256 bytes per 8 × 8 layer before GPU
+padding. The shared dynamic lighting upload is 144 bytes. No additional
+per-chunk texture, camera or render pass was introduced.
+
+With water and clouds frozen in the mixed scene, compared flat sprite
+normals with strength 0.35. At 08:00, 16:00 and 21:00, respectively,
+6,742, 6,801 and 5,780 pixels changed. Maximum absolute RGB8 channel
+differences were 20, 13 and 4. The normal and height views showed smooth
+canopies, flat rock tops with beveled edges, and folded fern leaves.
+The 08:00 westward 53-pixel crossing matched all 173,118 overlapping
+pixels. After traveling to X = −5000 and returning, all 192,516 matched.

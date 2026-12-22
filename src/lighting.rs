@@ -203,6 +203,22 @@ pub(crate) struct Lighting {
     pub directional: bool,
     pub slopes: bool,
     pub strength: f32,
+    pub sprite_normals: bool,
+    pub sprite_strength: f32,
+    pub sprite_view: SpriteView,
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+#[repr(u8)]
+pub(crate) enum SpriteView {
+    #[default]
+    Lit,
+    #[cfg(feature = "debug-tools")]
+    Albedo,
+    #[cfg(feature = "debug-tools")]
+    Normals,
+    #[cfg(feature = "debug-tools")]
+    Height,
 }
 
 impl Default for Lighting {
@@ -212,6 +228,9 @@ impl Default for Lighting {
             directional: true,
             slopes: true,
             strength: 1.0,
+            sprite_normals: true,
+            sprite_strength: 0.35,
+            sprite_view: SpriteView::Lit,
         }
     }
 }
@@ -222,6 +241,8 @@ pub(crate) struct TerrainMaterial {
     pub tileset: Handle<Image>,
     #[texture(1, sample_type = "u_int")]
     pub tile_data: Handle<Image>,
+    #[texture(2, dimension = "2d_array")]
+    pub relief: Handle<Image>,
     #[texture(7, filterable = false)]
     pub light: Handle<Image>,
 }
@@ -239,7 +260,7 @@ impl Material2d for TerrainMaterial {
 #[derive(Resource, Clone, Default)]
 pub(crate) struct LightMap(pub Handle<Image>);
 
-const LIGHT_TEXELS: usize = 8;
+const LIGHT_TEXELS: usize = 9;
 
 fn create_light_map(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let image = Image::new_uninit(
@@ -310,7 +331,17 @@ fn upload(
     };
     let [a, b, c, d, e] = light_data(&sky, &lighting);
     let [plane, shape, attenuation] = clouds.texels();
-    let data = [a, b, c, d, e, plane, shape, attenuation];
+    let sprites = Vec4::new(
+        if lighting.sprite_normals {
+            lighting.sprite_strength
+        } else {
+            0.
+        },
+        lighting.sprite_view as u8 as f32,
+        0.,
+        0.,
+    );
+    let data = [a, b, c, d, e, plane, shape, attenuation, sprites];
     if *last == Some(data) {
         return;
     }

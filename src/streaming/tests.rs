@@ -162,7 +162,7 @@ fn assets_settled(world: &World, stream: &Stream) -> bool {
     stream.loaded.len() == CAPACITY
         && stream.pending.is_empty()
         && world.resource::<Assets<rendering::FloorMaterial>>().len() == water
-        && world.resource::<Assets<Image>>().len() == CAPACITY + 1 + water
+        && world.resource::<Assets<Image>>().len() == CAPACITY + 2 + water
         && stream
             .loaded
             .values()
@@ -259,14 +259,14 @@ fn chunk_assets_are_reclaimed_after_travel_and_regeneration() {
         .collect();
     assert!(!original_water.is_empty());
     let original_materials: Vec<_> = world.resource::<Assets<TerrainMaterial>>().ids().collect();
-    let atlas_id = world
+    let ground = world
         .resource::<Assets<TerrainMaterial>>()
         .iter()
         .next()
         .unwrap()
-        .1
-        .tileset
-        .id();
+        .1;
+    let atlas_id = ground.tileset.id();
+    let relief_id = ground.relief.id();
 
     // Cross eight chunk boundaries outbound and the same eight on the way back.
     for x in (1..=8).chain((0..8).rev()) {
@@ -292,6 +292,7 @@ fn chunk_assets_are_reclaimed_after_travel_and_regeneration() {
     }));
     let materials = world.resource::<Assets<TerrainMaterial>>();
     assert!(images.get(atlas_id).is_some());
+    assert!(images.get(relief_id).is_some());
     assert!(
         world
             .resource::<Assets<Mesh>>()
@@ -301,7 +302,7 @@ fn chunk_assets_are_reclaimed_after_travel_and_regeneration() {
     assert!(
         original_images
             .into_iter()
-            .filter(|&id| id != atlas_id)
+            .filter(|&id| id != atlas_id && id != relief_id)
             .all(|id| images.get(id).is_none())
     );
     assert!(

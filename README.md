@@ -37,6 +37,9 @@ cargo run --locked --features debug-tools
   or disable **Elevation normals** for flat shading. **Slope strength** sets
   how much the terrain's elevation affects light. Water uses the same clock
   and lighting while its animation continues independently.
+  **Sprite normals** controls directional shading on vegetation and rocks.
+  Compare **Lit**, **Albedo**, **Normals**, and **Height** on the terrain
+  layer. Disabling sprite normals keeps physical heights for cloud shadows.
 - **F3 → Clouds · live** controls cloud shadows, wind, altitude, shape,
   and solar and lunar attenuation. **Pause cloud motion** holds the cloud
   pattern independently of the world clock. Compare the raw cloud field

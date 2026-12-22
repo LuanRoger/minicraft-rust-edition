@@ -1,6 +1,6 @@
 # Minicraft Rust Edition — Day/Night and Environmental Lighting Implementation Plan
 
-**Status:** Phases 0–3 complete. Next: Phase 4, sprite lighting and auxiliary maps.
+**Status:** Phases 0–4 complete. Next: Phase 5, dynamic object shadows.
 **Prerequisite:** Streamed procedural terrain, pixel-perfect rendering, and the existing water implementation.  
 **Next milestone:** Ambient particles, followed by the character controller and interactions.
 
@@ -246,10 +246,13 @@ fade to clear below a direction Z of 0.20. All current receivers use Z = 0.
 F3 exposes shape, wind, altitude, independent pause, and density and solar
 transmittance views.
 
-`projected_cloud_density` can also evaluate upward reflected rays. Phase 6
-will blend reflected sky radiance from that sample, and apply cloud
-transmittance separately to direct glints and caustics. Until then, water
-uses the Phase 2 composite with the same ambient/direct decomposition as land.
+`projected_cloud_density` also evaluates upward reflected rays for both
+environment reflections and hardware misses. Cloud radiance is blended
+into the existing stylized sky color before Fresnel composition. The
+surface's direct-light cloud transmittance does not multiply that reflected
+sky again. Hardware hits retain their proxy shading. Direct celestial
+specular and caustics remain Phase 6 work; the existing stylized glint
+is part of the surface baseline and receives its direct attenuation once.
 
 #### 3.1 Cloud field
 
@@ -300,9 +303,9 @@ Use consistent noise ranges and ensure edge_softness is positive. The user contr
 
 #### 3.3 Reflected clouds and future weather integration
 
-- [ ] **Expose cloud-density sampling to the sky model.** For a reflected ray traveling upward, intersect it with the same cloud plane and evaluate density at the resulting position. Use the clear-sky radiance and an approximate cloud radiance blended by density.
+- [x] **Expose cloud-density sampling to the sky model.** For a reflected ray traveling upward, intersect it with the same cloud plane and evaluate density at the resulting position. Use the clear-sky radiance and an approximate cloud radiance blended by density.
 - [x] **Handle near-horizontal and downward rays.** Clamp ray distance or transition into a horizon approximation; do not treat a ray pointing away from the cloud plane as an intersection.
-- [ ] **Avoid double attenuation.** A ray sampling cloud-covered sky already receives the corresponding sky radiance. Apply direct sun visibility to solar glints exactly once. Keep cloud-plane sampling separate from the surface's direct celestial transmittance.
+- [x] **Avoid double attenuation.** A ray sampling cloud-covered sky already receives the corresponding sky radiance. Apply direct sun visibility to solar glints exactly once. Keep cloud-plane sampling separate from the surface's direct celestial transmittance.
 - [x] **Expose reusable cloud parameters.** The future particle/weather systems can consume wind and coverage. Do not implement precipitation or a full weather simulator at this stage.
 
 #### Initial cloud settings
@@ -326,14 +329,26 @@ Large cloud groups should pass across multiple terrain features instead of looki
 
 ### Phase 4 — Sprite lighting and auxiliary material maps
 
-- [ ] **Introduce a reusable lit sprite model.** Prefer the project's existing rendering path, using SpriteMaterial/MaterialExtension2d if the installed Bevy version supports the required extension. Material2d on batched textured quads is an alternative where appropriate. Preserve alpha, sorting and batching.
-- [ ] **Add an optional normal atlas.** Use normals in an explicitly documented tangent/world-space convention. Decode normal RGB from [0, 1] to [-1, 1], normalize the vector and transform it when a sprite is rotated or mirrored. Treat normal textures as linear data rather than sRGB color.
-- [ ] **Provide a flat-normal fallback.** Sprites without normal data should still respond to ambient and direct illumination. Ground tiles may use elevation-derived normals; upright objects may use an artistic rounded or directional default where justified.
-- [ ] **Prototype representative normal maps.** Begin with a few original or authorized assets such as a rock, tree canopy and small object. Compare manually authored maps and height-derived normals. Avoid deriving normals directly from brightness alone, since sprite colors and baked highlights do not reliably encode geometry.
-- [ ] **Support auxiliary height and emissive information where useful.** Associate per-object approximate physical height, and optional pixel-level height/emission maps. Use heights for shadow reconstruction or proxy placement rather than sprite sorting alone.
-- [ ] **Handle atlas padding and transformations.** Align auxiliary frames with their albedo frames, preserve pixel coordinates and ensure texture filtering does not read adjacent atlas entries. If a sprite flips or rotates, transform its tangent-space normals consistently.
-- [ ] **Keep directional lighting subtle.** Existing pixel art may already contain painted shading. Reduce dynamic normal strength or use an appropriate base color map if combining dynamic shading with baked highlights makes the assets look unnatural.
-- [ ] **Add local-light and cloud inputs.** All lit sprites should use the same shared environmental state. Later shadow and indirect-light textures must work without changing the asset format again.
+The packed terrain material now binds one shared linear `Rgba8Unorm`
+array alongside albedo. Each 8 × 8 layer uses the same integer texel and
+layer index as the color array. Before compositing, sprite alpha masks
+limit the map to actual object pixels. RGB stores a local unit normal
+encoded from [−1, 1] to [0, 1], +X right, +Y up and +Z toward the viewer.
+The shader reverses the tile UV transforms for the normal, accounting
+for downward sheet Y. Alpha stores height in world pixels; zero preserves
+ground shading. The shared light texture's ninth texel controls normal
+strength and the F3 terrain view.
+
+- [x] **Reusable lit sprites.** Use the existing chunk mesh, sorting and draw path.
+- [x] **Optional normal data.** Generate the shared auxiliary atlas at startup.
+- [x] **Flat fallback.** Flowers and objects with normals disabled use +Z. Ground retains its independent slope setting.
+- [x] **Representative maps.** Differentiate a shallow height dome for canopies. Shape rock bevels, fern folds and cactus sides directly, independently of painted brightness.
+- [x] **Height and emission.** Use physical receiver height for cloud projection. Trees and rocks share peak heights with reflection proxies. Current assets have zero emission.
+- [x] **Alignment and transforms.** Use integer array loads and transform normals for mirrored and diagonal tile orientations.
+- [x] **Subtle directional response.** Blend toward the authored normal at 0.35 by default. Compare Lit, Albedo, Normals and Height under F3 → Lighting · live.
+- [x] **Lighting inputs.** `shade_receiver` accepts normal, world position, local irradiance and emission. It applies cloud attenuation to celestial light only. Local and emissive inputs remain zero until Phase 7.
+
+See [Phase 4 measurements](benchmark/lighting.md#phase-4--sprite-lighting).
 
 **Acceptance:** Representative sprites respond to a moving sun and moon, their illumination agrees with the terrain and clouds, and unmodified sprites continue rendering correctly.
 

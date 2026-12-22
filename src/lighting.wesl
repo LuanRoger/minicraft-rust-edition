@@ -15,16 +15,36 @@ fn directional(normal: vec3<f32>, index: i32) -> vec3<f32> {
     return light_texel(index + 1).rgb * max(0.0, dot(normal, light_texel(index).xyz));
 }
 
-fn shade_diffuse(albedo: vec3<f32>, slope: vec2<f32>, world: vec2<f32>) -> vec3<f32> {
+// Sky radiance is not direct light at the receiver. Sample the reflected
+// ray separately and never multiply it by the receiver's cloud shadow.
+fn reflected_cloud_sky(clear_sky: vec3<f32>, world: vec2<f32>, direction: vec3<f32>) -> vec3<f32> {
+    let enabled = light_texel(7).z;
+    if enabled == 0.0 { return clear_sky; }
+    let density = projected_cloud_density(vec3<f32>(world, 0.0), direction, light_texel(5), light_texel(6));
+    let cloud_radiance = vec3<f32>(0.69, 0.76, 0.82);
+    return mix(clear_sky, cloud_radiance, density * 0.45);
+}
+
+fn ground_normal(slope: vec2<f32>) -> vec3<f32> {
+    return normalize(vec3<f32>(-slope * light_texel(0).w, 1.0));
+}
+
+// Local irradiance is evaluated at the same physical receiver. Emission
+// bypasses ambient, direct light and cloud attenuation.
+fn shade_receiver(albedo: vec3<f32>, normal: vec3<f32>, receiver: vec3<f32>,
+                  local_light: vec3<f32>, emission: vec3<f32>) -> vec3<f32> {
     let ambient = light_texel(0);
     let plane = light_texel(5);
     let shape = light_texel(6);
     let strength = light_texel(7).xy;
-    let receiver = vec3<f32>(world, 0.0);
-    if shape.w == 1.0 { return vec3<f32>(cloud_density(world, plane, shape)); }
+    if shape.w == 1.0 { return vec3<f32>(cloud_density(receiver.xy, plane, shape)); }
     let sun = cloud_transmission(receiver, 1, strength.x, plane, shape);
     if shape.w == 2.0 { return vec3<f32>(sun); }
     let moon = cloud_transmission(receiver, 3, strength.y, plane, shape);
-    let normal = normalize(vec3<f32>(-slope * ambient.w, 1.0));
-    return albedo * (ambient.rgb + sun * directional(normal, 1) + moon * directional(normal, 3));
+    let direct = sun * directional(normal, 1) + moon * directional(normal, 3);
+    return albedo * (ambient.rgb + direct + local_light) + emission;
+}
+
+fn shade_diffuse(albedo: vec3<f32>, slope: vec2<f32>, world: vec2<f32>) -> vec3<f32> {
+    return shade_receiver(albedo, ground_normal(slope), vec3<f32>(world, 0.0), vec3<f32>(0.0), vec3<f32>(0.0));
 }

@@ -187,8 +187,8 @@ impl Tracer {
         for (index, proxy) in scene.objects.iter().enumerate() {
             let [x, y] = (proxy.tile.as_vec2() * 16. + 8.).to_array();
             let (width, height) = match proxy.kind {
-                Kind::Tree => (10., 44.),
-                Kind::Rock => (9., 19.),
+                Kind::Tree => (10., crate::rendering::TREE_HEIGHT),
+                Kind::Rock => (9., crate::rendering::ROCK_HEIGHT),
                 Kind::Bank => (8., 4.),
             };
             // 24-bit custom index: material and two signed tile residues.

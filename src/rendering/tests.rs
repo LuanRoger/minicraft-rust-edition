@@ -82,7 +82,7 @@ fn shorelines_use_land_under_water_and_elevation_hides_plants() {
 
 #[test]
 fn only_water_border_layers_mark_land_cutouts() {
-    let image = build_tileset().unwrap();
+    let (image, _) = build_tileset().unwrap();
     assert_eq!(
         image.asset_usage,
         bevy::asset::RenderAssetUsages::RENDER_WORLD
@@ -112,7 +112,7 @@ fn only_water_border_layers_mark_land_cutouts() {
 
 #[test]
 fn rock_inside_corners_face_outward_and_join_border_shading() {
-    let image = build_tileset().unwrap();
+    let (image, _) = build_tileset().unwrap();
     let pixels = image.data.unwrap();
     let row = |layer, y| {
         let start = (u32::from(layer) * HALF * HALF + y * HALF) as usize * 4;

@@ -1,4 +1,4 @@
-use crate::lighting::{CloudView, Clouds, Lighting, Sky, WorldClock};
+use crate::lighting::{CloudView, Clouds, Lighting, Sky, SpriteView, WorldClock};
 use bevy_egui::egui;
 
 pub(super) fn controls(ui: &mut egui::Ui, clock: &mut WorldClock, sky: &Sky, light: &mut Lighting) {
@@ -57,6 +57,21 @@ pub(super) fn controls(ui: &mut egui::Ui, clock: &mut WorldClock, sky: &Sky, lig
         light.slopes,
         egui::Slider::new(&mut light.strength, 0.0..=4.0).text("Slope strength"),
     );
+    ui.checkbox(&mut light.sprite_normals, "Sprite normals");
+    ui.add_enabled(
+        light.sprite_normals,
+        egui::Slider::new(&mut light.sprite_strength, 0.0..=1.0).text("Sprite normal strength"),
+    );
+    ui.horizontal_wrapped(|ui| {
+        for (view, label) in [
+            (SpriteView::Lit, "Lit"),
+            (SpriteView::Albedo, "Albedo"),
+            (SpriteView::Normals, "Normals"),
+            (SpriteView::Height, "Height"),
+        ] {
+            ui.selectable_value(&mut light.sprite_view, view, label);
+        }
+    });
 }
 
 pub(super) fn cloud_controls(ui: &mut egui::Ui, clouds: &mut Clouds) {

@@ -78,7 +78,7 @@ impl Clouds {
             Vec4::new(
                 self.solar_strength * enabled,
                 self.lunar_strength * enabled,
-                0.0,
+                enabled,
                 0.0,
             ),
         ]

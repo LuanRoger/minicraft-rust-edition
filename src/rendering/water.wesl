@@ -1,5 +1,5 @@
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
-import package::lighting::shade_diffuse;
+import package::lighting::{shade_diffuse, reflected_cloud_sky, light_texel};
 import bevy_sprite_render::mesh2d::view_bindings::globals;
 import package::rendering::waves::{flow, surface_normal, reflection_texel, REFLECTION_CELL_SIZE};
 
@@ -173,8 +173,9 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let transmission = exp(-settings.absorption * (depth * settings.depth_scale));
     var color = mix(deep, shallow, transmission);
     let mode = settings.reflections.x;
+    var reflected = vec4<f32>(0.34, 0.59, 0.79, 0.0);
+    var reflection_weight = 0.0;
     if mode > 0.0 {
-        var reflected = vec4<f32>(0.34, 0.59, 0.79, 0.0);
         let dims = vec2<i32>(textureDimensions(reflections));
         // Bevy binds a one-pixel fallback when hardware is unavailable.
         if mode == 2.0 && dims.x > 1 {
@@ -184,10 +185,13 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
             if settings.reflections.y == 1.0 { return vec4<f32>(vec3<f32>(reflected.a), 1.0); }
             if settings.reflections.y == 2.0 { return vec4<f32>(reflected.rgb, 1.0); }
         }
+        if reflected.a < 0.5 {
+            let ray_direction = reflect(settings.incident.xyz, normal);
+            reflected = vec4<f32>(reflected_cloud_sky(reflected.rgb, world, ray_direction), 0.0);
+        }
         let cosine = clamp(dot(-settings.incident.xyz, normal), 0.0, 1.0);
         let fresnel = 0.02 + 0.98 * pow(1.0 - cosine, 5.0);
-        let weight = min(0.48, fresnel * mix(0.32, 2.0, reflected.a)) * settings.reflections.z;
-        color = mix(color, reflected.rgb, weight);
+        reflection_weight = min(0.48, fresnel * mix(0.32, 2.0, reflected.a)) * settings.reflections.z;
     }
     let facing = max(dot(normal, settings.half_vector), 0.0);
     let specular = pow(facing, settings.exponent);
@@ -201,5 +205,13 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     // Both the pre-water bed and fallback sand are unlit albedo. Apply
     // the baseline once, leaving diagnostic views above unmodified.
     let surface = shoreline(color, world, distance, time, art.b < 0.5);
-    return vec4<f32>(shade_diffuse(surface, vec2<f32>(0.0), world), 1.0);
+    let lit_surface = shade_diffuse(surface, vec2<f32>(0.0), world);
+    // Diagnostic views replace the composite and must remain independent.
+    if light_texel(6).w != 0.0 { return vec4<f32>(lit_surface, 1.0); }
+    // Geometry proxies are still albedo in this baseline; the sky is radiance.
+    let hit_color = shade_diffuse(reflected.rgb, vec2<f32>(0.0), world);
+    let sky_light = light_texel(0).rgb + light_texel(2).rgb * max(light_texel(1).z, 0.0)
+        + light_texel(4).rgb * max(light_texel(3).z, 0.0);
+    let reflection_color = select(reflected.rgb * sky_light, hit_color, reflected.a >= 0.5);
+    return vec4<f32>(mix(lit_surface, reflection_color, reflection_weight), 1.0);
 }
