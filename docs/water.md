@@ -322,11 +322,15 @@ Acceptance: the ray-query mode returns real geometry hits and changes when a pro
 
 ### Stage 6 — Presentation and quality controls
 
-- [ ] Preserve the current logical resolution, nearest-neighbor presentation and integer scaling.
-- [ ] Use world-space pixel quantization for wave normals, foam and refraction; evaluate independent reflection resolution.
-- [ ] Make effects composable and independently toggleable.
-- [ ] Keep subtle color transitions consistent with the terrain palette.
-- [ ] Evaluate bloom only for selected highlights, preferably after pixel-grid composition if a smoother effect is desired. Keep it optional; a full lighting system belongs to a later milestone.
+- [x] Preserve the current logical resolution, nearest-neighbor presentation and integer scaling.
+- [x] Use world-space pixel quantization for wave normals, foam and refraction; evaluate independent reflection resolution.
+- [x] Make effects composable and independently toggleable.
+- [x] Keep the continuous depth palette and original land cutouts.
+- [x] Evaluate optional bloom on selected glints. Keep the tested water-only glow off by default.
+
+See [water quality controls](terrain.md#water-quality-controls),
+[inspection views](experiments/water-inspection.png) and
+[glow measurements](benchmarks.md#water-presentation).
 
 ## 4. Debug and diagnostics
 
@@ -370,7 +374,7 @@ These are suggested starting points, not finalized artistic requirements or meas
 - [x] Test the same chunk regenerated with different loading order and the same seed/configuration.
 - [x] Test negative coordinates, diagonal shores, entirely wet/dry chunks and neighboring chunks with different load/unload order.
 - [x] Move the camera across boundaries and inspect wave phase, foam, reflections and refraction.
-- [ ] Test different window sizes and integer scaling; verify stable pixel edges.
+- [x] Test different window sizes and integer scaling; verify stable pixel edges.
 - [x] Test reflection mode fallback when the device feature is unavailable.
 - [x] Run formatting, lint and tests. Check native builds with and without `debug-tools`.
 
@@ -397,9 +401,9 @@ Use 60 FPS (16.67 ms per frame) as an initial reference target on the selected t
 - [x] Refraction and subtle highlights preserve pixel-art readability.
 - [x] Hardware ray-query reflections demonstrated on native NVIDIA Vulkan with an off-screen tree and streamed terrain.
 - [x] Normal gameplay rendering remains functional with reflections disabled or unsupported.
-- [ ] All water effects can be inspected and tuned using the optional debug tools.
-- [ ] Performance and visual comparisons are recorded with reproducible conditions in project documentation.
-- [ ] No player, general-purpose particle system or full fluid simulation is required.
+- [x] Water effects can be inspected and tuned using the optional debug tools.
+- [x] Performance and visual comparisons are recorded with reproducible conditions in project documentation.
+- [x] No player, general-purpose particle system or full fluid simulation is required.
 
 After this milestone, continue with ambient particles. Later, the character controller and interaction systems can emit local ripple/splash events to extend the water renderer without replacing it.
 

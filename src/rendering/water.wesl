@@ -18,8 +18,10 @@ struct Surface {
     drift: f32,
     variation: f32,
     banded: u32,
-    show_normals: u32,
+    view: u32,
     optics: vec4<f32>,
+    floor_visibility: f32,
+    glow: f32,
     reflections: vec4<f32>,
     incident: vec4<f32>,
 }
@@ -59,17 +61,20 @@ fn noise(p: vec2<f32>) -> f32 {
 
 fn shoreline(color: vec3<f32>, world: vec2<f32>, distance: f32, time: f32, rim: bool) -> vec3<f32> {
     let reach = settings.coast.x;
-    if distance >= reach { return color; }
+    if max(settings.foam.y, settings.coast.y) == 0.0 || distance >= max(reach, 1.0) { return color; }
     let t = time * settings.foam.z;
     let grain = noise(world);
     let variation = sin(dot(world, vec2<f32>(0.094, 0.133)) + 6.2831853 * t);
-    // Increasing time moves a constant phase toward smaller shore distances.
-    let phase = distance * 0.96 + t + 0.065 * variation;
-    let crest = abs(fract(phase) - 0.5);
-    let falloff = 1.0 - smoothstep(0.0, reach, distance);
-    // Break long contour lines into shorter crests along the bank.
-    let coverage = smoothstep(-0.55, 0.48, flow(world / 20.0 + vec2<f32>(variation * 0.25, 0.0)).x);
-    let wave = (1.0 - smoothstep(0.022, 0.105, crest)) * falloff * coverage;
+    var wave = 0.0;
+    if settings.coast.y > 0.0 && distance < reach {
+        // Increasing time moves a constant phase toward smaller shore distances.
+        let phase = distance * 0.96 + t + 0.065 * variation;
+        let crest = abs(fract(phase) - 0.5);
+        let falloff = 1.0 - smoothstep(0.0, reach, distance);
+        // Break long contour lines into shorter crests along the bank.
+        let coverage = smoothstep(-0.55, 0.48, flow(world / 20.0 + vec2<f32>(variation * 0.25, 0.0)).x);
+        wave = (1.0 - smoothstep(0.022, 0.105, crest)) * falloff * coverage;
+    }
     let pulse = sin(6.2831853 * (t + 0.065 * variation));
     let width = settings.foam.x * (0.87 + 0.31 * pulse + 0.19 * variation);
     // The authored border cuts into the tile; start foam on its wet rim.
@@ -103,6 +108,21 @@ fn caustic_light(world: vec2<f32>, time: f32, depth: f32) -> f32 {
     let pattern = flow(p) + 0.42 * flow(p.yx * 1.8 - vec2<f32>(cos(angle), sin(angle)));
     let ridge = 1.0 - smoothstep(0.0, 0.16, min(abs(pattern.x), abs(pattern.y)));
     return settings.optics.z * ridge * (1.0 - smoothstep(0.08, 0.68, depth));
+}
+
+// Four world-pixel taps spread strong glints only. No terrain, foam or
+// scene-color samples contribute to this experimental glow.
+fn glint_glow(world: vec2<f32>, time: f32) -> f32 {
+    let offsets = array<vec2<f32>, 4>(
+        vec2<f32>(-3.0, 0.0), vec2<f32>(3.0, 0.0),
+        vec2<f32>(0.0, -3.0), vec2<f32>(0.0, 3.0));
+    var sum = 0.0;
+    for (var i = 0u; i < 4u; i++) {
+        let n = surface_normal(world + offsets[i], time, settings.waves, settings.drift, settings.variation);
+        let glint = pow(max(dot(n, settings.half_vector), 0.0), settings.exponent);
+        sum += smoothstep(0.15, 0.75, glint);
+    }
+    return 0.25 * sum * settings.glow * settings.intensity;
 }
 
 @fragment
@@ -141,17 +161,22 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     if art.a == 0.0 {
         return vec4<f32>(art.rgb, 1.0);
     }
+    if settings.view == 1u { return vec4<f32>(1.0); }
 
     let fields = textureSampleLevel(field, depth_sampler, (tile_pos + 1.0) / vec2<f32>(size), 0.0);
     let depth = fields.g;
+    let distance = shore_distance(fract(tile_pos), u32(round(masks.a * 255.0)), fields.b * settings.coast.z);
+    if settings.view == 2u { return vec4<f32>(vec3<f32>(depth), 1.0); }
+    if settings.view == 3u { return vec4<f32>(vec3<f32>(distance / settings.coast.z), 1.0); }
     let sand = settings.sand_layer + q.x % 2u + 2u * (1u - q.y % 2u);
     let world = floor(input.world_position.xy) + 0.5;
     let normal = surface_normal(world, time, settings.waves, settings.drift, settings.variation);
-    if settings.show_normals != 0u {
+    if settings.view == 4u {
         return vec4<f32>(normal * 0.5 + 0.5, 1.0);
     }
     var bed = textureLoad(atlas, pixel, sand, 0).rgb;
-    if settings.optics.x >= 0.0 {
+    var bed_world = world;
+    if settings.optics.x > 0.0 {
         let padding = settings.optics.w;
         let strength = settings.optics.x * smoothstep(0.0, 0.2, depth) * exp(-depth * settings.optics.y);
         let delta = round(clamp(normal.xy * strength, vec2<f32>(-padding), vec2<f32>(padding)));
@@ -159,12 +184,13 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
         let source = refract_bed(screen, vec2<i32>(delta * vec2<f32>(1.0, -1.0)));
         let valid = source.a >= 0.5;
         bed = select(bed, source.rgb, valid);
-        if settings.optics.z > 0.0 && depth < 0.68 {
-            bed *= 1.0 + caustic_light(select(world, world + delta, valid), time, depth);
-        }
+        bed_world = select(world, world + delta, valid);
+    }
+    if settings.optics.z > 0.0 && depth < 0.68 {
+        bed *= 1.0 + caustic_light(bed_world, time, depth);
     }
     // The sRGB atlas is decoded to linear light by textureLoad.
-    let shallow = mix(vec3<f32>(0.04, 0.42, 0.51), bed * vec3<f32>(0.32, 0.68, 1.1), 0.32);
+    let shallow = mix(vec3<f32>(0.04, 0.42, 0.51), bed * vec3<f32>(0.32, 0.68, 1.1), 0.32 * settings.floor_visibility);
     let deep = vec3<f32>(0.018, 0.125, 0.31);
     let transmission = exp(-settings.absorption * (depth * settings.depth_scale));
     var color = mix(deep, shallow, transmission);
@@ -172,7 +198,7 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
         let band = floor(depth * 8.0 + 0.5) / 8.0;
         let near = mix(vec3<f32>(0.027, 0.53, 0.57), vec3<f32>(0.015, 0.18, 0.52), min(2.0 * band, 1.0));
         let surface = mix(near, vec3<f32>(0.009, 0.036, 0.19), max(2.0 * band - 1.0, 0.0));
-        color = mix(surface, bed * vec3<f32>(0.43, 0.84, 1.1), 0.52 * (1.0 - smoothstep(0.0, 0.625, band)));
+        color = mix(surface, bed * vec3<f32>(0.43, 0.84, 1.1), 0.52 * settings.floor_visibility * (1.0 - smoothstep(0.0, 0.625, band)));
     }
     let mode = settings.reflections.x;
     if mode > 0.0 {
@@ -195,11 +221,17 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let specular = pow(facing, settings.exponent);
     color *= 1.0 + 1.25 * dot(normal.xy, settings.half_vector.xy);
     color = mix(color, vec3<f32>(0.79, 0.96, 1.0), settings.intensity * specular);
+    if settings.glow > 0.0 && settings.intensity > 0.0 {
+        // Fade out before the three-pixel taps could reach an authored bank.
+        let edge = smoothstep(3.0, 7.0, distance * settings.foam.w);
+        if edge > 0.0 {
+            color = mix(color, vec3<f32>(0.79, 0.96, 1.0), edge * glint_glow(world, time));
+        }
+    }
     if art.g > 0.15 {
         color = mix(color, vec3<f32>(0.48, 0.87, 0.94), 0.045);
     } else if art.b < 0.5 {
         color *= 0.78;
     }
-    let distance = shore_distance(fract(tile_pos), u32(round(masks.a * 255.0)), fields.b * settings.coast.z);
     return vec4<f32>(shoreline(color, world, distance, time, art.b < 0.5), 1.0);
 }

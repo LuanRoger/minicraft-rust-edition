@@ -12,6 +12,8 @@ use crate::world::{Plant, SIDE};
 pub use atlas::Tileset;
 pub use atlas::{ChunkRenderer, load_tileset};
 pub use transitions::tile_image;
+#[cfg(feature = "debug-tools")]
+pub use water::WaterView;
 pub use water::{FloorMaterial, WaterMaterial, WaterPlugin, WaterSettings, water_image};
 
 pub(crate) const TILE_SIZE: u32 = 16;

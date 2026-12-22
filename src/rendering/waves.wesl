@@ -15,6 +15,7 @@ fn flow(p: vec2<f32>) -> vec2<f32> {
 }
 
 fn surface_normal(world_pixel: vec2<f32>, time: f32, waves: array<vec4<f32>, 3>, rate: f32, variation: f32) -> vec3<f32> {
+    if waves[0].w == 0.0 { return vec3<f32>(0.0, 0.0, 1.0); }
     let angle = time * rate;
     let drift = vec2<f32>(cos(angle), sin(angle));
     let swell = flow(world_pixel / 27.0 + drift) * variation;

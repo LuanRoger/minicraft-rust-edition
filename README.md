@@ -43,8 +43,10 @@ cargo run --locked --release --features debug-tools -- --ray-query
   original depth bands, preview normals or disable highlights. Turn off
   **Animate atlas** and enable **Pause procedural motion** to freeze the
   water for camera checks. **Reset water** restores the defaults.
-  **Compare original floor** bypasses refraction and procedural caustics.
-  Adjust refraction strength, depth falloff and caustic intensity live.
+  Toggle surface waves, foam, coastal crests, the underwater floor, refraction
+  and procedural caustics independently. Turn off refraction and caustics to
+  compare the original floor. Inspect the wet mask, depth, shore distance and
+  normals. **Glint glow** is an optional water-only effect, off by default.
   Select **Hardware ray query** to inspect the effective mode, proxy count,
   full/half/quarter resolution, ray length, virtual view and hit mask.
   **F4** reports `water_trace`, `water_blas` and `water_tlas` timings.

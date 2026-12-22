@@ -3,6 +3,44 @@
 For the release frame timings and screenshots before the water changes,
 see the [Water Stage 0 baseline](experiments/water-baseline.md).
 
+## Water presentation
+
+Stage 6 compared the optional glint glow at strength 0.65 against the
+default (off). Both used half-resolution hardware reflections, seed 42,
+the [baseline routes and hardware](experiments/water-baseline.md#captures-and-timing-protocol),
+and `--release --features debug-tools` with panels closed. The 1050 × 730
+window uses a 526 × 366 target. Each route ran once per setting with five
+seconds stationary, then 930 updates sampled over 7.75 seconds.
+
+| Route | Glow | Frame (ms) | Opaque CPU (µs) | Opaque GPU (µs) |
+|---|---|---:|---:|---:|
+| Wet | Off | 8.331 / 8.544 | 12.34 / 18.04 | 26.88 / 37.89 |
+| Wet | On | 8.325 / 8.604 | 12.34 / 21.17 | 41.98 / 66.56 |
+| Dry | Off | 8.330 / 8.549 | 12.33 / 17.96 | 29.44 / 38.66 |
+| Dry | On | 8.337 / 8.502 | 12.43 / 19.38 | 46.34 / 68.35 |
+
+Median / p95. Opaque timings sum the three cameras and exclude the
+reflection compute pass. The effect added 15–17 µs to the median opaque
+GPU time. Frame time remained FIFO-limited. This is a single-run estimate;
+the glow adds no render targets or textures. The cost and brighter glints
+favor leaving it off by default.
+
+The [glow crop](experiments/water-glint-glow.png) compares off and on at
+the same fixed phase. The shader clips land before applying glow. In the
+full wet image 221,793 pixels changed, by at most 16 levels per 8-bit
+channel. The [inspection views](experiments/water-inspection.png) show
+the wet mask, depth, shore distance and normals. Turning off refraction
+kept undisplaced caustics visible. Disabling foam kept the coastal crests,
+and disabling coastal crests kept the foam. [Stage 5](#water-reflections)
+records the reflection resolution comparison; those settings still operate
+independently of the presentation scale.
+
+With waves paused and the atlas fixed, moving 53 world pixels west across
+X = 0 produced zero differences in the aligned overlap at 1050 × 730
+(2× grid) and 803 × 467 (1× grid and direct). Returning from X = −5000
+matched the full original frame in all three cases. Presentation tests
+also exercise 4× scaling, odd sizes and fractional DPI.
+
 ## Water reflections
 
 Stage 5 used the [baseline hardware and two camera routes](experiments/water-baseline.md#captures-and-timing-protocol):

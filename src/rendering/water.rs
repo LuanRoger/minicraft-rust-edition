@@ -32,14 +32,19 @@ impl Plugin for WaterPlugin {
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct WaterSettings {
     pub reflections: super::reflection::Options,
-    pub direct_floor: bool,
+    pub floor_visible: bool,
+    pub refract: bool,
     pub refraction: f32,
     pub falloff: f32,
     pub caustics: bool,
     pub caustic_strength: f32,
     pub animate_atlas: bool,
     pub highlights: bool,
-    pub show_normals: bool,
+    pub view: WaterView,
+    pub waves: bool,
+    pub glow: f32,
+    pub foam: bool,
+    pub coastal_waves: bool,
     pub banded: bool,
     pub absorption_enabled: bool,
     pub absorption: Vec3,
@@ -63,18 +68,38 @@ pub struct WaterSettings {
     pub coast_strength: f32,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u32)]
+pub enum WaterView {
+    #[default]
+    Composite = 0,
+    #[cfg(feature = "debug-tools")]
+    Mask = 1,
+    #[cfg(feature = "debug-tools")]
+    Depth = 2,
+    #[cfg(feature = "debug-tools")]
+    Shore = 3,
+    #[cfg(any(test, feature = "debug-tools"))]
+    Normals = 4,
+}
+
 impl Default for WaterSettings {
     fn default() -> Self {
         Self {
             reflections: default(),
             animate_atlas: true,
-            direct_floor: false,
+            floor_visible: true,
+            refract: true,
             refraction: 18.,
             falloff: 2.,
             caustics: true,
             caustic_strength: 0.18,
             highlights: true,
-            show_normals: false,
+            view: WaterView::Composite,
+            waves: true,
+            glow: 0.,
+            foam: true,
+            coastal_waves: true,
             banded: false,
             absorption_enabled: true,
             absorption: Vec3::new(3.8, 2.8, 2.0),
@@ -117,9 +142,11 @@ pub(super) struct Surface {
     pub(super) drift: f32,
     pub(super) variation: f32,
     banded: u32,
-    show_normals: u32,
-    // Signed strength (negative selects the atlas), falloff, caustics and guard pixels.
+    view: u32,
+    // Refraction, falloff, caustics and guard pixels.
     optics: Vec4,
+    floor_visibility: f32,
+    glow: f32,
     reflections: Vec4,
     incident: Vec4,
 }
@@ -144,11 +171,13 @@ impl WaterSettings {
             let k = direction * (TAU * self.frequency / wavelength);
             // Complete whole cycles within Bevy's one-hour global time wrap.
             let cycles = (hz * self.speed * 3600.).round();
-            Vec4::new(k.x, k.y, TAU * cycles / 3600., height * self.amplitude)
+            let amplitude = if self.waves { self.amplitude } else { 0. };
+            Vec4::new(k.x, k.y, TAU * cycles / 3600., height * amplitude)
         };
         let light = Vec2::from_angle(self.light_direction.to_radians())
             .extend(2.4)
             .normalize();
+        let floor_visible = self.floor_visible;
         Surface {
             reflections: self.reflections.uniform(),
             incident: self.reflections.incident(),
@@ -175,15 +204,17 @@ impl WaterSettings {
             drift: (self.speed * 360.).round() * TAU / 3600.,
             variation: self.variation,
             banded: self.banded.into(),
-            show_normals: self.show_normals.into(),
+            view: self.view as u32,
+            floor_visibility: f32::from(floor_visible),
+            glow: if self.highlights { self.glow } else { 0. },
             optics: Vec4::new(
-                if self.direct_floor {
-                    -1.
-                } else {
+                if self.refract && floor_visible {
                     self.refraction
+                } else {
+                    0.
                 },
                 self.falloff,
-                if self.caustics {
+                if self.caustics && floor_visible {
                     self.caustic_strength
                 } else {
                     0.
@@ -194,13 +225,17 @@ impl WaterSettings {
             sand_layer: super::SAND.into(),
             foam: Vec4::new(
                 self.foam_width,
-                self.foam_intensity,
+                if self.foam { self.foam_intensity } else { 0. },
                 (self.pulse_speed * self.speed * 0.38 * 3600.).round() / 3600.,
                 TILE_SIZE as f32,
             ),
             coast: Vec4::new(
                 self.coast_radius,
-                self.coast_strength,
+                if self.coastal_waves {
+                    self.coast_strength
+                } else {
+                    0.
+                },
                 shore::RADIUS as f32,
                 0.,
             ),
@@ -392,7 +427,7 @@ mod tests {
             absorption: Vec3::new(1., 2., 3.),
             depth_range: 0.15,
             highlights: false,
-            show_normals: true,
+            view: WaterView::Normals,
             amplitude: 0.5,
             direction: 90.,
             updates_per_second: 12,
@@ -413,19 +448,39 @@ mod tests {
         assert_eq!(current.surface.depth_scale, 2.);
         assert_eq!(current.surface.absorption, changed.absorption);
         assert_eq!(current.surface.intensity, 0.);
-        assert_eq!(current.surface.show_normals, 1);
+        assert_eq!(current.surface.view, WaterView::Normals as u32);
         assert_eq!(current.surface.optics.truncate(), Vec3::new(24., 3., 0.));
         assert_eq!(current.floor, material.floor);
         assert_eq!(current.field, material.field);
         assert_eq!(current.tiles, material.tiles);
         assert_eq!(current.atlas, material.atlas);
         let disabled = WaterSettings {
-            direct_floor: true,
+            refract: false,
+            caustics: true,
+            waves: false,
+            foam: false,
+            coastal_waves: true,
+            glow: 1.,
             absorption_enabled: false,
             ..changed
         };
         assert_eq!(disabled.uniform().absorption, Vec3::ZERO);
-        assert!(disabled.uniform().optics.x < 0.);
+        let surface = disabled.uniform();
+        assert_eq!(surface.optics.x, 0.);
+        assert!(surface.optics.z > 0.);
+        assert!(surface.waves.iter().all(|wave| wave.w == 0.));
+        assert_eq!(surface.foam.y, 0.);
+        assert_eq!(surface.coast.y, disabled.coast_strength);
+        assert_eq!(surface.glow, 0.);
+        let hidden = WaterSettings {
+            floor_visible: false,
+            refract: true,
+            ..disabled
+        }
+        .uniform();
+        assert_eq!(hidden.floor_visibility, 0.);
+        assert_eq!(hidden.optics.x, 0.);
+        assert_eq!(hidden.optics.z, 0.);
     }
 
     #[test]

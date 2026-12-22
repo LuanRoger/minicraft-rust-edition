@@ -172,8 +172,10 @@ the original atlas bed and undisplaced lighting coordinates.
 
 Procedural caustics approximate light focused on sand using two moving
 noise fields. They fade out by normalized depth 0.68, before the existing
-RGB absorption and surface lighting. F3's original floor comparison bypasses
-both effects while keeping the source camera active for live switching.
+RGB absorption and surface lighting. With refraction disabled, caustics still
+light the undisplaced atlas bed. Disable both for the original floor, or hide
+the floor to keep just the water tint. The source camera stays active for
+live switching.
 
 ### Hardware reflections
 
@@ -217,6 +219,23 @@ The ray mask is tile-granular; the final shader still clips individual
 shoreline cutouts. The proxies approximate the artwork, and single rays
 can produce abrupt changes at silhouette edges. Large coordinates remain
 subject to the existing single-precision world-position limits.
+
+### Water quality controls
+
+The live Water panel edits material uniforms. Surface waves can be disabled
+without stopping atlas, foam or caustic animation; reflections then use a flat
+normal. Foam and coastal crests have separate toggles. The wet mask, depth,
+shore distance and normals views replace only water pixels, keeping the
+authored land cutouts visible. The reflection panel provides its own hit mask
+and raw color view. The storage image remains independently selectable at
+full, half or quarter resolution.
+
+Glint glow is an optional bloom approximation. It spreads selected strong
+specular highlights using four samples three logical pixels from the shading
+point. The shader fades it near banks, and never writes it on land. Keeping
+the experiment in the water material preserves the existing nearest-neighbor
+presentation and avoids blurring the terrain or debug UI. It is off by
+default; there is no scene-wide post-process bloom pass.
 
 ### Presentation
 

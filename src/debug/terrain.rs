@@ -45,7 +45,9 @@ pub(super) fn panel(
             ui.checkbox(&mut overlay.0, "Chunk boundaries");
             ui.collapsing("Water · live", |ui| {
                 let mut next = *water;
-                reflection_controls(ui, &mut next.reflections, &rays);
+                ui.collapsing("Reflections", |ui| {
+                    reflection_controls(ui, &mut next.reflections, &rays)
+                });
                 water_controls(ui, &mut next, time.elapsed_secs_wrapped());
                 water.set_if_neq(next);
             });
@@ -105,7 +107,6 @@ fn reflection_controls(
     frame: &crate::rendering::reflection::Frame,
 ) {
     use crate::rendering::reflection::Mode;
-    ui.label("Reflections");
     ui.horizontal_wrapped(|ui| {
         for (mode, label) in [
             (Mode::Off, "Off"),
@@ -148,10 +149,26 @@ fn reflection_controls(
 }
 
 fn water_controls(ui: &mut egui::Ui, water: &mut WaterSettings, now: f32) {
-    ui.checkbox(&mut water.direct_floor, "Compare original floor");
-    ui.add_enabled_ui(!water.direct_floor, |ui| {
-        ui.add(egui::Slider::new(&mut water.refraction, 0.0..=48.0).text("Refraction (px)"));
-        ui.add(egui::Slider::new(&mut water.falloff, 0.0..=6.0).text("Depth falloff"));
+    use crate::rendering::WaterView;
+
+    ui.horizontal_wrapped(|ui| {
+        for (view, label) in [
+            (WaterView::Composite, "Composite"),
+            (WaterView::Mask, "Wet mask"),
+            (WaterView::Depth, "Depth"),
+            (WaterView::Shore, "Shore distance"),
+            (WaterView::Normals, "Normals"),
+        ] {
+            ui.selectable_value(&mut water.view, view, label);
+        }
+    });
+    ui.checkbox(&mut water.floor_visible, "Underwater floor");
+    ui.add_enabled_ui(water.floor_visible, |ui| {
+        ui.checkbox(&mut water.refract, "Refraction");
+        ui.add_enabled_ui(water.refract, |ui| {
+            ui.add(egui::Slider::new(&mut water.refraction, 0.0..=48.0).text("Refraction (px)"));
+            ui.add(egui::Slider::new(&mut water.falloff, 0.0..=6.0).text("Depth falloff"));
+        });
         ui.checkbox(&mut water.caustics, "Procedural caustics");
         ui.add(egui::Slider::new(&mut water.caustic_strength, 0.0..=1.0).text("Caustic intensity"));
     });
@@ -174,8 +191,7 @@ fn water_controls(ui: &mut egui::Ui, water: &mut WaterSettings, now: f32) {
     {
         water.toggle_pause(now);
     }
-    ui.checkbox(&mut water.show_normals, "Preview normals");
-    ui.label("Waves");
+    ui.checkbox(&mut water.waves, "Surface waves");
     ui.add(egui::Slider::new(&mut water.variation, 0.0..=2.0).text("Surface variation"));
     ui.add(egui::Slider::new(&mut water.amplitude, 0.0..=2.0).text("Amplitude (px)"));
     ui.add(egui::Slider::new(&mut water.speed, 0.0..=3.0).text("Speed ×"));
@@ -190,13 +206,19 @@ fn water_controls(ui: &mut egui::Ui, water: &mut WaterSettings, now: f32) {
     ui.checkbox(&mut water.highlights, "Specular highlights");
     ui.add(egui::Slider::new(&mut water.light_direction, 0.0..=360.0).text("Light direction °"));
     ui.add(egui::Slider::new(&mut water.intensity, 0.0..=1.0).text("Intensity"));
-    ui.add(egui::Slider::new(&mut water.roughness, 0.0..=1.0).text("Roughness"));
+    ui.add(egui::Slider::new(&mut water.roughness, 0.0..=1.0).text("Glint roughness"));
+    ui.add_enabled(
+        water.highlights,
+        egui::Slider::new(&mut water.glow, 0.0..=1.0).text("Glint glow"),
+    );
     ui.label("Shoreline");
+    ui.checkbox(&mut water.foam, "Foam");
     ui.add(egui::Slider::new(&mut water.foam_width, 0.5..=4.0).text("Foam width (px)"));
     ui.add(egui::Slider::new(&mut water.foam_intensity, 0.0..=1.0).text("Foam intensity"));
     ui.add(egui::Slider::new(&mut water.pulse_speed, 0.0..=3.0).text("Pulse speed ×"));
+    ui.checkbox(&mut water.coastal_waves, "Coastal crests");
     ui.add(egui::Slider::new(&mut water.coast_radius, 1.0..=4.0).text("Reach (tiles)"));
-    ui.add(egui::Slider::new(&mut water.coast_strength, 0.0..=1.0).text("Coastal waves"));
+    ui.add(egui::Slider::new(&mut water.coast_strength, 0.0..=1.0).text("Crest intensity"));
     if ui.button("Reset water").clicked() {
         *water = WaterSettings::default();
     }
