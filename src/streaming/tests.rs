@@ -29,6 +29,8 @@ fn streaming_app() -> (App, Entity) {
         .init_asset::<Image>()
         .init_asset::<Mesh>()
         .init_asset::<TilemapChunkMaterial>()
+        .init_asset::<rendering::WaterMaterial>()
+        .init_resource::<rendering::WaterSettings>()
         .init_resource::<WorldConfig>()
         .init_resource::<Stream>()
         .add_systems(Startup, rendering::load_tileset)
@@ -151,11 +153,76 @@ fn crossing_zero_unloads_chunks_and_regeneration_rejects_old_results() {
 }
 
 fn assets_settled(world: &World, stream: &Stream) -> bool {
+    let water = world.resource::<Assets<rendering::WaterMaterial>>().len();
     stream.loaded.len() == CAPACITY
         && stream.pending.is_empty()
-        && world.resource::<Assets<Image>>().len() == CAPACITY + 1 // Shared atlas
+        && world.resource::<Assets<Image>>().len() == CAPACITY + 1 + water
+        && stream
+            .loaded
+            .values()
+            .filter(|(entity, _)| world.get::<Children>(*entity).is_some())
+            .count()
+            == water
         && world.resource::<Assets<TilemapChunkMaterial>>().len() == CAPACITY
         && world.resource::<Assets<Mesh>>().len() == 1
+}
+
+#[test]
+fn water_uses_the_chunk_mesh_and_is_released_on_dry_or_elevation_regeneration() {
+    let (mut app, _) = streaming_app();
+    for (level, elevation_view) in [(1., false), (0., false), (1., false), (1., true)] {
+        *app.world_mut().resource_mut::<WorldConfig>() = WorldConfig {
+            settings: world::Settings {
+                thresholds: [0., level, 1., 1.],
+                ..default()
+            },
+            elevation_view,
+        };
+        update_until(&mut app, assets_settled);
+        let world = app.world();
+        let water = world.resource::<Assets<rendering::WaterMaterial>>();
+        let wet = level == 1. && !elevation_view;
+        assert_eq!(water.len(), if wet { CAPACITY } else { 0 });
+        for (entity, chunk) in world.resource::<Stream>().loaded.values() {
+            let children = world.get::<Children>(*entity);
+            if !wet {
+                assert!(children.is_none());
+                continue;
+            }
+            let children = children.unwrap();
+            assert_eq!(children.len(), 1);
+            let child = children[0];
+            assert_eq!(
+                world.get::<Mesh2d>(child).unwrap().0,
+                world.get::<Mesh2d>(*entity).unwrap().0
+            );
+            let handle = world
+                .get::<MeshMaterial2d<rendering::WaterMaterial>>(child)
+                .unwrap();
+            let material = water.get(&handle.0).unwrap();
+            let ground = world
+                .get::<MeshMaterial2d<TilemapChunkMaterial>>(*entity)
+                .unwrap();
+            let ground = world
+                .resource::<Assets<TilemapChunkMaterial>>()
+                .get(&ground.0)
+                .unwrap();
+            assert_eq!(ground.tile_data, material.tiles);
+            assert_eq!(ground.tileset, material.atlas);
+            let image = world
+                .resource::<Assets<Image>>()
+                .get(&material.field)
+                .unwrap();
+            assert_eq!(
+                image.asset_usage,
+                bevy::asset::RenderAssetUsages::RENDER_WORLD
+            );
+            assert_eq!(
+                image.data,
+                rendering::water_image(chunk, level).unwrap().data
+            );
+        }
+    }
 }
 
 #[test]
@@ -167,6 +234,11 @@ fn chunk_assets_are_reclaimed_after_travel_and_regeneration() {
     let world = app.world();
     let original_mesh = world.resource::<Assets<Mesh>>().ids().next().unwrap();
     let original_images: Vec<_> = world.resource::<Assets<Image>>().ids().collect();
+    let original_water: Vec<_> = world
+        .resource::<Assets<rendering::WaterMaterial>>()
+        .ids()
+        .collect();
+    assert!(!original_water.is_empty());
     let original_materials: Vec<_> = world
         .resource::<Assets<TilemapChunkMaterial>>()
         .ids()
@@ -196,6 +268,12 @@ fn chunk_assets_are_reclaimed_after_travel_and_regeneration() {
 
     let world = app.world();
     let images = world.resource::<Assets<Image>>();
+    assert!(original_water.into_iter().all(|id| {
+        world
+            .resource::<Assets<rendering::WaterMaterial>>()
+            .get(id)
+            .is_none()
+    }));
     let materials = world.resource::<Assets<TilemapChunkMaterial>>();
     assert!(images.get(atlas_id).is_some());
     assert!(

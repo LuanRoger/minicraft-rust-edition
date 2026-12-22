@@ -1,4 +1,5 @@
 use super::*;
+use crate::rendering::WaterSettings;
 mod preview;
 use crate::world::{CHUNK_LIMIT, NOISE_FREQUENCY, SEEDS, VEGETATION_DENSITY, WARP_STRENGTH};
 
@@ -16,7 +17,7 @@ pub(super) fn panel(
     camera: Single<&Transform, With<crate::rendering::TerrainCamera>>,
     stream: Res<Stream>,
     mut config: ResMut<WorldConfig>,
-    mut overlay: ResMut<ChunkOverlay>,
+    (mut overlay, mut water): (ResMut<ChunkOverlay>, ResMut<WaterSettings>),
 ) -> Result {
     let Inspector {
         visible,
@@ -37,6 +38,11 @@ pub(super) fn panel(
             ui.label(format!("Chunk: {}, {}", chunk.x, chunk.y));
             ui.small(format!("Generator bounds: ±{CHUNK_LIMIT} chunks per axis"));
             ui.checkbox(&mut overlay.0, "Chunk boundaries");
+            ui.collapsing("Water · live", |ui| {
+                let mut next = *water;
+                water_controls(ui, &mut next);
+                water.set_if_neq(next);
+            });
             ui.label(format!("Seed: {}", config.settings.seed));
             ui.label(format!(
                 "{} loaded  ·  {} pending  ·  {} generated",
@@ -85,4 +91,25 @@ pub(super) fn panel(
             preview.show(ui, &stream, chunk);
         });
     Ok(())
+}
+
+fn water_controls(ui: &mut egui::Ui, water: &mut WaterSettings) {
+    ui.label("Waves");
+    ui.add(egui::Slider::new(&mut water.amplitude, 0.0..=2.0).text("Amplitude (px)"));
+    ui.add(egui::Slider::new(&mut water.speed, 0.0..=3.0).text("Speed ×"));
+    ui.add(egui::Slider::new(&mut water.frequency, 0.25..=2.0).text("Frequency ×"));
+    ui.add(egui::Slider::new(&mut water.direction, 0.0..=360.0).text("Direction °"));
+    ui.horizontal(|ui| {
+        ui.label("Motion");
+        for (rate, label) in [(0, "Smooth"), (12, "12 Hz"), (24, "24 Hz")] {
+            ui.selectable_value(&mut water.updates_per_second, rate, label);
+        }
+    });
+    ui.label("Highlights");
+    ui.add(egui::Slider::new(&mut water.light_direction, 0.0..=360.0).text("Light direction °"));
+    ui.add(egui::Slider::new(&mut water.intensity, 0.0..=1.0).text("Intensity"));
+    ui.add(egui::Slider::new(&mut water.roughness, 0.0..=1.0).text("Roughness"));
+    if ui.button("Reset water").clicked() {
+        *water = WaterSettings::default();
+    }
 }

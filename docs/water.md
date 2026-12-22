@@ -1,7 +1,7 @@
 # Minicraft Rust Edition — Water Implementation Plan
 
-**Status:** Proposed  
-**Scope:** Water rendering and reflection experiments  
+**Status:** Stage 2 complete; shoreline foam and coastal waves are next\
+**Scope:** Water rendering and reflection experiments\
 **Prerequisite:** A working, streamable terrain with continuous elevation data and pixel-perfect rendering.
 
 ## 1. Objective
@@ -83,23 +83,27 @@ The initial chunk configuration is 64 × 64 tiles, with a nominal tile size of 1
 
 ### Stage 0 — Baseline and compatibility
 
-- [ ] Inspect the existing terrain data, chunk renderer, camera, Bevy version and resolved wgpu version.
-- [ ] Confirm how water tiles, elevation, atlas sampling and chunk boundaries are currently represented.
-- [ ] Record a fixed world seed, camera path and baseline release-build performance.
-- [ ] Verify native GPU adapter/backend selection and experimental ray-query support against the actual dependency versions. Run the compatibility spike described in Stage 5 early, in isolation, to discover blockers before designing the final reflection pass.
-- [ ] Preserve the current terrain renderer as a comparison baseline.
+- [x] Inspect the existing terrain data, chunk renderer, camera, Bevy version and resolved wgpu version.
+- [x] Confirm how water tiles, elevation, atlas sampling and chunk boundaries are currently represented.
+- [x] Record a fixed world seed, camera path and baseline release-build performance.
+- [x] Verify native GPU adapter/backend selection and experimental ray-query support against the actual dependency versions. Run the compatibility spike described in Stage 5 early, in isolation, to discover blockers before designing the final reflection pass.
+- [x] Preserve the current terrain renderer as a comparison baseline.
 
 Deliverable: baseline screenshots and timing data, plus a documented rendering and ray-tracing compatibility decision.
 
+See the [Stage 0 results](experiments/water-baseline.md).
+
 ### Stage 1 — Water geometry and depth-based shading
 
-- [ ] Derive the water mask and depth from each generated chunk.
-- [ ] Upload the derived fields with an appropriate texture format (e.g. packed normalized channels, or float depth if precision requires it). Sample categorical masks with nearest filtering.
-- [ ] Render a water layer using a chunk mesh and a custom 2D material, or an equivalent supported extension of the existing renderer.
-- [ ] Exclude dry tiles using the water mask or geometry. Avoid drawing the original opaque water sprite twice.
-- [ ] Add shallow, intermediate and deep colors, with optional depth-dependent absorption of the floor color.
-- [ ] Provide a simple original or authorized underwater substrate where the generator does not yet supply one. Do not imply that transparent water can reveal nonexistent terrain.
-- [ ] Keep textures and meshes synchronized with chunk creation, regeneration and unload.
+- [x] Derive the water mask and depth from each generated chunk.
+- [x] Upload the derived fields with an appropriate texture format (e.g. packed normalized channels, or float depth if precision requires it). Sample categorical masks with nearest filtering.
+- [x] Render a water layer using a chunk mesh and a custom 2D material, or an equivalent supported extension of the existing renderer.
+- [x] Exclude dry tiles using the water mask or geometry. Avoid drawing the original opaque water sprite twice.
+- [x] Add shallow, intermediate and deep colors, with optional depth-dependent absorption of the floor color.
+- [x] Provide a simple original or authorized underwater substrate where the generator does not yet supply one. Do not imply that transparent water can reveal nonexistent terrain.
+- [x] Keep textures and meshes synchronized with chunk creation, regeneration and unload.
+
+See [depth shading](terrain.md#water-depth) and [Stage 1 measurements](benchmarks.md#water-depth-shading).
 
 Visual direction: shallow water is lighter and reveals more of the floor; deeper water is darker and more opaque. Use a limited palette or quantized color ramp rather than a continuous photographic gradient.
 
@@ -107,12 +111,14 @@ Acceptance: water classification matches terrain, there are no dry-cell spills o
 
 ### Stage 2 — Animated surface and pixel-perfect motion
 
-- [ ] Sample two or three world-space directional waves with different frequencies and speeds.
-- [ ] Derive a normal from the wave gradient. Use a common surface normal for highlights, refraction and later reflection directions.
-- [ ] Animate in the shader using a shared time value rather than updating entities or textures every frame.
-- [ ] Expose wave amplitude, speed, frequency and direction.
-- [ ] Quantize effect sampling to the logical world-pixel grid; optionally quantize time for a stepped retro animation.
-- [ ] Add restrained directional specular highlights using a configurable light direction, intensity and roughness proxy.
+- [x] Sample two or three world-space directional waves with different frequencies and speeds.
+- [x] Derive a normal from the wave gradient. Use a common surface normal for highlights, refraction and later reflection directions.
+- [x] Animate in the shader using a shared time value rather than updating entities or textures every frame.
+- [x] Expose wave amplitude, speed, frequency and direction.
+- [x] Quantize effect sampling to the logical world-pixel grid; optionally quantize time for a stepped retro animation.
+- [x] Add restrained directional specular highlights using a configurable light direction, intensity and roughness proxy.
+
+See [water motion](terrain.md#water-motion) and [Stage 2 measurements](benchmarks.md#water-motion).
 
 A simple starting model is a sum of sine waves evaluated in world coordinates. Do not implement FFT oceans, fluid solvers or geometric wave displacement in the first pass.
 
@@ -153,12 +159,12 @@ This is an explicit technical experiment, not a euphemism for screen-space refle
 
 #### 5.1 Compatibility spike (run early)
 
-- [ ] Check the pinned Bevy/wgpu versions for experimental ray query, acceleration-structure APIs and shader support.
-- [ ] Determine whether the feature can be enabled through the existing renderer's device initialization. Request it only on supported adapters; adapter support alone does not mean it is enabled on the logical device.
-- [ ] Start with Vulkan if supported by the target dependency versions. Verify the actual adapter and driver. The user's RTX 5060 is a useful test target, but hardware branding alone is not proof of API compatibility.
-- [ ] Build an isolated one-ray/one-triangle test using a bottom-level acceleration structure (BLAS), a top-level acceleration structure (TLAS), and shader ray queries.
-- [ ] Validate hit/miss colors, intersection distance and object identity before integrating any art.
-- [ ] Record the exact crate versions, enabled features, backend and testing results. If the existing Bevy version cannot expose the required APIs, evaluate a compatible isolated prototype or a deliberate dependency upgrade; do not silently replace the renderer or create an unrelated GPU device with inaccessible render targets.
+- [x] Check the pinned Bevy/wgpu versions for experimental ray query, acceleration-structure APIs and shader support.
+- [x] Determine whether the feature can be enabled through the existing renderer's device initialization. Request it only on supported adapters; adapter support alone does not mean it is enabled on the logical device.
+- [x] Start with Vulkan if supported by the target dependency versions. Verify the actual adapter and driver. The user's RTX 5060 is a useful test target, but hardware branding alone is not proof of API compatibility.
+- [x] Build an isolated one-ray/one-triangle test using a bottom-level acceleration structure (BLAS), a top-level acceleration structure (TLAS), and shader ray queries.
+- [x] Validate hit/miss colors, intersection distance and object identity before integrating any art.
+- [x] Record the exact crate versions, enabled features, backend and testing results.
 
 Recent wgpu documentation exposes experimental ray queries on native Vulkan. APIs and backend support vary by release. Bevy's Solari example provides useful reference for 3D ray-tracing integration; it is not a drop-in 2D reflection solution.
 

@@ -48,7 +48,7 @@ guarantee twice as many plants. Zero disables placement.
 `src/streaming.rs` keeps a 5 × 5 region around the camera, scheduling up to four
 tasks in order of distance to chunk centers. Each worker generates the data
 and packs a tile texture. The main thread retains the world data and spawns
-one entity per chunk with a shared rectangle mesh and Bevy's
+one terrain entity per chunk with a shared rectangle mesh and Bevy's
 `TilemapChunkMaterial`. Regeneration drops pending handles and removes loaded
 chunks. Streaming skips eviction and scheduling once the region is complete
 until the camera crosses a chunk boundary or settings change.
@@ -70,9 +70,8 @@ tested pixel-for-pixel against the full sheets.
 Water borders reveal sand or grass, and sand borders reveal grass. Other
 cutouts show dirt. Plant sprites are composited onto their ground sprites
 once when the tileset loads, so they use the same chunk mesh. Elevation
-view skips all plant sprites. Both water depths connect, with a darker
-tint for deep water. The shared texture array cycles through eight water
-frames at six frames per second. Sheet names, sizes and timing are fixed
+view skips plants and the water layer. The shader selects from eight water
+frames at six frames per second by default. Sheet names and sizes are fixed
 for this pack; the renderer does not parse arbitrary resource pack metadata.
 
 The [Bevy tilemap example](https://bevy.org/examples/2d-rendering/tilemap-chunk/)
@@ -80,12 +79,50 @@ uses editable tile records. Our terrain is static until regeneration, so
 we use Bevy's `PackedTileData` and `make_chunk_tile_data_image` directly
 and request `RenderAssetUsages::RENDER_WORLD` for each packed image.
 The engine can release CPU pixel storage after extraction. The shared
-tileset remains writable for animation. Future edits should regenerate
+tileset also uses render-only storage. Future edits should regenerate
 affected textures, including neighboring chunks when edge data changes.
 F2 shows live chunk image and tilemap material counts from Bevy's asset
 stores. At a settled 25-chunk view, expect 25 of each, plus the shared atlas
 and mesh. Counts can briefly exceed the settled values while Bevy processes
 dropped handles. These counts do not measure driver allocations or VRAM.
+
+### Water depth
+
+Workers derive a two-channel `Rg8Unorm` image from the same chunk as the
+packed tiles. R is the exact shallow/deep water mask. G holds
+`clamp((thresholds[1] - elevation) / 0.30, 0, 1)` for water and zero on
+land. The render-only image includes a one-tile halo on every side. The
+shader loads the mask by integer cell and bilinearly samples depth between
+tile centers, so bordering chunks use identical samples at the seam.
+
+The terrain pass hides wet quadrants but keeps their packed indices. A
+child mesh with `WaterMaterial` reuses the rectangle, tile indices and
+atlas and discards dry cells. For cutouts on the border sheet, zero alpha
+marks land whose RGB the water shader returns unchanged. The shader mixes
+the supplied sand texture into nine depth bands, fading out the sandy bed
+at depth 0.625. This simulates transmission in the shader; it needs no
+scene-color copy. The existing water frames supply animated flecks and the
+border art supplies the darker rim. The child and its field follow their
+parent through streaming and regeneration. Dry chunks and elevation view
+require no water resources. F2 reports the number of live water materials.
+
+### Water motion
+
+`water.wesl` samples three directional sine waves at the center of each
+logical world pixel. Their default wavelengths are 58, 33 and 17 pixels;
+their rates are 0.21, 0.32 and 0.46 cycles per second. Their analytic
+gradients produce one surface normal. A top-down view vector and directional
+light produce discrete specular glints, with roughness controlling their width.
+The camera and chunk origin do not enter the phase calculation.
+
+The shader uses Bevy's shared `globals.time`, optionally rounded down to
+12 or 24 steps per second. The wave rates complete whole cycles in the
+default one-hour clock period. Atlas frame zero keeps its original four
+indices and the other seven frames occupy the last 28 layers. Animation
+requires no CPU texture writes. Only changes to `WaterSettings` update the
+uniforms on existing materials; newly streamed chunks use the same resource.
+F3 exposes these controls independently of the generator draft. Angles
+increase counterclockwise from east. Speed zero selects the time-zero pose.
 
 ### Presentation
 

@@ -30,6 +30,9 @@ cargo run --locked --features debug-tools
   The **Preview** switches between terrain and elevation for the nearest
   3 × 3 chunks without applying draft settings.
   Changes last until you close the app.
+- **F3 → Water · live** adjusts wave amplitude, speed, frequency, direction
+  and lighting without regenerating chunks. Choose smooth animation or a
+  stepped 12 or 24 Hz look. **Reset water** restores the defaults.
 - The console keeps the latest 512 events captured by Bevy's logger. Use the
   level menu and target filter to narrow the view. To capture more verbose
   logs, set `RUST_LOG` before launching (for example, `RUST_LOG=info,minicraft::terrain=debug`).
@@ -46,4 +49,5 @@ The reference checkout is optional for both building and running.
 
 - [Plan and milestones](docs/plan.md)
 - [Terrain design and validation](docs/terrain.md)
+- [Water rendering stages](docs/water.md)
 - [Generation time and memory measurements](docs/benchmarks.md)

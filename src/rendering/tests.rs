@@ -45,18 +45,38 @@ fn shorelines_use_land_under_water_and_elevation_hides_plants() {
 }
 
 #[test]
-fn pack_has_opaque_layers_and_eight_water_frames() {
-    let (image, frames) = build_tileset().unwrap();
+fn only_water_border_layers_mark_land_cutouts() {
+    let image = build_tileset().unwrap();
+    assert_eq!(
+        image.asset_usage,
+        bevy::asset::RenderAssetUsages::RENDER_WORLD
+    );
     let pixels = image.data.unwrap();
-    assert_eq!(pixels.len(), (WHITE as usize + 1) * 8 * 8 * 4);
-    assert!(pixels.iter().skip(3).step_by(4).all(|&a| a == 255));
-    assert_eq!(frames.len(), 8);
-    assert_ne!(frames[0], frames[1]);
+    assert_eq!(pixels.len(), ATLAS_LAYERS as usize * 8 * 8 * 4);
+    let mut cutouts = [0; 3];
+    for (i, &alpha) in pixels.iter().skip(3).step_by(4).enumerate() {
+        if alpha == 255 {
+            continue;
+        }
+        assert_eq!(alpha, 0);
+        let layer = (i / (HALF * HALF) as usize) as u16;
+        let background = [WATER + 4, WATER_ON_SAND, WATER_ON_GRASS]
+            .into_iter()
+            .position(|base| (base..base + 9).contains(&layer))
+            .unwrap();
+        cutouts[background] += 1;
+    }
+    assert!(cutouts[0] > 0);
+    assert_eq!(cutouts, [cutouts[0]; 3]);
+    let frame_bytes = (TILE_SIZE * TILE_SIZE * 4) as usize;
+    let extra = &pixels[EXTRA_FRAMES as usize * frame_bytes / 4..];
+    assert_eq!(extra.len(), 7 * frame_bytes);
+    assert_ne!(pixels[..frame_bytes], extra[..frame_bytes]);
 }
 
 #[test]
 fn rock_inside_corners_face_outward_and_join_border_shading() {
-    let (image, _) = build_tileset().unwrap();
+    let image = build_tileset().unwrap();
     let pixels = image.data.unwrap();
     let row = |layer, y| {
         let start = (u32::from(layer) * HALF * HALF + y * HALF) as usize * 4;
@@ -73,7 +93,7 @@ fn rock_inside_corners_face_outward_and_join_border_shading() {
 }
 
 #[test]
-fn water_depth_changes_tint_without_creating_a_shoreline() {
+fn both_water_classes_are_hidden_in_the_terrain_pass_without_an_internal_shoreline() {
     let settings = Settings {
         thresholds: [0.5, 1.0, 1.0, 1.0],
         ..default()
@@ -82,8 +102,8 @@ fn water_depth_changes_tint_without_creating_a_shoreline() {
     let tiles = tile_data(&chunk, false);
     assert_eq!(tiles.len(), (GRID * GRID) as usize);
     assert!(tiles.iter().all(|tile| tile.tileset_index < 4));
-    assert!(tiles.iter().any(|tile| tile.color != Color::WHITE));
-    assert!(tiles.iter().any(|tile| tile.color == Color::WHITE));
+    assert!(tiles.iter().all(|tile| !tile.visible));
+    assert!(tile_data(&chunk, true).iter().all(|tile| tile.visible));
 }
 
 #[test]

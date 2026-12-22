@@ -1,6 +1,75 @@
 # Terrain generation benchmarks
 
-For the latest results see [the optimization comparison](#optimization-comparison).
+For the release frame timings and screenshots before the water changes,
+see the [Water Stage 0 baseline](experiments/water-baseline.md).
+
+## Water motion
+
+Stage 2 used the [Stage 0 protocol and hardware](experiments/water-baseline.md#captures-and-timing-protocol)
+with smooth motion and default wave and light settings. Seed 42, 1050 × 730
+physical pixels, 526 × 366 target, five seconds warmup and 7.75 seconds
+sampled per westward traversal. One release run per row.
+
+| Build | Start | Updates | Median / p95 frame time (ms) |
+|---|---|---:|---:|
+| Default | [Wet](experiments/water-motion-wet.png) | 930 | 8.332 / 8.441 |
+| Default | [Dry](experiments/water-motion-dry.png) | 925 | 8.338 / 12.523 |
+| `debug-tools` | Wet | 930 | 8.332 / 8.492 |
+| `debug-tools` | Dry | 930 | 8.335 / 8.777 |
+
+Opaque 2D pass, median / p95 in µs, summed across cameras with debug panels closed:
+
+| Start | Diagnostic batches | CPU | GPU | Stage 1 GPU |
+|---|---:|---:|---:|---:|
+| Wet | 909 | 7.89 / 13.63 | 9.73 / 22.27 | 9.98 / 34.05 |
+| Dry | 891 | 8.93 / 22.60 | 9.47 / 28.67 | 9.73 / 16.38 |
+
+These are whole-pass measurements. The small median differences, variable
+p95s and differing FIFO cadences do not establish a speedup. Packing the
+seven extra frames added 7,168 bytes of atlas texels (130 layers total).
+The atlas is uploaded once. Its former 26,112-byte CPU image and 8,192
+bytes of separate frame payloads no longer need to be retained after upload.
+
+In a separate visual check with the shader clock paused, the camera moved
+from (0, −300) to (−53, −300), crossing the chunk boundary at X = 0.
+After shifting the captures by 106 physical pixels, all 944 × 730 overlapping
+pixels matched. At a fixed camera position with the clock running, 261,726
+pixels changed between captures approximately half a second apart.
+
+## Water depth shading
+
+Stage 1 used the [same protocol and hardware](experiments/water-baseline.md#captures-and-timing-protocol):
+seed 42, 1050 × 730 physical pixels, 526 × 366 target, five seconds warmup,
+then 7.75 seconds sampled while travelling west. One release run per row.
+
+| Build | Start | Updates | Median / p95 frame time (ms) |
+|---|---|---:|---:|
+| Default | [Wet](experiments/water-depth-wet.png) | 900 | 8.319 / 17.691 |
+| Default | [Dry](experiments/water-depth-dry.png) | 568 | 16.537 / 16.899 |
+| `debug-tools` | Wet | 465 | 16.665 / 16.994 |
+| `debug-tools` | Dry | 640 | 8.491 / 16.932 |
+
+The opaque 2D pass now includes the water material. Median / p95 in µs,
+aggregating both cameras as in Stage 0, with debug panels closed:
+
+| Start | Diagnostic batches | CPU | GPU | Stage 0 GPU |
+|---|---:|---:|---:|---:|
+| Wet | 464 | 8.05 / 12.02 | 9.98 / 34.05 | 6.40 / 16.38 |
+| Dry | 629 | 8.37 / 14.21 | 9.73 / 16.38 | 5.89 / 22.02 |
+
+FIFO pacing varied across runs. These measurements do not isolate shader
+cost or establish a change in overall throughput. The new field uses 8,712
+bytes per wet chunk (66 × 66 × 2), at most 217,800 bytes for the 25 resident
+chunks, excluding pending uploads, deferred frees and driver overhead.
+
+Start captures occurred on the first update after five seconds. Matching
+the two captures to Stage 0 required horizontal offsets of +6 physical
+pixels (wet) and −2 (dry) from old to new. In both overlapping areas, only
+pixels with the original water palette changed.
+
+## Generator benchmarks
+
+For the latest generator results see [the optimization comparison](#optimization-comparison).
 The original Phase 1.4 measurements below are retained for reference.
 
 The Criterion benchmark calls the same `world::generate` function as the game.
