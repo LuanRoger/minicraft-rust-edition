@@ -1,3 +1,5 @@
+mod gpu;
+
 use super::{
     TerrainCamera, WaterMaterial, WaterSettings,
     presentation::{FLOOR_PADDING, FloorTarget},
@@ -11,11 +13,10 @@ use bevy::{
     prelude::*,
     render::{
         Extract, ExtractSchedule, Render, RenderApp, RenderSystems,
-        diagnostic::{DiagnosticsRecorder, RecordDiagnostics},
-        render_asset::RenderAssets,
-        render_resource::*,
-        renderer::{RenderDevice, RenderQueue},
-        texture::GpuImage,
+        render_resource::{
+            Extent3d, ShaderType, TextureDimension, TextureFormat, TextureUsages, WgpuFeatures,
+        },
+        renderer::RenderDevice,
     },
 };
 use std::sync::Arc;
@@ -159,9 +160,10 @@ pub(super) fn install(app: &mut App) {
         .add_systems(Startup, configure)
         .add_systems(PostUpdate, update);
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
-        render
-            .add_systems(ExtractSchedule, extract)
-            .add_systems(Render, dispatch.in_set(RenderSystems::PrepareBindGroups));
+        render.add_systems(ExtractSchedule, extract).add_systems(
+            Render,
+            gpu::dispatch.in_set(RenderSystems::PrepareBindGroups),
+        );
     }
 }
 
@@ -248,21 +250,10 @@ fn update(
     {
         region.center = center;
         region.entities.clear();
-        let mut scene = Scene {
-            mask: vec![0; WORDS * (SPAN * SPAN) as usize],
-            objects: Vec::new(),
-        };
+        let mut scene = Scene::empty_region();
         for (id, shore) in nearby() {
             region.entities.push(id);
-            let pos = shore.chunk - corner;
-            if pos.min_element() < 0 || pos.max_element() >= SPAN {
-                continue;
-            }
-            for (y, row) in shore.wet.as_chunks::<2>().0.iter().enumerate() {
-                let start = ((pos.y * SIDE + y as i32) * SPAN + pos.x) as usize * 2;
-                scene.mask[start..start + 2].copy_from_slice(row);
-            }
-            scene.objects.extend_from_slice(&shore.objects);
+            scene.insert_chunk(&shore, corner);
         }
         frame.scene = Arc::new(scene);
     }
@@ -279,51 +270,6 @@ fn update(
 
 fn extract(mut commands: Commands, frame: Extract<Res<Frame>>) {
     commands.insert_resource(frame.as_ref().clone());
-}
-
-fn dispatch(
-    frame: Res<Frame>,
-    device: Res<RenderDevice>,
-    queue: Res<RenderQueue>,
-    images: Res<RenderAssets<GpuImage>>,
-    mut tracer: Local<Option<Tracer>>,
-    diagnostics: Option<Res<DiagnosticsRecorder>>,
-) {
-    let Some(target) = &frame.target else {
-        *tracer = None;
-        return;
-    };
-    let Some(image) = images.get(target) else {
-        return;
-    };
-    let diagnostics = diagnostics.as_deref();
-    let mut encoder = device.wgpu_device().create_command_encoder(&default());
-    let tracer = tracer.get_or_insert_with(|| {
-        let span = diagnostics.time_span(&mut encoder, "water_blas");
-        let tracer = Tracer::new(&device, &mut encoder);
-        span.end(&mut encoder);
-        tracer
-    });
-    if !tracer
-        .current
-        .as_ref()
-        .is_some_and(|(old, ..)| Arc::ptr_eq(old, &frame.scene))
-    {
-        let span = diagnostics.time_span(&mut encoder, "water_tlas");
-        tracer.prepare(&device, &mut encoder, &frame.scene);
-        span.end(&mut encoder);
-    }
-    let span = diagnostics.time_span(&mut encoder, "water_trace");
-    tracer.trace(
-        &device,
-        &queue,
-        &mut encoder,
-        &frame.params,
-        &image.texture_view,
-        frame.size,
-    );
-    span.end(&mut encoder);
-    queue.submit([encoder.finish()]);
 }
 
 #[derive(Clone, Copy, ShaderType, Default)]
@@ -346,196 +292,25 @@ struct Scene {
     mask: Vec<u32>,
 }
 
-// Two crossed opaque silhouettes per object. For trees, each plane starts
-// with two trunk triangles followed by the asymmetric crown.
-fn vertices(tree: bool) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    for rotated in [false, true] {
-        let mut quad = |points: [[f32; 2]; 4]| {
-            for i in [0, 1, 2, 0, 2, 3] {
-                let [x, z] = points[i];
-                let vertex = if rotated { [0., x, z] } else { [x, 0., z] };
-                bytes.extend(vertex.into_iter().flat_map(f32::to_ne_bytes));
-            }
-        };
-        if tree {
-            quad([[-0.15, 0.], [0.15, 0.], [0.15, 0.5], [-0.15, 0.5]]);
-            quad([[-1., 0.32], [0.88, 0.32], [0.55, 0.82], [-0.38, 1.]]);
-        } else {
-            quad([[-1., 0.], [1., 0.], [0.85, 0.85], [-0.72, 1.]]);
-        }
-    }
-    bytes
-}
-
-struct Tracer {
-    shapes: [Blas; 2],
-    pipeline: ComputePipeline,
-    params: Buffer,
-    current: Option<(Arc<Scene>, Tlas, Buffer)>,
-}
-
-impl Tracer {
-    fn new(device: &RenderDevice, encoder: &mut CommandEncoder) -> Self {
-        let raw = device.wgpu_device();
-        let shapes = [false, true].map(|tree| {
-            let data = vertices(tree);
-            let buffer = device.create_buffer_with_data(&BufferInitDescriptor {
-                label: Some("shore vertices"),
-                contents: &data,
-                usage: BufferUsages::BLAS_INPUT,
-            });
-            let size = BlasTriangleGeometrySizeDescriptor {
-                vertex_format: VertexFormat::Float32x3,
-                vertex_count: data.len() as u32 / 12,
-                index_format: None,
-                index_count: None,
-                flags: AccelerationStructureGeometryFlags::OPAQUE,
-            };
-            let blas = raw.create_blas(
-                &CreateBlasDescriptor {
-                    label: Some("shore BLAS"),
-                    flags: AccelerationStructureFlags::empty(),
-                    update_mode: AccelerationStructureUpdateMode::Build,
-                },
-                BlasGeometrySizeDescriptors::Triangles {
-                    descriptors: vec![size.clone()],
-                },
-            );
-            encoder.build_acceleration_structures(
-                [&BlasBuildEntry {
-                    blas: &blas,
-                    geometry: BlasGeometries::TriangleGeometries(vec![BlasTriangleGeometry {
-                        size: &size,
-                        vertex_buffer: &buffer,
-                        first_vertex: 0,
-                        vertex_stride: 12,
-                        index_buffer: None,
-                        first_index: None,
-                        transform_buffer: None,
-                        transform_buffer_offset: None,
-                    }]),
-                }],
-                [],
-            );
-            blas
-        });
-        let shader = raw.create_shader_module(ShaderModuleDescriptor {
-            label: Some("water ray query"),
-            source: ShaderSource::Wgsl(
-                concat!(
-                    "enable wgpu_ray_query;\n",
-                    include_str!("waves.wesl"),
-                    include_str!("reflection.wgsl")
-                )
-                .into(),
-            ),
-        });
-        let pipeline = raw
-            .create_compute_pipeline(&RawComputePipelineDescriptor {
-                label: Some("water reflection"),
-                layout: None,
-                module: &shader,
-                entry_point: Some("trace"),
-                compilation_options: default(),
-                cache: None,
-            })
-            .into();
-        let params = device.create_buffer(&BufferDescriptor {
-            label: Some("water ray parameters"),
-            size: Params::min_size().get(),
-            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+impl Scene {
+    fn empty_region() -> Self {
         Self {
-            shapes,
-            pipeline,
-            params,
-            current: None,
+            objects: Vec::new(),
+            mask: vec![0; WORDS * (SPAN * SPAN) as usize],
         }
     }
 
-    fn prepare(&mut self, device: &RenderDevice, encoder: &mut CommandEncoder, scene: &Arc<Scene>) {
-        let mut tlas = device.wgpu_device().create_tlas(&CreateTlasDescriptor {
-            label: Some("shore TLAS"),
-            max_instances: scene.objects.len().max(1) as u32,
-            flags: AccelerationStructureFlags::empty(),
-            update_mode: AccelerationStructureUpdateMode::Build,
-        });
-        for (index, proxy) in scene.objects.iter().enumerate() {
-            let [x, y] = (proxy.tile.as_vec2() * 16. + 8.).to_array();
-            let (width, height) = match proxy.kind {
-                Kind::Tree => (10., 44.),
-                Kind::Rock => (9., 19.),
-                Kind::Bank => (8., 4.),
-            };
-            // 24-bit custom index: material and two signed tile residues.
-            let tile = proxy.tile;
-            let id = ((proxy.kind as u32) << 20)
-                | ((tile.x as u32 & 1023) << 10)
-                | (tile.y as u32 & 1023);
-            tlas[index] = Some(TlasInstance::new(
-                &self.shapes[usize::from(proxy.kind == Kind::Tree)],
-                [width, 0., 0., x, 0., width, 0., y, 0., 0., height, 0.],
-                id,
-                255,
-            ));
+    fn insert_chunk(&mut self, shore: &Shore, corner: IVec2) {
+        let offset = shore.chunk - corner;
+        if offset.min_element() < 0 || offset.max_element() >= SPAN {
+            return;
         }
-        encoder.build_acceleration_structures([], [&tlas]);
-        let mask = device.create_buffer_with_data(&BufferInitDescriptor {
-            label: Some("resident water bits"),
-            contents: &scene
-                .mask
-                .iter()
-                .copied()
-                .flat_map(u32::to_ne_bytes)
-                .collect::<Vec<_>>(),
-            usage: BufferUsages::STORAGE,
-        });
-        self.current = Some((scene.clone(), tlas, mask));
-    }
-
-    fn trace(
-        &self,
-        device: &RenderDevice,
-        queue: &RenderQueue,
-        encoder: &mut CommandEncoder,
-        params: &Params,
-        target: &WgpuTextureView,
-        size: UVec2,
-    ) {
-        let (_, tlas, mask) = self.current.as_ref().unwrap();
-        let mut data = encase::UniformBuffer::new(Vec::new());
-        data.write(params).unwrap();
-        queue.write_buffer(&self.params, 0, &data.into_inner());
-        let bindings = device
-            .wgpu_device()
-            .create_bind_group(&BindGroupDescriptor {
-                label: Some("water reflections"),
-                layout: &self.pipeline.get_bind_group_layout(0),
-                entries: &[
-                    BindGroupEntry {
-                        binding: 0,
-                        resource: tlas.as_binding(),
-                    },
-                    BindGroupEntry {
-                        binding: 1,
-                        resource: BindingResource::TextureView(target),
-                    },
-                    BindGroupEntry {
-                        binding: 2,
-                        resource: self.params.as_entire_binding(),
-                    },
-                    BindGroupEntry {
-                        binding: 3,
-                        resource: mask.as_entire_binding(),
-                    },
-                ],
-            });
-        let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor::default());
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &bindings, &[]);
-        pass.dispatch_workgroups(size.x.div_ceil(8), size.y.div_ceil(8), 1);
+        // Each 64-tile chunk contributes two words to each row of the region.
+        for (y, row) in shore.wet.as_chunks::<2>().0.iter().enumerate() {
+            let start = ((offset.y * SIDE + y as i32) * SPAN + offset.x) as usize * 2;
+            self.mask[start..start + 2].copy_from_slice(row);
+        }
+        self.objects.extend_from_slice(&shore.objects);
     }
 }
 

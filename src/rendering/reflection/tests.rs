@@ -1,5 +1,7 @@
+use super::gpu::Tracer;
 use super::*;
 use bevy::render::{
+    render_resource::*,
     renderer::initialize_renderer,
     settings::{Backends, RenderResources, WgpuSettings},
 };

@@ -40,6 +40,8 @@ src/
   rendering/
     atlas.rs               Resource loading, shared mesh, materials and animation
     transitions.rs         Neighbor rules and packed chunk textures
+    reflection.rs          Reflection settings and streamed scene snapshots
+    reflection/gpu.rs      Acceleration structures and ray-query dispatch
     tests.rs               Sprite and transition checks
   debug.rs                 Optional debug plugin, shortcuts and history
   debug/                   Hardware, performance, memory, terrain, rendering, console
