@@ -1,10 +1,12 @@
 mod gpu;
+pub(crate) mod shadows;
 
 use super::{
     TerrainCamera, WaterMaterial, WaterSettings,
     presentation::{FLOOR_PADDING, FloorTarget},
 };
 use crate::{
+    lighting::{Lighting, Sky},
     streaming::RADIUS,
     world::{Chunk, Plant, SIDE, Terrain},
 };
@@ -81,13 +83,18 @@ const WORDS: usize = (SIDE * SIDE / 32) as usize;
 // The shader uses a fixed row stride and a 16-pixel tile.
 const _: () = assert!(SPAN * SIDE == 320 && SIDE == 64 && super::TILE_SIZE == 16);
 
-// High four bits of the instance custom index, shared with reflection.wgsl.
+// Mask layer and low three bits of the instance index. Banks only reflect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 enum Kind {
-    Tree = 1,
-    Rock = 2,
-    Bank = 3,
+    Tree,
+    Birch,
+    Spruce,
+    Cactus,
+    Fern,
+    Rock,
+    Ridge,
+    Bank,
 }
 
 #[derive(Component)]
@@ -112,18 +119,32 @@ impl Shore {
                         .into_iter()
                         .any(|(dx, dy)| test(data.tile(x + dx, y + dy).terrain))
                 };
-                let tall = matches!(
-                    tile.plant,
-                    Some(Plant::Oak | Plant::Birch | Plant::Spruce | Plant::Cactus)
-                );
+                let mut edges = 0;
                 let kind = match tile.terrain {
                     Terrain::ShallowWater | Terrain::DeepWater => {
                         let bit = (y * SIDE + x) as usize;
                         shore.wet[bit / 32] |= 1 << (bit % 32);
                         continue;
                     }
-                    _ if tall => Kind::Tree,
-                    Terrain::Rock if adjacent(|t| t != Terrain::Rock) => Kind::Rock,
+                    _ if tile.plant == Some(Plant::Oak) => Kind::Tree,
+                    _ if tile.plant == Some(Plant::Spruce) => Kind::Spruce,
+                    _ if tile.plant == Some(Plant::Birch) => Kind::Birch,
+                    _ if tile.plant == Some(Plant::Cactus) => Kind::Cactus,
+                    _ if tile.plant == Some(Plant::Fern) => Kind::Fern,
+                    Terrain::Rock => {
+                        for (i, (dx, dy)) in
+                            [(-1, 0), (1, 0), (0, -1), (0, 1)].into_iter().enumerate()
+                        {
+                            if data.tile(x + dx, y + dy).terrain != Terrain::Rock {
+                                edges |= 1 << i;
+                            }
+                        }
+                        match edges {
+                            0 => continue,
+                            15 => Kind::Rock,
+                            _ => Kind::Ridge,
+                        }
+                    }
                     _ if adjacent(|t| matches!(t, Terrain::ShallowWater | Terrain::DeepWater)) => {
                         Kind::Bank
                     }
@@ -132,6 +153,7 @@ impl Shore {
                 shore.objects.push(Proxy {
                     tile: chunk * SIDE + IVec2::new(x, y),
                     kind,
+                    edges,
                 });
             }
         }
@@ -146,6 +168,7 @@ pub struct Frame {
     scene: Arc<Scene>,
     params: Params,
     pub supported: bool,
+    pub(crate) shadows: shadows::Frame,
 }
 
 impl Frame {
@@ -153,12 +176,75 @@ impl Frame {
     pub fn count(&self) -> usize {
         self.scene.objects.len()
     }
+    #[cfg(feature = "debug-tools")]
+    pub fn shadow_stats(&self) -> String {
+        let frame = &self.shadows;
+        if frame.target.is_none() {
+            return "Shadows disabled".into();
+        }
+        let params = &frame.params;
+        let origin = params.origin_size.xy();
+        let end = origin + frame.size.as_ivec2() * params.settings.x as i32;
+        let mut visible = 0;
+        let mut total = 0;
+        let mut instances = 0;
+        let hardware = frame.mode.hardware();
+        let tracing = hardware || self.target.is_some();
+        for proxy in &self.scene.objects {
+            if proxy.kind == Kind::Fern
+                && matches!(frame.mode, shadows::Mode::Hardware | shadows::Mode::Capsule)
+            {
+                continue;
+            }
+            if proxy.kind != Kind::Bank {
+                total += 1;
+                let p = proxy.tile * 16;
+                visible += i32::from((p + 16).cmpgt(origin).all() && p.cmplt(end).all());
+                if hardware {
+                    instances += 1;
+                    if frame.mode == shadows::Mode::Volume
+                        || (frame.mode == shadows::Mode::Billboard && proxy.kind == Kind::Ridge)
+                    {
+                        continue;
+                    }
+                }
+            }
+            instances += i32::from(tracing && proxy.kind != Kind::Fern);
+        }
+        let pixels = frame.size.element_product();
+        let rays = if hardware {
+            pixels
+                * (u32::from(params.sun.w > 0.)
+                    + u32::from(params.moon.w > 0.)
+                    + u32::from(frame.view == 10))
+        } else {
+            0
+        };
+        let meshes = if tracing { 9 } else { 0 };
+        let triangles = if tracing {
+            28 + shadows::assets::VOLUMES
+                .iter()
+                .map(|v| v.len() / 36)
+                .sum::<usize>()
+        } else {
+            0
+        };
+        let draws = u32::from(frame.mode != shadows::Mode::Hardware);
+        format!(
+            "{visible} visible · {} offscreen · {draws} draws · {rays} shadow rays\n{} × {} · ~{} KiB field, masks and raster instances (excludes AS)\n{meshes} unique meshes / BLAS · {triangles} unique triangles · {instances} TLAS instances",
+            total - visible,
+            frame.size.x,
+            frame.size.y,
+            (pixels * 4 + 1792 + total as u32 * 16 * draws) / 1024
+        )
+    }
 }
 
 pub(super) fn install(app: &mut App) {
     app.init_resource::<Frame>()
+        .init_resource::<shadows::Settings>()
         .add_systems(Startup, configure)
-        .add_systems(PostUpdate, update);
+        .add_systems(PostUpdate, update.after(crate::lighting::update_sky));
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
         render.add_systems(ExtractSchedule, extract).add_systems(
             Render,
@@ -183,18 +269,59 @@ struct Region {
     center: IVec2,
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+struct SceneInputs<'w> {
+    water: Res<'w, WaterSettings>,
+    time: Res<'w, Time>,
+    floor: Res<'w, FloorTarget>,
+    shadows: Option<Res<'w, shadows::Settings>>,
+    sky: Option<Res<'w, Sky>>,
+    lighting: Option<Res<'w, Lighting>>,
+}
+
 fn update(
     mut frame: ResMut<Frame>,
-    (settings, time, floor): (Res<WaterSettings>, Res<Time>, Res<FloorTarget>),
+    inputs: SceneInputs,
     camera: Single<&Transform, With<TerrainCamera>>,
     chunks: Query<(Entity, Ref<Shore>)>,
     mut region: Local<Region>,
     mut images: ResMut<Assets<Image>>,
-    mut materials: ResMut<Assets<WaterMaterial>>,
+    (mut materials, mut ground): (
+        ResMut<Assets<WaterMaterial>>,
+        Option<ResMut<Assets<crate::lighting::TerrainMaterial>>>,
+    ),
 ) {
+    let SceneInputs {
+        water: settings,
+        time,
+        floor,
+        shadows,
+        sky,
+        lighting,
+    } = inputs;
     let options = settings.reflections;
     let hardware = options.effective(frame.supported) == Mode::Hardware;
-    let view = floor.size - UVec2::splat(FLOOR_PADDING * 2);
+    let view = floor.size.saturating_sub(UVec2::splat(FLOOR_PADDING * 2));
+    let camera = camera.translation.truncate().as_ivec2();
+    let supported = frame.supported;
+    if let (Some(shadows), Some(sky), Some(lighting)) = (shadows, sky, lighting)
+        && frame.shadows.update(
+            &mut images,
+            *shadows,
+            supported,
+            (&sky, lighting.directional),
+            (view, camera),
+        )
+    {
+        for (_, material) in materials.iter_mut() {
+            material.shadow = frame.shadows.target.clone();
+        }
+        if let Some(ground) = &mut ground {
+            for (_, material) in ground.iter_mut() {
+                material.shadow = frame.shadows.target.clone();
+            }
+        }
+    }
     // Reserve room for a partial group at either side of the viewport.
     let size = if hardware {
         view.map(|n| (n + CELL_SIZE - 1).div_ceil(CELL_SIZE))
@@ -221,22 +348,22 @@ fn update(
         for (_, material) in materials.iter_mut() {
             material.reflection = frame.target.clone();
         }
-        if !hardware {
+    }
+    if !hardware && frame.shadows.target.is_none() {
+        if !region.entities.is_empty() || !frame.scene.mask.is_empty() {
             frame.scene = default();
             region.entities.clear();
         }
-    }
-    if !hardware {
         return;
     }
-    let camera = camera.translation.truncate().as_ivec2();
     let center = camera.div_euclid(IVec2::splat(super::CHUNK_SIZE as i32));
     let corner = center - IVec2::splat(RADIUS);
     // Include the whole camera chunk plus a viewport and ray-length margin.
     // Crossing a pixel or changing the view angle doesn't invalidate the TLAS.
-    let radius = ((view.max_element() as f32 * 0.5 + options.distance * 16. + 16.)
-        / super::CHUNK_SIZE)
-        .ceil() as i32;
+    let reach = if hardware { options.distance * 16. } else { 0. };
+    let reach = reach.max(frame.shadows.distance());
+    let radius =
+        ((view.max_element() as f32 * 0.5 + reach + 16.) / super::CHUNK_SIZE).ceil() as i32;
     let nearby = || {
         chunks
             .iter()
@@ -284,6 +411,7 @@ struct Params {
 struct Proxy {
     tile: IVec2,
     kind: Kind,
+    edges: u8,
 }
 
 #[derive(Default)]

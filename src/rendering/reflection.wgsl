@@ -26,7 +26,7 @@ fn trace(@builtin(global_invocation_id) id: vec3<u32>) {
     let n = surface_normal(world, params.motion.x, params.waves, params.motion.y, params.motion.z);
     let direction = reflect(params.view.xyz, n);
     var query: ray_query;
-    rayQueryInitialize(&query, scene, RayDesc(0u, 255u, 0.02, params.view.w, vec3<f32>(world, 0.03), direction));
+    rayQueryInitialize(&query, scene, RayDesc(0u, 1u, 0.02, params.view.w, vec3<f32>(world, 0.03), direction));
     while rayQueryProceed(&query) {}
     let hit = rayQueryGetCommittedIntersection(&query);
     var color = vec4<f32>(0.34, 0.59, 0.79, 0.0);
@@ -36,7 +36,8 @@ fn trace(@builtin(global_invocation_id) id: vec3<u32>) {
         let shade = 0.72 + 0.28 * uv.y;
         var tint = vec3<f32>(0.45, 0.32, 0.13);
         if material == 1u {
-            tint = select(vec3<f32>(0.038, 0.20, 0.065), vec3<f32>(0.16, 0.075, 0.03), hit.primitive_index % 4u < 2u);
+            let trunk = select(hit.primitive_index % 4u < 2u, (hit.instance_custom_data & 7u)<3u && (hit.world_to_object * vec4(vec3(world,0.03)+direction*hit.t,1.)).z<0.3, (hit.instance_custom_data & 256u)!=0u);
+            tint = select(vec3<f32>(0.038, 0.20, 0.065), vec3<f32>(0.16, 0.075, 0.03), trunk);
         }
         if material == 2u { tint = vec3<f32>(0.24, 0.23, 0.22); }
         color = vec4<f32>(tint * shade, 1.0);

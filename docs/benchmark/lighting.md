@@ -258,3 +258,130 @@ differences were 20, 13 and 4. The normal and height views showed smooth
 canopies, flat rock tops with beveled edges, and folded fern leaves.
 The 08:00 westward 53-pixel crossing matched all 173,118 overlapping
 pixels. After traveling to X = −5000 and returning, all 192,516 matched.
+
+## Phase 5 — Dynamic object shadows
+
+RTX 5060, same release `debug-tools` build setup and viewport as Phase 0.
+Seed 42, frozen 08:00 sky, clouds and water. Environment water reflections
+throughout. Follow the wet westward route at 480 px/s, sample 5.25–9.0 s
+after startup. One run per mode; values are median / p95.
+
+| Mode | Shadow map | Frame samples | Frame ms | Pass samples | Shadow CPU µs | Shadow GPU µs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Off | — | 441 | 8.327 / 20.295 | — | — | — |
+| Projected | 526 × 366 | 437 | 8.289 / 20.199 | 393 | 12.11 / 19.22 | 9.73 / 18.18 |
+| Hardware full | 526 × 366 | 444 | 8.340 / 15.892 | 400 | 11.81 / 17.43 | 30.46 / 59.90 |
+| Hardware half | 264 × 184 | 446 | 8.343 / 17.545 | 393 | 12.24 / 19.78 | 18.69 / 43.52 |
+| Hardware quarter | 133 × 93 | 440 | 8.340 / 20.270 | 398 | 12.59 / 20.75 | 15.10 / 35.84 |
+
+The `object_shadows` span includes rasterization or ray dispatch, not
+BLAS/TLAS builds. Those retain separate `water_blas` / `water_tlas` spans
+for the shared tracer. Frame p95 varied substantially even with shadows
+off, so compare GPU pass times rather than inferring frame-rate differences.
+The targets use four bytes per texel before GPU padding. No new per-chunk
+texture; the dynamic lighting upload increases to 160 bytes.
+
+In the frozen mixed scene at 08:00, projected and half-resolution ray
+visibility both matched all 173,118 overlapping pixels across a westward
+53-pixel move. The projected map matched all 192,516 pixels after eviction
+and return. Early projected captures had 31 mismatched penumbra pixels;
+reconstructing world coordinates from the exact texel center fixed them.
+At the same location, full versus half differed at 1,805 visibility pixels;
+half versus quarter differed at 4,026. Full has the sharpest edges, quarter
+has visible four-pixel steps. Projected shadows visibly soften those edges
+and cross the shore. The solar view changes direction in the afternoon;
+the lunar view shows the separate nighttime channel.
+
+With `WGPU_SETTINGS_PRIO=webgpu` suppressing ray queries on this adapter,
+requested Hardware matched Projected pixel-for-pixel in both lit and
+visibility views. The native Vulkan test traces an offscreen tree over
+a completely dry patch and checks both the moving solar occlusion and
+the inactive lunar channel.
+
+## Phase 5.5 — Shadow refinement
+
+Ryzen 7 5700X, RTX 5060, Vulkan 620.85.02, Bevy 0.20.1, wgpu/Naga
+30.0.2. Release `debug-tools`, panels closed, FIFO, 1050 × 730 window,
+526 × 366 logical pixels, Environment reflections, seed 42, 25 resident
+chunks throughout the sampling windows. Freeze clouds, atlas and water,
+set 08:00. For each site, move east one pixel per frame for 230 frames,
+starting 115 px west of the center. Discard the first 70 frames per
+site. In order: sparse (−4608, 7680), forest (−4608, 5632), connected
+rock (7680, 7680), water (7680, 6656). The central 32 × 22 tiles have
+17 trees at the sparse site, 49 in the forest, 174 rock tiles at the
+rock site and 620 wet tiles at the water site.
+
+One run per mode, 640 real frame deltas each. Median / p95. Deduplicate
+diagnostics by timestamp; asynchronous delivery may shift site attribution
+by a few frames. No screenshot readback during measurements.
+
+| Mode | Frame ms | Pass samples | Shadow CPU µs | Shadow GPU µs | GPU medians by site, µs |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Off | 8.335 / 8.411 | — | — | — | — |
+| Legacy capsule | 8.333 / 8.431 | 635 | 12.30 / 17.50 | 8.19 / 13.31 | 6.40, 7.94, 11.01, 9.22 |
+| Sprite, contact strength zero | 8.334 / 8.438 | 624 | 12.48 / 17.41 | 8.45 / 14.85 | 6.14, 8.45, 11.78, 8.45 |
+| **Sprite with contact** | **8.337 / 8.428** | 636 | 12.11 / 16.86 | **8.45 / 13.06** | 6.14, 8.45, 12.03, 7.42 |
+| Opaque boxes | 8.331 / 10.065 | 618 | 13.43 / 33.17 | 27.65 / 35.33 | 23.55, 27.90, 29.95, 26.88 |
+| Alpha billboards | 8.336 / 8.438 | 635 | 16.72 / 23.70 | 33.79 / 42.50 | 28.93, 33.79, 40.70, 34.05 |
+| Volumes | 8.333 / 8.442 | 632 | 16.37 / 22.68 | 31.74 / 40.45 | 27.14, 31.23, 35.84, 33.28 |
+
+FIFO limits interpretation of frame time. Box frame p95 rose in the
+forest; one run cannot isolate a cause. Contact shares the projected
+draw and footprint calculation. Zero strength still executes that shader;
+an isolated contact duration is unavailable. A cached R8 image at logical
+resolution would cost 1 MiB per chunk (25 MiB resident before margins),
+need neighbor borders and invalidation on pivot/radius edits. Keep the
+instanced calculation. No chunk cache was built or timed.
+
+All enabled modes use a 770,064-byte RGBA8 target, 1,792 bytes of masks
+and a 320-byte uniform. Raster instances cost 16 bytes each (1,986–2,138
+at the four sites). Hardware uses 192,516 rays at this hour. The shared
+tracer builds 9 BLAS covering 2,188 unique triangles, including comparison
+geometry. One-time `water_blas` CPU/GPU times were 1.60/0.78 ms for
+boxes, 1.60/0.77 ms for billboards and 1.63/0.78 ms for volumes, including
+initial tracer setup. `water_tlas` measurements include streaming:
+
+| Mode | Settled TLAS instances | Updates | CPU µs median / p95 | GPU µs median / p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Boxes | 5,299–5,481 | 14 | 450 / 912 | 120 / 191 |
+| Billboards | 5,223–5,354 | 14 | 551 / 800 | 126 / 228 |
+| Volumes | 4,313–4,463 | 14 | 637 / 949 | 119 / 199 |
+
+Counts include reflection instances. Sizes exclude padding, driver
+allocations and acceleration structure storage, which was unavailable.
+The Vulkan test confirmed candidate barycentrics, mask texture loads,
+transparent rejection and explicit acceptance on the same vertical quad.
+
+### Visual checks and choice
+
+At (−1024, −300), inspect 05:30, 06:30, 09:00, 12:00, 15:00,
+17:30, 18:30 and 00:00. Capture 241 consecutive frames at six simulated
+minutes per frame. The two midnight images matched in grayscale. The
+largest frame-to-frame mean absolute grayscale change was 3.88/255
+near sunset. Morning and afternoon shadows reversed direction while
+the contact remained at the trunk. Long detached capsules disappeared;
+the largest default tree's projection asymptotes to 32 px. The cliff
+shadow follows exposed edges. Also inspect the cactus shoreline at
+(−6656, −6656), forest, rock site and hardware water with volumes.
+
+Across a 53 px westward chunk crossing, all 173,118 overlapping grayscale
+pixels matched for sprite solar visibility, contact and volume solar
+visibility. All 192,516 sprite visibility pixels matched after eviction
+at X = −5000 and return, and after switching seed 42 → 43 → 42.
+Forcing `WGPU_SETTINGS_PRIO=webgpu` produced identical solar visibility
+to sprites for each hardware request.
+
+Boxes retain conspicuous rectangles. Crossed alpha planes preserve
+cutouts but narrow overhead and can form two lobes at oblique angles.
+Volumes keep overhead cover but infer depth, round off fine features
+and cost more than projection. Ray range fade can thin the distant
+edge of a crown. The projected mask gives readable silhouettes, a
+stable base and the lowest measured cost among the refined paths.
+
+An offline filter comparison used signed distance to the nearest
+opposite mask texel minus half a texel, interpolated along the stretched
+axis with gradient-based scale correction. At 16 × 24, the distance
+filter produced 75/92/75 partially covered pixels for oak/fern/cactus;
+five nearest alpha taps produced 59/76/60. At 16 × 6 the counts were
+30/43/31 versus 27/34/23. Keep alpha taps for sharper edges. This was
+a coverage experiment, not a GPU timing comparison.

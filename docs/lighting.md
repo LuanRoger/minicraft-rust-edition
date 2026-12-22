@@ -1,6 +1,6 @@
 # Minicraft Rust Edition — Day/Night and Environmental Lighting Implementation Plan
 
-**Status:** Phases 0–4 complete. Next: Phase 5, dynamic object shadows.
+**Status:** Phases 0–5 and the [Phase 5.5 refinement](#phase-55--shadow-visual-refinement) implemented. Phase 6 has not started.
 **Prerequisite:** Streamed procedural terrain, pixel-perfect rendering, and the existing water implementation.  
 **Next milestone:** Ambient particles, followed by the character controller and interactions.
 
@@ -356,24 +356,46 @@ See [Phase 4 measurements](benchmark/lighting.md#phase-4--sprite-lighting).
 
 Implement a working projected-shadow baseline, then evaluate ray-traced visibility using the water's existing auxiliary scene if available. Keep both implementations selectable for comparison.
 
+Historical baseline, superseded by Phase 5.5: **Projected** is the default. **Hardware ray query** and **Off** are
+available under F3 → **Shadows · live**. The scene snapshot covers the
+union of the viewport and active trace margins, bounded by resident chunks.
+Missing chunks contribute no casters until their streaming data arrives.
+The field stores solar and lunar **occlusion** in R and G of a shared
+`Rgba8Unorm` image. Terrain and water convert it to visibility and multiply
+their direct solar and lunar terms independently of clouds. Ground pixels
+receive object shadows; elevated sprite pixels bypass the ground field to
+avoid projecting their own silhouettes back onto their canopies.
+
+Projected shadows rasterize a softened capsule per exposed rock and tree
+or cactus, with a lifted canopy start for taller casters. The path uses
+maximum occlusion for overlap and computes penumbra at exact world-pixel
+centers. Bank proxies remain reflection-only. Hardware shares the
+reflection tracer and TLAS, using separate masks for crossed reflection
+silhouettes and opaque box occluders. Crossed planes have little silhouette
+from overhead, while volumes preserve cover from that angle. Boxes give
+harder and more rectangular shadows; neither path traces sprite alpha.
+Hardware traces one ray per active source per texel with an origin bias.
+Half resolution is the hardware default. Full and quarter are comparisons;
+the water reflection resolution is unchanged.
+
 #### 5.1 Projected shadow baseline
 
-- [ ] **Define casters and receivers.** Use approximate heights and footprint/shape data for trees, rocks and other objects. Define whether each type casts shadows, receives shadows and reflects light.
-- [ ] **Calculate projected direction and length.** For a caster height h and light direction L, calculate a ground displacement proportional to `-h * L.xy / L.z`. Cap the maximum distance and smoothly fade direct-light shadows near the horizon to avoid unbounded projections.
-- [ ] **Project a suitable caster shape.** Begin with a simple ellipse, footprint or a projected silhouette of the sprite, depending on its visual representation. A top-down alpha silhouette is only an approximation of a 3D caster; evaluate the result visually.
-- [ ] **Render a shadow visibility field.** Use an offscreen target aligned with the world and logical pixel grid. Accumulate overlapping opaque shadows as a union (for example minimum visibility) instead of repeatedly multiplying dark overlays. Preserve a configurable penumbra or edge softness.
-- [ ] **Apply shadows to direct illumination.** Keep ambient fill, emission and independent local lights separate. Solar and lunar visibility should be separate channels or passes so their contributions remain correct at twilight.
-- [ ] **Include relevant offscreen casters.** Expand the caster query beyond the visible viewport by the supported shadow distance. Reuse chunk streaming information and define how missing geometry is handled so distant shadows do not flicker during loading.
+- [x] **Define casters and receivers.** Use approximate heights and footprint/shape data for trees, rocks and other objects. Define whether each type casts shadows, receives shadows and reflects light.
+- [x] **Calculate projected direction and length.** For a caster height h and light direction L, calculate a ground displacement proportional to `-h * L.xy / L.z`. Cap the maximum distance and smoothly fade direct-light shadows near the horizon to avoid unbounded projections.
+- [x] **Project a suitable caster shape.** Begin with a simple ellipse, footprint or a projected silhouette of the sprite, depending on its visual representation. A top-down alpha silhouette is only an approximation of a 3D caster; evaluate the result visually.
+- [x] **Render a shadow visibility field.** Use an offscreen target aligned with the world and logical pixel grid. Accumulate overlapping opaque shadows as a union (for example minimum visibility) instead of repeatedly multiplying dark overlays. Preserve a configurable penumbra or edge softness.
+- [x] **Apply shadows to direct illumination.** Keep ambient fill, emission and independent local lights separate. Solar and lunar visibility should be separate channels or passes so their contributions remain correct at twilight.
+- [x] **Include relevant offscreen casters.** Expand the caster query beyond the visible viewport by the supported shadow distance. Reuse chunk streaming information and define how missing geometry is handled so distant shadows do not flicker during loading.
 
 #### 5.2 Hardware ray-traced shadows
 
-- [ ] **Verify the ray-query backend.** Reuse the same logical device, supported adapter features and acceleration structures as the water if they actually exist. The ray-query stage must be optional on unsupported hardware.
-- [ ] **Validate the geometry for shadow queries.** Reflection billboards may be sufficient for reflections but inaccurate as occluders. Compare simplified opaque volumes, crossed quads and existing alpha-cutout handling. Use appropriate instance masks where reflection and shadow geometry differ.
-- [ ] **Reconstruct receiver positions.** Start with ground-plane receivers. For elevated sprite fragments, use separate receiver height data or evaluate visibility from a representative object position. A ground-only shadow map cannot represent correct self-shadowing or canopy illumination at arbitrary heights.
-- [ ] **Trace a visibility ray toward each active source.** Offset the origin along a suitable normal or light direction to avoid self-intersection; bound the trace range and treat any accepted opaque hit as occlusion. Account for direction-dependent face handling and alpha-cutout policies where supported.
-- [ ] **Generate a reusable shadow texture.** Start with one visibility ray per lighting texel for each active directional source. Compare logical, half and quarter resolution. Skip inactive sources below the horizon; evaluate soft shadows with multiple samples or a filtered approximation only after the hard-shadow baseline works.
-- [ ] **Share static acceleration structures.** Keep reusable BLAS data and update TLAS instances when objects or loaded chunks change, rather than rebuilding it for changing sun direction alone. Coordinate updates with the reflection pass; include sufficient world bounds for both consumers.
-- [ ] **Provide a fallback and capability readout.** Report the requested and effective shadow modes and any unsupported features. Continue rendering using projected shadows if the hardware path is unavailable.
+- [x] **Verify the ray-query backend.** Reuse the same logical device, supported adapter features and acceleration structures as the water if they actually exist. The ray-query stage must be optional on unsupported hardware.
+- [x] **Validate the geometry for shadow queries.** Reflection billboards may be sufficient for reflections but inaccurate as occluders. Compare simplified opaque volumes, crossed quads and existing alpha-cutout handling. Use appropriate instance masks where reflection and shadow geometry differ.
+- [x] **Reconstruct receiver positions.** Sample ground-plane receivers. Elevated sprite pixels retain their separate height and cloud projection; elevated object-to-object visibility is outside the ground-field baseline.
+- [x] **Trace a visibility ray toward each active source.** Offset the origin along a suitable normal or light direction to avoid self-intersection; bound the trace range and treat any accepted opaque hit as occlusion. Account for direction-dependent face handling and alpha-cutout policies where supported.
+- [x] **Generate a reusable shadow texture.** Start with one visibility ray per lighting texel for each active directional source. Compare logical, half and quarter resolution. Skip inactive sources below the horizon; evaluate soft shadows with multiple samples or a filtered approximation only after the hard-shadow baseline works.
+- [x] **Share static acceleration structures.** Keep reusable BLAS data and update TLAS instances when objects or loaded chunks change, rather than rebuilding it for changing sun direction alone. Coordinate updates with the reflection pass; include sufficient world bounds for both consumers.
+- [x] **Provide a fallback and capability readout.** Report the requested and effective shadow modes and any unsupported features. Continue rendering using projected shadows if the hardware path is unavailable.
 
 Cloud transmittance and object visibility are independent multiplicative factors on each direct source. Avoid adding a second cloud overlay after the shadow pass.
 
@@ -488,6 +510,1167 @@ Key rules:
 - Perform final tonemapping once for the world. Keep the debug UI and future game UI outside world lighting and bloom unless explicitly intended.
 - Do not change the virtual camera resolution as a side effect of enabling lighting. Light textures may use their own resolution, but final sampling must map coherently to the world pixel grid.
 - Maintain a bounded amount of work as the world streams. Do not process every generated chunk or allocate an unbounded light/occluder field.
+
+## Phase 5.5 — Shadow visual refinement
+
+**Implementation:** Sprite silhouettes with contact are the default and
+hardware fallback. See [measurements and visual checks](benchmark/lighting.md#phase-55--shadow-refinement).
+The legacy comparisons retain the 192 px reach and original heights.
+All refined modes use logical pixels, including hardware by default.
+The target encodes occlusion in RGB (solar, lunar, ambient contact) and
+uses A for diagnostics. Maximum blending takes the strongest coverage.
+Ground and water receive shadows. Elevated pixels retain their cloud
+lighting. Flowers and banks cast no directional shadows.
+
+The worker emits one variant and exposed edge bits per caster. An
+immutable 16² mask array uses the embedded sprites, a reconstructed
+isolated rock and a solid boundary mask. The pivot is the midpoint
+of the lowest occupied row, with explicit Y overrides for fern and rock.
+Tree variants share alpha and volume geometry, with separate dimensions.
+Projection rotates the mask's width perpendicular to the horizontal
+light direction and scales its height by `reach * tanh(raw / reach)`.
+The footprint stays fixed. Exposed cliff faces sweep along the same
+displacement. Penumbra uses five nearest samples within 1.25 px, fading
+to zero at the base. Contact modulates ambient only. Solar and lunar
+weights fade over Z = 0.02–0.20; lunar occlusion peaks at 65%.
+
+The hardware path uses the same light directions, reduced virtual
+heights and an origin bias of 0.06 px. It fades hits over the last
+quarter of each caster’s horizontal range, without bending rays.
+Crossed planes reconstruct UV from triangle parity and barycentrics.
+Transparent candidates continue traversal. Volumes use exposed faces
+of a 16³ occupancy grid, greedily merged per slice. Their inferred depth
+is an artistic approximation. Volume instances serve both water and
+shadow rays. Separate masks preserve the original reflection silhouettes
+for boxes and cutouts; connected cliffs use solid geometry in both
+refined hardware modes. Only scene or geometry changes invalidate the
+TLAS. Changing time, opacity, fade or contact does not.
+
+### Objective
+
+Improve the visual fidelity, spatial consistency and physical plausibility
+of object shadows while preserving the pixel-art presentation.
+
+The current implementation introduces several visual limitations:
+
+- Identical capsule-shaped shadows across different object types.
+- Artificial separation between shadow casters and their shadows.
+- Excessively long shadows near sunrise and sunset.
+- Excessive softness relative to the logical pixel resolution.
+- Rectangular hardware ray-traced shadows caused by opaque box geometry.
+
+Preserve the existing lighting architecture, celestial simulation,
+chunk lifecycle and GPU infrastructure wherever possible.
+
+The implementation should provide two independently comparable paths:
+
+1. Sprite-based projected shadows.
+2. Hardware ray-traced shadows using improved geometric representations.
+
+Both paths should consume the same object metadata, physical dimensions,
+ground anchors and celestial lighting information.
+
+### 5.5.1 — Shadow caster representation
+
+- [x] **Introduce per-object shadow caster metadata.**
+
+  Associate each supported object type with a description of its physical
+  dimensions and shadow behavior. Reuse existing object definitions and
+  asset metadata whenever possible.
+
+  Suggested conceptual representation:
+
+  ```rust
+  pub struct ShadowCasterDefinition {
+      pub ground_pivot: Vec2,
+      pub footprint: Vec2,
+      pub virtual_height: f32,
+      pub max_shadow_length: f32,
+      pub shadow_opacity: f32,
+      pub contact_shadow_strength: f32,
+      pub alpha_cutoff: f32,
+      pub casts_shadow: bool,
+      pub receives_shadow: bool,
+  }
+  ```
+
+  Keep these properties independent from sprite rendering order and
+  Bevy's Transform Z coordinate.
+
+  Store reusable definitions per asset variant instead of duplicating
+  identical metadata for every object instance.
+
+- [x] **Define object-specific physical dimensions.**
+
+  Introduce configurable dimensions based on visual scale and object
+  classification.
+
+  Initial experimental values, assuming 16 × 16 logical pixel tiles:
+
+  | Object | Virtual height | Maximum shadow length |
+  | --- | ---: | ---: |
+  | Large tree | 16 px | 32 px |
+  | Small tree | 12 px | 24 px |
+  | Cactus | 10 px | 20 px |
+  | Bush | 4 px | 8 px |
+  | Small rock | 3 px | 6 px |
+  | Large rock | 8 px | 16 px |
+  | Grass decoration | 1 px | 2 px |
+
+  Read dimensions from the existing world configuration and scale these
+  values accordingly.
+
+  Allow very small decorative objects to disable directional shadow
+  casting completely when their contribution is visually insignificant.
+
+- [x] **Distinguish individual objects from continuous terrain.**
+
+  Trees, bushes, cacti and isolated rocks should use individual caster
+  definitions.
+
+  Connected rock formations, walls and elevated terrain should use
+  continuous boundary geometry or a height field when available.
+
+  Avoid generating individual overlapping projected silhouettes for
+  every tile belonging to the same continuous formation.
+
+- [x] **Reuse existing chunk processing.**
+
+  Generate static shadow instance data alongside existing chunk geometry
+  or surface-object extraction.
+
+  Upload static caster information when chunks become available and
+  release the corresponding GPU resources when they are unloaded.
+
+  Changing the sun direction, moon direction or time of day must not
+  regenerate the terrain or rebuild static caster data.
+
+### 5.5.2 — Ground pivot and projection anchoring
+
+- [x] **Replace relative shadow offsets with ground-based anchoring.**
+
+  Remove the existing projection offset that starts tree shadows at
+  approximately 35% of their projected length.
+
+  Every directional shadow must originate from the physical contact
+  position between the object and the ground.
+
+  Define the ground pivot using normalized sprite coordinates.
+
+  Suggested defaults, assuming UV coordinates with the origin at the
+  top-left corner:
+
+  | Object | Ground pivot |
+  | --- | --- |
+  | Tree | (0.50, 0.95) |
+  | Cactus | (0.50, 0.95) |
+  | Bush | (0.50, 0.80) |
+  | Rock | (0.50, 0.75) |
+
+  These values are artistic starting points. Inspect the actual sprite
+  bounds and transparent padding before finalizing them.
+
+- [x] **Support automatic pivot estimation.**
+
+  When explicit metadata is unavailable, inspect the sprite alpha mask
+  during asset loading.
+
+  Determine the lowest occupied pixel rows and estimate the horizontal
+  center of the ground-contact region.
+
+  Use this information to calculate an approximate ground pivot.
+
+  Allow manual overrides for irregular sprites, asymmetric objects and
+  trees whose canopy extends below the visible trunk.
+
+  Cache the calculated pivot per sprite variant.
+
+- [x] **Guarantee projection continuity at the anchor.**
+
+  The projection transformation must satisfy:
+
+  ```text
+  projected_position(ground_pivot) = ground_world_position
+  ```
+
+  Changing the light direction or elevation must never introduce a
+  translation of the ground anchor.
+
+  Perform the projection in world coordinates before applying camera
+  transformations or logical pixel snapping.
+
+### 5.5.3 — Sprite silhouette extraction
+
+- [x] **Reuse the existing sprite alpha channel.**
+
+  Replace capsule-based shapes with the actual alpha silhouette of each
+  shadow-casting sprite.
+
+  Reuse the existing texture atlas, UV rectangles and sprite frame
+  information whenever possible.
+
+  A dedicated shadow fragment shader should sample the sprite alpha
+  channel and reject transparent fragments.
+
+  Conceptual WGSL:
+
+  ```wgsl
+  let alpha = textureSample(
+      sprite_texture,
+      sprite_sampler,
+      atlas_uv
+  ).a;
+
+  if alpha < alpha_cutoff {
+      discard;
+  }
+  ```
+
+  Use nearest-neighbor filtering for the original pixel-art mask.
+
+  Start with an alpha cutoff of 0.5 and expose it for experimentation.
+
+  Verify that atlas alpha actually represents transparency. Assets
+  containing opaque background pixels may require a dedicated mask.
+
+- [x] **Preserve negative spaces in the silhouette.**
+
+  Transparent regions between branches, leaves, cactus arms and other
+  sprite features should remain transparent in the projected shadow.
+
+  Avoid replacing complex silhouettes with their bounding rectangles
+  or convex hulls unless an explicit lower-quality mode is selected.
+
+- [x] **Support dedicated shadow masks where necessary.**
+
+  Allow individual object types to provide an auxiliary shadow mask
+  when their visible sprite does not adequately represent their
+  projected shape.
+
+  This is particularly useful for trees whose artwork combines a
+  top-down canopy with a partially side-facing trunk.
+
+  Keep the sprite alpha channel as the default fallback.
+
+- [x] **Cache reusable silhouette data.**
+
+  If additional preprocessing is required, perform it during asset
+  loading rather than during frame rendering.
+
+  Cache results using the asset identity, atlas frame and relevant
+  shadow configuration.
+
+  Avoid CPU-side texture readbacks during normal gameplay.
+
+### 5.5.4 — Directional silhouette projection
+
+- [x] **Implement GPU-based silhouette projection.**
+
+  Project the sprite silhouette using a vertex shader or an equivalent
+  GPU transformation.
+
+  Reuse shared quad geometry and per-instance data where possible.
+
+  Each instance should provide:
+
+  - Ground world position.
+  - Ground pivot.
+  - Sprite dimensions.
+  - Texture atlas coordinates.
+  - Virtual object height.
+  - Maximum shadow length.
+  - Object-specific projection parameters.
+
+  Use the shared celestial direction already calculated by the
+  environment lighting system.
+
+- [x] **Calculate the projection direction.**
+
+  Assuming the light vector points from the receiver toward the
+  celestial source and physical height uses the Z axis:
+
+  ```wgsl
+  let horizontal_light = light_direction.xy;
+  let horizontal_length = length(horizontal_light);
+
+  let shadow_direction =
+      -horizontal_light / max(horizontal_length, 0.0001);
+  ```
+
+  Handle near-vertical light directions without normalizing zero-length
+  vectors or producing unstable orientations.
+
+- [x] **Project the silhouette relative to its ground pivot.**
+
+  Treat the vertical position of each sprite vertex as an approximation
+  of its physical height.
+
+  Pixels near the ground should experience little displacement.
+  Pixels near the top should receive the largest displacement.
+
+  Suggested conceptual transformation:
+
+  ```wgsl
+  let local = local_uv - ground_pivot;
+
+  let height_ratio = clamp(
+      -local.y / max(ground_pivot.y, 0.001),
+      0.0,
+      1.0
+  );
+
+  let projected_height =
+      height_ratio * shadow_length;
+
+  let lateral_offset =
+      vec2<f32>(local.x * sprite_width, 0.0);
+
+  let projected_position =
+      ground_position
+      + lateral_offset
+      + shadow_direction * projected_height;
+  ```
+
+  This is a simplified projection model. A sprite with a fixed lateral
+  axis can collapse into a thin line when the shadow direction aligns
+  with that axis.
+
+  Evaluate a light-relative projection basis to avoid this degeneracy:
+
+  ```wgsl
+  let lateral_direction = vec2<f32>(
+      -shadow_direction.y,
+       shadow_direction.x
+  );
+
+  let projected_position =
+      ground_position
+      + lateral_direction * local.x * sprite_width
+      + shadow_direction * projected_height;
+  ```
+
+  This alternative effectively orients the projected silhouette around
+  the shadow direction.
+
+  Compare both methods, especially for asymmetric sprites. Use a
+  footprint-based fallback or a small near-overhead projection when
+  the horizontal light direction becomes negligible.
+
+- [x] **Preserve a minimum physical footprint.**
+
+  Near midday, the silhouette can become excessively compressed as
+  the projected shadow length approaches zero.
+
+  Blend the directional projection toward the object's physical
+  footprint and contact shadow during high solar elevation.
+
+  Avoid introducing discontinuous rotations or sudden changes in
+  the visible shadow orientation.
+
+- [x] **Support object-specific projection behavior.**
+
+  Trees may benefit from separate trunk and canopy masks.
+
+  Project the trunk continuously from the ground and position the
+  canopy shadow according to the approximate canopy height.
+
+  Rocks should use a lower virtual height and a more compact projection.
+
+  Bushes should retain a relatively broad footprint with limited
+  directional displacement.
+
+  Evaluate these specialized representations only where the shared
+  silhouette model produces noticeable artifacts.
+
+### 5.5.5 — Shadow length and celestial elevation
+
+- [x] **Replace the global 192-pixel shadow limit.**
+
+  Calculate the theoretical shadow length from the physical height
+  and celestial direction.
+
+  ```wgsl
+  let raw_length =
+      object_height
+      * length(light_direction.xy)
+      / max(light_direction.z, 0.05);
+  ```
+
+  Skip directional shadow evaluation when the corresponding light
+  source is below the horizon or has negligible intensity.
+
+- [x] **Introduce smooth length saturation.**
+
+  Apply an object-specific maximum using a smooth saturation function.
+
+  ```wgsl
+  let max_length = max(
+      caster.max_shadow_length,
+      0.001
+  );
+
+  let shadow_length =
+      max_length * tanh(raw_length / max_length);
+  ```
+
+  This preserves relatively natural projection behavior at high
+  elevations while preventing excessively long shadows during
+  sunrise and sunset.
+
+  Expose a global multiplier in the debug interface for artistic
+  calibration.
+
+- [x] **Control horizon visibility independently.**
+
+  Fade directional shadow influence as the celestial light approaches
+  the horizon.
+
+  ```wgsl
+  let horizon_visibility = smoothstep(
+      0.02,
+      0.20,
+      light_direction.z
+  );
+  ```
+
+  Treat these thresholds as initial experimental values.
+
+  Coordinate this factor with the existing direct-light intensity
+  curve to avoid applying the same attenuation twice.
+
+- [x] **Handle solar and lunar shadows independently.**
+
+  Use the corresponding direction, elevation, intensity and visibility
+  for each celestial source.
+
+  Avoid selecting the active source through an abrupt time-of-day
+  threshold.
+
+  During twilight, allow both sources to contribute according to
+  their individual lighting intensities.
+
+  Lunar shadows should generally remain less visually prominent.
+
+### 5.5.6 — Contact shadows and ambient occlusion
+
+- [x] **Introduce an independent contact shadow contribution.**
+
+  Generate a small, stationary occlusion region beneath each supported
+  object to establish visual contact with the ground.
+
+  This contribution should remain visible when directional shadows
+  become short or disappear under diffuse lighting.
+
+  Use an object-specific footprint rather than a shared directional
+  shadow shape.
+
+- [x] **Generate contact shadows procedurally.**
+
+  Start with an elliptical distance function evaluated in local
+  object coordinates.
+
+  ```wgsl
+  let relative_position =
+      world_position - ground_position;
+
+  let normalized_position =
+      relative_position / footprint_radius;
+
+  let distance = length(normalized_position);
+
+  let contact_occlusion =
+      1.0 - smoothstep(0.25, 1.0, distance);
+  ```
+
+  Apply an object-specific strength and optionally derive the footprint
+  from a dedicated ground-contact mask.
+
+  Suggested initial parameters:
+
+  | Object | Radius X/Y | Strength |
+  | --- | --- | ---: |
+  | Large tree | 5 × 3 px | 0.25 |
+  | Small tree | 4 × 2 px | 0.20 |
+  | Bush | 4 × 2 px | 0.15 |
+  | Rock | 3 × 2 px | 0.20 |
+  | Cactus | 2 × 1 px | 0.15 |
+
+- [x] **Integrate contact shadows into ambient illumination.**
+
+  Treat this effect as an artistic approximation of ambient occlusion.
+
+  Apply it primarily to ambient and indirect diffuse contributions.
+
+  ```wgsl
+  let ambient_visibility =
+      1.0 - contact_occlusion * contact_strength;
+
+  let ambient_contribution =
+      ambient_light * ambient_visibility;
+  ```
+
+  Keep direct shadow visibility, ambient occlusion and emissive
+  material contributions independent.
+
+  Avoid excessive darkening if a later global illumination solution
+  already accounts for the same occlusion.
+
+- [x] **Cache static contact shadows where beneficial.** Evaluated the
+  memory and invalidation costs; retained instanced contact in the same
+  draw. The benchmark records the comparison and its limits.
+
+  Static objects do not require their contact shadows to be recalculated
+  whenever the celestial direction changes.
+
+  Evaluate generating a chunk-level ambient occlusion texture during
+  chunk preparation.
+
+  Include sufficient neighbor information to support shadows crossing
+  chunk boundaries.
+
+  Compare this approach against instanced runtime rendering before
+  selecting the default implementation.
+
+### 5.5.7 — Shadow softness and pixel-perfect presentation
+
+- [x] **Render shadow visibility at logical world resolution.**
+
+  Align the shadow target with the existing pixel-perfect rendering
+  pipeline.
+
+  Preserve floating-point precision during projection and evaluate
+  final visibility at logical pixel centers.
+
+  Avoid independently rounding each projected vertex, which can cause
+  silhouette deformation during slow light movement.
+
+- [x] **Implement distance-dependent penumbra.**
+
+  Shadows should remain relatively sharp near the contact point and
+  become slightly softer toward their extremities.
+
+  Approximate the penumbra using the projected height ratio or
+  distance from the ground pivot.
+
+  ```wgsl
+  let penumbra = mix(
+      minimum_penumbra,
+      maximum_penumbra,
+      height_ratio
+  );
+  ```
+
+  Initial settings:
+
+  | Parameter | Value |
+  | --- | ---: |
+  | Minimum penumbra | 0 logical pixels |
+  | Maximum penumbra | 1.5 logical pixels |
+  | Maximum experimental softness | 2 logical pixels |
+
+  Prefer a small, bounded sampling kernel.
+
+  When filtering a shared visibility texture, preserve any required
+  penumbra metadata in a separate channel or calculate softness during
+  individual caster evaluation.
+
+  Avoid applying an unrestricted Gaussian blur to the entire shadow
+  texture.
+
+- [x] **Evaluate signed distance field silhouette filtering.**
+
+  As an optional experiment, generate a signed distance field for
+  each reusable sprite shadow mask.
+
+  Use the signed distance to control the coverage and softness of
+  projected edges.
+
+  Account for projection scale and anisotropic transformations when
+  converting mask distance into world-space penumbra width.
+
+  Compare this implementation against conventional alpha-mask sampling.
+
+  SDF generation should occur during asset preparation and should not
+  be repeated every frame.
+
+- [x] **Preserve pixel-art readability.**
+
+  Avoid high-resolution blurry shadows that visually conflict with the
+  low-resolution terrain and sprites.
+
+  Allow continuous shadow opacity while preserving the spatial pixel
+  grid.
+
+  Keep shadow softness configurable independently from the water,
+  cloud and post-processing effects.
+
+### 5.5.8 — Shadow accumulation and lighting composition
+
+- [x] **Render directional visibility into a dedicated target.**
+
+  Prefer storing illumination visibility instead of directly drawing
+  semi-transparent black shapes onto the final scene.
+
+  A conceptual visibility representation:
+
+  | Channel | Responsibility |
+  | --- | --- |
+  | R | Solar visibility |
+  | G | Lunar visibility |
+  | B | Contact/ambient visibility |
+  | A | Optional filtering metadata |
+
+  Separate textures may be used when update frequencies, precision
+  requirements or blending operations differ.
+
+  Evaluate normalized single-channel or multi-channel formats where
+  compatible with the existing rendering pipeline.
+
+- [x] **Prevent excessive shadow accumulation.**
+
+  Multiple overlapping opaque shadows must not repeatedly darken
+  the same region beyond the intended visibility.
+
+  For the artistic projected-shadow baseline, evaluate minimum
+  visibility accumulation:
+
+  ```wgsl
+  let combined_visibility = min(
+      existing_visibility,
+      incoming_visibility
+  );
+  ```
+
+  Implement this through a compatible GPU blend operation or a separate
+  accumulation pass.
+
+  Avoid sampling and writing the same render attachment simultaneously.
+
+  Treat minimum visibility as an approximation for partially transparent
+  occluders and overlapping penumbrae.
+
+- [x] **Compose geometric shadows with cloud shadows.**
+
+  Preserve the distinction between geometric visibility and atmospheric
+  transmittance.
+
+  ```wgsl
+  let solar_visibility =
+      geometry_sun_visibility
+      * cloud_sun_transmittance;
+
+  let lunar_visibility =
+      geometry_moon_visibility
+      * cloud_moon_transmittance;
+  ```
+
+  Apply each visibility factor to its corresponding direct-light term.
+
+  Avoid applying cloud attenuation again during final composition.
+
+- [x] **Integrate with the existing world lighting model.**
+
+  ```wgsl
+  let ambient =
+      ambient_light * ambient_visibility;
+
+  let sunlight =
+      sun_color
+      * sun_intensity
+      * sun_ndotl
+      * solar_visibility;
+
+  let moonlight =
+      moon_color
+      * moon_intensity
+      * moon_ndotl
+      * lunar_visibility;
+
+  let diffuse =
+      ambient
+      + sunlight
+      + moonlight
+      + local_direct_light
+      + indirect_light;
+
+  let final_color =
+      albedo_linear * diffuse + emission;
+  ```
+
+  Preserve independent local-light shadowing, emission and future
+  indirect-lighting contributions.
+
+  Maintain linear-space lighting calculations.
+
+- [x] **Integrate directional shadows with water.**
+
+  Reuse the visibility field for water illumination, including:
+
+  - Solar specular highlights.
+  - Lunar specular highlights.
+  - Underwater floor illumination.
+  - Sunlight-dependent caustics.
+  - Foam lighting.
+
+  Do not multiply the entire reflected sky or reflected object color
+  by the receiver's direct-light visibility.
+
+  Preserve the existing continuous water depth transitions, reflection
+  behavior and refraction model.
+
+### 5.5.9 — Alpha-tested hardware ray-traced shadows
+
+The existing hardware implementation uses opaque box proxies.
+Introduce more accurate geometry while preserving the current
+ray-query infrastructure.
+
+- [x] **Verify alpha-tested ray-query support.**
+
+  Inspect the pinned Bevy, wgpu and shader compiler versions.
+
+  Determine whether the selected backend supports:
+
+  - Non-opaque triangle geometry.
+  - Candidate intersection inspection.
+  - Triangle barycentric coordinates.
+  - Instance and primitive identification.
+  - Explicit candidate intersection confirmation.
+  - Texture sampling during ray-query traversal.
+
+  Record unavailable capabilities before designing the production
+  implementation.
+
+- [x] **Introduce textured billboard geometry.**
+
+  Represent suitable objects using vertical textured quads or crossed
+  billboards positioned at their physical ground anchors.
+
+  Reuse the original shadow masks, atlas coordinates and virtual
+  dimensions.
+
+  Evaluate crossed billboards for objects that must remain visible
+  from multiple horizontal light directions.
+
+  Avoid camera-facing geometry whose shadow orientation changes when
+  the camera moves.
+
+- [x] **Implement alpha-aware intersection evaluation.**
+
+  Conceptual traversal algorithm:
+
+  ```text
+  Initialize a visibility ray toward the light.
+
+  While candidate intersections remain:
+      Read candidate instance and primitive identifiers.
+      Retrieve triangle texture coordinates.
+      Interpolate UVs using barycentric coordinates.
+      Sample the corresponding sprite alpha mask.
+
+      If alpha is below the cutoff:
+          Ignore the candidate.
+          Continue traversal.
+
+      Otherwise:
+          Confirm the candidate intersection.
+          Mark the light source as occluded.
+          Terminate traversal when supported.
+
+  Return the resulting visibility.
+  ```
+
+  Ensure geometry requiring transparency evaluation is not marked
+  as fully opaque in a way that bypasses candidate processing.
+
+  Use explicit texture LOD or texel loads where shader-stage and
+  non-uniform control-flow restrictions require them.
+
+- [x] **Prevent self-intersection artifacts.**
+
+  Apply a configurable ray-origin bias using consistent physical
+  world units.
+
+  Evaluate normal-based offsets, minimum ray distance and instance
+  filtering where appropriate.
+
+  Avoid excessive bias that produces detached shadows or light leaks.
+
+- [x] **Evaluate limitations of billboard geometry.**
+
+  Vertical billboard geometry can produce excessively thin shadows
+  when aligned with the light direction and insufficient projected
+  area under a nearly vertical sun.
+
+  Compare against the projected silhouette baseline and the volumetric
+  experiment described in the next section.
+
+  Preserve the projected-shadow path as a functional fallback.
+
+### 5.5.10 — Sprite-derived volumetric geometry
+
+This phase is an advanced rendering experiment intended to improve
+both hardware shadows and water reflections.
+
+The generated geometry is invisible to conventional rasterization.
+It represents an approximate physical volume associated with each
+pixel-art object.
+
+- [x] **Generate reusable volumetric object proxies.**
+
+  Evaluate reconstructing simplified 3D geometry using:
+
+  - Sprite alpha masks.
+  - Object-specific virtual dimensions.
+  - Ground pivots.
+  - Configurable thickness.
+  - Optional auxiliary height or depth maps.
+  - Procedural geometric profiles.
+
+  A single sprite does not provide sufficient information to reconstruct
+  its complete physical volume uniquely.
+
+  Use explicit artistic assumptions for hidden dimensions.
+
+- [x] **Implement object-specific reconstruction strategies.**
+
+  Suggested representations:
+
+  | Object | Volumetric proxy |
+  | --- | --- |
+  | Tree | Narrow trunk and rounded canopy |
+  | Bush | Low irregular ellipsoid |
+  | Cactus | Alpha-derived extrusion with rounded thickness |
+  | Rock | Irregular volume derived from footprint |
+  | Wall | Continuous extruded boundary geometry |
+
+  Generate different proxy variants when the corresponding visual
+  assets have meaningfully different silhouettes.
+
+- [x] **Evaluate voxel-based reconstruction.**
+
+  Use a low-resolution occupancy grid during asset preprocessing.
+
+  Example experimental dimensions:
+
+  ```text
+  Tree:   16 × 16 × 16
+  Bush:   16 × 16 × 8
+  Rock:   16 × 16 × 8
+  Cactus: 16 × 8 × 16
+  ```
+
+  Interpret these dimensions as X/Y ground extent and Z height.
+
+  Generate occupancy according to the selected reconstruction profile.
+
+  For trees, separate trunk occupancy from canopy occupancy.
+  For rocks, vary the occupied height according to distance from
+  the footprint boundary or an auxiliary height map.
+
+  Keep the reconstruction deterministic for each asset variant.
+
+- [x] **Convert voxel occupancy into optimized ray-tracing meshes.**
+
+  Generate geometry only for exposed voxel faces.
+
+  Evaluate greedy meshing to merge adjacent compatible coplanar faces
+  and reduce triangle count.
+
+  Avoid generating a complete cube for each occupied voxel.
+
+  Compare the resulting geometry against simpler low-poly proxies.
+  Use the lowest-complexity representation that provides the desired
+  visual improvement.
+
+- [x] **Reuse GPU acceleration structures.**
+
+  Build a reusable BLAS for each unique static proxy geometry.
+
+  Instantiate the shared geometry through TLAS instances using
+  object-specific world transforms.
+
+  For example:
+
+  ```text
+  1 tree asset variant
+      → 1 reusable proxy mesh
+      → 1 reusable BLAS
+      → N TLAS instances
+  ```
+
+  Update instance data when objects are added, removed, moved or
+  modified.
+
+  Changing celestial light direction must not require rebuilding
+  static BLAS geometry.
+
+  Respect the existing GPU resource lifetime and synchronization
+  mechanisms.
+
+- [x] **Share geometry between reflections and shadow queries.**
+
+  Reuse the same physical scene representation for:
+
+  - Hardware ray-traced directional shadows.
+  - Hardware ray-traced water reflections.
+  - Future local-light visibility queries.
+  - Future occlusion experiments.
+
+  Use compatible ray masks or object metadata when different effects
+  require different caster eligibility.
+
+  Keep reflection material information available for hit shading.
+
+- [x] **Respect physical shadow behavior in hardware mode.**
+
+  A ray-traced shadow naturally follows the actual geometry and light
+  direction.
+
+  The artistic length saturation used by projected shadows cannot be
+  applied directly to physical ray intersections without changing their
+  interpretation.
+
+  Evaluate the following alternatives:
+
+  - Reduced virtual caster heights.
+  - Smooth low-elevation visibility attenuation.
+  - A bounded shadow-query distance with a controlled fade.
+  - An explicitly stylized minimum effective light elevation.
+
+  Document any nonphysical adjustment and ensure consistency with
+  visible lighting and reflections where relevant.
+
+### 5.5.11 — Chunk boundaries and spatial stability
+
+- [x] **Include offscreen shadow casters.**
+
+  Expand caster collection beyond the visible viewport by the maximum
+  supported projection distance, object footprint and filtering margin.
+
+  Reuse the existing chunk streaming radius where sufficient.
+
+  Ensure that objects immediately outside the camera bounds can cast
+  shadows into the visible scene.
+
+- [x] **Preserve negative-coordinate behavior.**
+
+  Reuse the existing world-to-chunk coordinate conversion logic.
+
+  Verify shadow generation across positive and negative world
+  coordinates, including positions close to chunk boundaries.
+
+- [x] **Maintain stable world-space sampling.**
+
+  Align shadow texture origins with the logical world-pixel grid.
+
+  Any camera-centered shadow target must preserve its exact
+  world-to-texture mapping when the camera moves.
+
+  Avoid reconstructing caster positions from screen coordinates.
+
+- [x] **Handle asynchronous chunk loading.**
+
+  Integrate shadow geometry and instance data with the same lifecycle
+  used by terrain and surface objects.
+
+  Avoid visible shadows from unloaded objects, missing shadows from
+  newly loaded geometry and stale acceleration structure instances.
+
+  Discard obsolete asynchronous results after world regeneration or
+  configuration changes.
+
+### 5.5.12 — Debug controls and visualization
+
+Extend the existing F3 lighting panel with a dedicated shadow section.
+
+- [x] **Expose shadow rendering modes.**
+
+  Provide independently selectable modes:
+
+  - Disabled.
+  - Legacy capsule projection.
+  - Sprite silhouette projection.
+  - Hardware opaque boxes.
+  - Hardware alpha-tested billboards.
+  - Hardware volumetric proxies.
+
+  Keep legacy modes temporarily available for regression comparisons.
+
+  Clearly distinguish requested and effective rendering modes.
+
+- [x] **Expose projection parameters.**
+
+  Provide controls for:
+
+  - Global virtual-height multiplier.
+  - Maximum shadow-length multiplier.
+  - Shadow opacity.
+  - Ground-pivot adjustment.
+  - Width and footprint scaling.
+  - Horizon attenuation.
+  - Minimum and maximum penumbra.
+  - Alpha cutoff.
+  - Contact shadow radius and strength.
+
+- [x] **Expose object-specific overrides.**
+
+  Allow selecting an object type and adjusting its shadow metadata
+  independently from the global configuration.
+
+  Reuse existing object inspection functionality where available.
+
+  Parameter changes should update GPU uniforms or instance data without
+  regenerating unrelated terrain.
+
+- [x] **Add shadow diagnostic views.**
+
+  Include individual visualization modes for:
+
+  - Ground pivots.
+  - Physical object footprints.
+  - Projected silhouette masks.
+  - Contact shadows.
+  - Solar visibility.
+  - Lunar visibility.
+  - Cloud transmittance.
+  - Combined directional visibility.
+  - Virtual object heights.
+  - Ray-tracing proxy geometry.
+  - Hardware ray hit/miss results.
+
+  Render optional anchor points, bounding boxes and light-direction
+  vectors using Bevy Gizmos where compatible with the existing camera.
+
+- [x] **Collect performance diagnostics.**
+
+  Record the following metrics where supported:
+
+  - Visible shadow casters.
+  - Offscreen shadow casters.
+  - Shadow draw calls.
+  - Shadow texture resolution.
+  - Shadow pass GPU time.
+  - Contact shadow generation time.
+  - Unique proxy meshes.
+  - BLAS count.
+  - TLAS instance count.
+  - Total proxy triangle count.
+  - Acceleration structure update time.
+  - Ray queries per frame.
+  - Estimated GPU resource memory.
+
+  Distinguish measured metrics from estimates.
+
+### 5.5.13 — Validation and benchmarking
+
+- [x] **Validate ground anchoring.**
+
+  Verify that every supported object maintains a stable ground-contact
+  position throughout the complete celestial cycle.
+
+  The mathematical projection of the pivot must remain fixed.
+
+  Inspect the rendered result for visible gaps between the trunk,
+  footprint and directional shadow.
+
+- [x] **Validate silhouette diversity.**
+
+  Place multiple tree variants, bushes, rocks and cacti near each other.
+
+  Confirm that shadow silhouettes reflect meaningful differences in
+  object geometry, proportions and height.
+
+- [x] **Validate the complete day/night cycle.**
+
+  Capture representative scenes at:
+
+  - 05:30 — Dawn.
+  - 06:30 — Early morning.
+  - 09:00 — Morning.
+  - 12:00 — Midday.
+  - 15:00 — Afternoon.
+  - 17:30 — Sunset.
+  - 18:30 — Twilight.
+  - 00:00 — Midnight.
+
+  Inspect shadow length, orientation, anchoring, intensity and
+  transitions between solar and lunar illumination.
+
+  Record a continuous accelerated day/night cycle to identify temporal
+  discontinuities that static screenshots may not reveal.
+
+- [x] **Validate camera stability.**
+
+  Freeze celestial time, cloud movement and other visual animations.
+
+  Repeat the existing camera-alignment regression test by moving the
+  camera across chunk boundaries.
+
+  Compare overlapping world pixels after alignment.
+
+  Investigate unexpected differences in directional visibility,
+  contact shadows and static object silhouettes.
+
+- [x] **Validate lighting composition.** Local light and emission were
+  checked in the shader equation only. Live emitters arrive in Phase 7.
+
+  Verify that:
+
+  - Overlapping shadows do not produce excessive darkness.
+  - Cloud shadows do not duplicate geometric shadow attenuation.
+  - Contact shadows remain visible under diffuse lighting.
+  - Local lights remain independent from solar shadow visibility.
+  - Water highlights disappear appropriately under direct occlusion.
+  - Emissive objects remain visible in shadowed regions.
+  - The existing water appearance is preserved.
+
+- [x] **Benchmark all available shadow modes.**
+
+  Use the same world seed, camera route, viewport, logical resolution,
+  time of day and visible chunk count.
+
+  Compare:
+
+  1. Shadows disabled.
+  2. Legacy capsule shadows.
+  3. Sprite silhouette shadows.
+  4. Sprite silhouette shadows with contact shadows.
+  5. Hardware opaque box shadows.
+  6. Hardware alpha-tested shadows.
+  7. Hardware volumetric shadows.
+
+  Record median and p95 frame times, GPU pass timings, resource
+  consumption and geometry preparation cost.
+
+  Evaluate sparse terrain, dense forests, connected rock formations
+  and water-heavy environments.
+
+  Perform measurements using release builds with debug UI disabled.
+
+### Phase 5.5 — Completion criteria
+
+- [x] Object shadows are visibly connected to their ground anchors.
+- [x] Different object types produce distinguishable shadow silhouettes.
+- [x] Shadows remain proportional to the visual scale of the objects.
+- [x] Sunrise and sunset do not produce excessively long or detached
+      shadows.
+- [x] Contact shadows provide a stable sense of physical grounding.
+- [x] Shadow edges remain consistent with the pixel-art resolution.
+- [x] Camera movement does not introduce shadow swimming or jitter.
+- [x] Chunk loading and unloading preserve shadow continuity.
+- [x] Solar, lunar, cloud and geometric visibility compose correctly.
+- [x] Water responds coherently to the refined shadow implementation.
+- [x] Improved hardware ray-tracing geometry has been evaluated and
+      its limitations documented.
+- [x] A visually acceptable projected-shadow fallback remains available.
+- [x] Performance and visual comparisons have been recorded.
+
+Select the default shadow rendering mode based on visual quality,
+temporal stability and measured performance.
+
+A successful compilation, the presence of hardware ray intersections
+or the absence of rendering errors alone does not establish visual
+acceptance.
 
 ## 6. Debug controls and diagnostic views
 

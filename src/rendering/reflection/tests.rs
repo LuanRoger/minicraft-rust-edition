@@ -41,6 +41,7 @@ fn fallback_and_region_changes_control_texture_and_scene_lifetimes() {
         objects: vec![Proxy {
             tile: IVec2::new(-1, 2),
             kind: Kind::Tree,
+            edges: 0,
         }],
     };
     shore.wet[1] = 1 << 31;
@@ -73,6 +74,45 @@ fn fallback_and_region_changes_control_texture_and_scene_lifetimes() {
 }
 
 #[test]
+fn shadows_keep_a_scene_without_water_reflections_and_fall_back() {
+    let mut app = App::new();
+    app.init_resource::<Frame>()
+        .init_resource::<WaterSettings>()
+        .init_resource::<Time>()
+        .init_resource::<FloorTarget>()
+        .init_resource::<Assets<Image>>()
+        .init_resource::<Assets<WaterMaterial>>()
+        .init_resource::<shadows::Settings>()
+        .init_resource::<Sky>()
+        .init_resource::<Lighting>()
+        .add_systems(PostUpdate, update);
+    let world = app.world_mut();
+    world.resource_mut::<FloorTarget>().size = UVec2::new(534, 374);
+    world.resource_mut::<shadows::Settings>().mode = shadows::Mode::Hardware;
+    world.resource_mut::<shadows::Settings>().ray_cell = 2;
+    world.spawn((Transform::from_xyz(-1., 0., 0.), TerrainCamera));
+    app.update();
+    let frame = app.world().resource::<Frame>();
+    assert!(frame.target.is_none());
+    assert_eq!(frame.shadows.mode, shadows::Mode::Projected);
+    assert_eq!(frame.shadows.size, UVec2::new(526, 366));
+    assert!(frame.shadows.target.is_some());
+    let scene = frame.scene.clone();
+    app.world_mut().resource_mut::<Frame>().supported = true;
+    app.update();
+    let frame = app.world().resource::<Frame>();
+    assert_eq!(frame.shadows.mode, shadows::Mode::Hardware);
+    assert_eq!(frame.shadows.size, UVec2::new(264, 184));
+    assert_eq!(frame.shadows.params.origin_size.x.rem_euclid(2), 0);
+    assert!(Arc::ptr_eq(&scene, &frame.scene));
+    app.world_mut().resource_mut::<shadows::Settings>().mode = shadows::Mode::Off;
+    app.update();
+    let frame = app.world().resource::<Frame>();
+    assert!(frame.shadows.target.is_none());
+    assert!(frame.scene.mask.is_empty());
+}
+
+#[test]
 fn worker_mask_matches_terrain_at_negative_coordinates() {
     let chunk = crate::world::generate(&default(), -1, -1).unwrap();
     let shore = Shore::new(&chunk, IVec2::NEG_ONE);
@@ -97,6 +137,36 @@ fn worker_mask_matches_terrain_at_negative_coordinates() {
             Terrain::DeepWater | Terrain::ShallowWater
         ));
     }
+}
+
+#[test]
+fn exposed_rock_edges_use_neighbors_across_chunk_boundaries() {
+    let mut boundaries = 0;
+    for x in [6, 7, 8] {
+        let chunk = crate::world::generate(&default(), x, 7).unwrap();
+        let shore = Shore::new(&chunk, IVec2::new(x, 7));
+        for proxy in shore.objects {
+            if !matches!(proxy.kind, Kind::Rock | Kind::Ridge) {
+                continue;
+            }
+            let p = proxy.tile - IVec2::new(x, 7) * SIDE;
+            if p.x == 0 || p.x == SIDE - 1 {
+                boundaries += 1;
+            }
+            for (i, offset) in [IVec2::NEG_X, IVec2::X, IVec2::NEG_Y, IVec2::Y]
+                .into_iter()
+                .enumerate()
+            {
+                let q = p + offset;
+                assert_eq!(
+                    proxy.edges & (1 << i) != 0,
+                    chunk.tile(q.x, q.y).terrain != Terrain::Rock
+                );
+            }
+            assert_eq!(proxy.kind == Kind::Rock, proxy.edges == 15);
+        }
+    }
+    assert!(boundaries > 0);
 }
 
 #[test]
@@ -138,6 +208,7 @@ fn offscreen_tree_moves_and_disappears() {
                 .map(|x| Proxy {
                     tile: IVec2::new(x, 2),
                     kind: Kind::Tree,
+                    edges: 0,
                 })
                 .into_iter()
                 .collect(),
@@ -149,7 +220,7 @@ fn offscreen_tree_moves_and_disappears() {
             ..default()
         };
         let mut encoder = raw.create_command_encoder(&default());
-        tracer.prepare(&device, &mut encoder, &scene);
+        tracer.prepare(&device, &mut encoder, &scene, None);
         tracer.trace(
             &device,
             &queue,
@@ -158,39 +229,7 @@ fn offscreen_tree_moves_and_disappears() {
             &view,
             UVec2::splat(8),
         );
-        let buffer = raw.create_buffer(&BufferDescriptor {
-            label: None,
-            size: 2048,
-            usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        encoder.copy_texture_to_buffer(
-            texture.as_image_copy(),
-            TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(256),
-                    rows_per_image: None,
-                },
-            },
-            size,
-        );
-        queue.submit([encoder.finish()]);
-        let slice = buffer.slice(..);
-        slice.map_async(MapMode::Read, |r| r.unwrap());
-        device
-            .poll(PollType::Wait {
-                submission_index: None,
-                timeout: Some(std::time::Duration::from_secs(10)),
-            })
-            .unwrap();
-        let data = slice.get_mapped_range().unwrap();
-        data.as_chunks::<256>()
-            .0
-            .iter()
-            .flat_map(|row| row[..32].as_chunks::<4>().0.iter().map(|p| p[3]))
-            .collect::<Vec<_>>()
+        read_patch(&device, &queue, encoder, texture.as_image_copy(), 3)
     };
     let a = capture(Some(0), 0.);
     let b = capture(Some(1), 0.);
@@ -198,4 +237,199 @@ fn offscreen_tree_moves_and_disappears() {
     assert!(a[4] > 0 && a[3] == 0 && b[4] == 0 && b[3] > 0);
     assert_ne!(a, capture(Some(0), 0.3));
     assert_eq!(capture(None, 0.), vec![0; 64]);
+}
+
+fn read_patch(
+    device: &RenderDevice,
+    queue: &bevy::render::renderer::RenderQueue,
+    mut encoder: CommandEncoder,
+    texture: TexelCopyTextureInfo<'_>,
+    channel: usize,
+) -> Vec<u8> {
+    let buffer = device.wgpu_device().create_buffer(&BufferDescriptor {
+        label: None,
+        size: 2048,
+        usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    encoder.copy_texture_to_buffer(
+        texture,
+        TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(256),
+                rows_per_image: None,
+            },
+        },
+        Extent3d {
+            width: 8,
+            height: 8,
+            depth_or_array_layers: 1,
+        },
+    );
+    queue.submit([encoder.finish()]);
+    let slice = buffer.slice(..);
+    slice.map_async(MapMode::Read, |r| r.unwrap());
+    device
+        .poll(PollType::Wait {
+            submission_index: None,
+            timeout: Some(std::time::Duration::from_secs(10)),
+        })
+        .unwrap();
+    let data = slice.get_mapped_range().unwrap();
+    data.as_chunks::<256>()
+        .0
+        .iter()
+        .flat_map(|row| row[..32].as_chunks::<4>().0.iter().map(move |p| p[channel]))
+        .collect::<Vec<_>>()
+}
+
+#[test]
+#[ignore = "requires native Vulkan ray queries"]
+fn offscreen_shadow_occludes_land_only_toward_the_light() {
+    let RenderResources(device, queue, ..) = bevy::tasks::block_on(initialize_renderer(
+        Backends::VULKAN,
+        None,
+        &WgpuSettings::default(),
+    ));
+    let raw = device.wgpu_device();
+    let texture = raw.create_texture(&TextureDescriptor {
+        label: None,
+        size: Extent3d {
+            width: 8,
+            height: 8,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format: TextureFormat::Rgba8Unorm,
+        usage: TextureUsages::STORAGE_BINDING
+            | TextureUsages::RENDER_ATTACHMENT
+            | TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let output = texture.create_view(&default());
+    let scene = Arc::new(Scene {
+        objects: vec![Proxy {
+            tile: IVec2::ONE,
+            kind: Kind::Tree,
+            edges: 0,
+        }],
+        mask: vec![0; 3200], // All receivers are dry.
+    });
+    let mut encoder = raw.create_command_encoder(&default());
+    let mut tracer = Tracer::new(&device, &mut encoder);
+    queue.submit([encoder.finish()]);
+    let mut pass = shadows::gpu::Pass::new(&device, &queue);
+    let mut capture = |mode, x: f32, channel| {
+        let mut frame = shadows::Frame::default();
+        frame.update(
+            &mut default(),
+            shadows::Settings { mode, ..default() },
+            true,
+            (&Sky::default(), true),
+            (UVec2::splat(8), IVec2::new(12, 17)),
+        );
+        frame.params.sun = Vec3::new(x, 0., 1.).normalize().extend(1.);
+        frame.params.moon = Vec4::ZERO;
+        let mut encoder = raw.create_command_encoder(&default());
+        tracer.prepare(
+            &device,
+            &mut encoder,
+            &scene,
+            gpu::Geometry::from_frame(&frame),
+        );
+        pass.draw(
+            &device,
+            &queue,
+            &mut encoder,
+            &frame,
+            &output,
+            (&scene, Some(tracer.tlas())),
+        );
+        read_patch(&device, &queue, encoder, texture.as_image_copy(), channel)
+    };
+    for mode in [
+        shadows::Mode::Projected,
+        shadows::Mode::Hardware,
+        shadows::Mode::Billboard,
+        shadows::Mode::Volume,
+    ] {
+        let east = capture(mode, 1., 0);
+        assert!(east.iter().any(|v| *v > 128), "{mode:?}: {east:?}");
+        if mode == shadows::Mode::Billboard {
+            // The vertical YZ quad covers both rays. Only its center has
+            // leaves in the top row; the other ray must traverse the cutout.
+            assert_eq!(east[0], 0);
+            assert!(east[4 * 8] > 128);
+        }
+        assert_eq!(capture(mode, -1., 0), vec![0; 64]);
+        assert_eq!(capture(mode, 1., 1), vec![0; 64]);
+    }
+
+    // Center an 8×8 receiver patch on each pivot. Crossing the zenith
+    // or losing both direct lights must never move ambient contact.
+    for kind in [
+        Kind::Tree,
+        Kind::Birch,
+        Kind::Spruce,
+        Kind::Cactus,
+        Kind::Fern,
+        Kind::Rock,
+        Kind::Ridge,
+    ] {
+        let settings = shadows::Settings::default();
+        let pivot = settings.definitions[kind as usize].pivot;
+        let tile = IVec2::new(-65, -1);
+        let anchor = tile * 16
+            + Vec2::new(pivot.x * 16., 16. - pivot.y * 16.)
+                .floor()
+                .as_ivec2();
+        let center = if kind == Kind::Ridge {
+            anchor + IVec2::X * 8
+        } else {
+            anchor
+        };
+        let casters = Arc::new(Scene {
+            objects: vec![Proxy {
+                tile,
+                kind,
+                edges: 2,
+            }],
+            mask: vec![],
+        });
+        let mut frame = shadows::Frame::default();
+        frame.update(
+            &mut default(),
+            settings,
+            true,
+            (&Sky::default(), true),
+            (UVec2::splat(8), center),
+        );
+        let mut sample = |sun: Vec4, channel| {
+            frame.params.sun = sun;
+            frame.params.moon = Vec4::ZERO;
+            let mut encoder = raw.create_command_encoder(&default());
+            pass.draw(
+                &device,
+                &queue,
+                &mut encoder,
+                &frame,
+                &output,
+                (&casters, None),
+            );
+            read_patch(&device, &queue, encoder, texture.as_image_copy(), channel)
+        };
+        let night = sample(Vec4::ZERO, 2);
+        assert!(night[3 * 8 + 4] > 0, "{kind:?}");
+        for x in [-8., -1., 0., 1., 8.] {
+            let sun = Vec3::new(x, 0., 1.).normalize().extend(1.);
+            assert_eq!(night, sample(sun, 2));
+            if kind != Kind::Ridge || x < 0. {
+                assert!(sample(sun, 0)[3 * 8 + 4] > 0, "{kind:?} {x}");
+            }
+        }
+    }
 }

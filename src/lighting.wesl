@@ -1,6 +1,7 @@
 import package::lighting::clouds::{cloud_density, projected_cloud_density};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(7) var lights: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(8) var object_shadows: texture_2d<f32>;
 
 fn light_texel(index: i32) -> vec4<f32> {
     return textureLoad(lights, vec2<i32>(index, 0), 0);
@@ -29,6 +30,16 @@ fn ground_normal(slope: vec2<f32>) -> vec3<f32> {
     return normalize(vec3<f32>(-slope * light_texel(0).w, 1.0));
 }
 
+fn object_visibility(world: vec2<f32>, mapping: vec4<f32>) -> vec4<f32> {
+    if mapping.z == 0.0 { return vec4<f32>(1.0); }
+    let size = vec2<i32>(textureDimensions(object_shadows));
+    let cell = vec2<i32>(floor((world - mapping.xy) / mapping.z));
+    if any(cell < vec2<i32>(0)) || any(cell >= size) { return vec4<f32>(1.0); }
+    return 1.0 - textureLoad(object_shadows, vec2(cell.x, size.y - 1 - cell.y), 0);
+}
+
+fn shadow_view() -> f32 { return light_texel(9).w; }
+
 // Local irradiance is evaluated at the same physical receiver. Emission
 // bypasses ambient, direct light and cloud attenuation.
 fn shade_receiver(albedo: vec3<f32>, normal: vec3<f32>, receiver: vec3<f32>,
@@ -41,8 +52,24 @@ fn shade_receiver(albedo: vec3<f32>, normal: vec3<f32>, receiver: vec3<f32>,
     let sun = cloud_transmission(receiver, 1, strength.x, plane, shape);
     if shape.w == 2.0 { return vec3<f32>(sun); }
     let moon = cloud_transmission(receiver, 3, strength.y, plane, shape);
-    let direct = sun * directional(normal, 1) + moon * directional(normal, 3);
-    return albedo * (ambient.rgb + direct + local_light) + emission;
+    let mapping = light_texel(9);
+    let visibility = object_visibility(receiver.xy, mapping);
+    if mapping.w == 1.0 { return vec3<f32>(visibility.x); }
+    if mapping.w == 2.0 { return vec3<f32>(visibility.y); }
+    if mapping.w == 3.0 { return vec3<f32>(visibility.z); }
+    if mapping.w == 8.0 { return vec3<f32>(sun,moon,0.); }
+    if mapping.w == 9.0 { return vec3<f32>(sun*visibility.x,moon*visibility.y,0.); }
+    if mapping.w >= 4.0 { return vec3<f32>(1.-visibility.w); }
+    // The field represents the ground plane. Elevated pixels keep their
+    // own cloud projection instead of receiving their own caster's shadow.
+    let geometry = select(visibility.rgb, vec3<f32>(1.0), receiver.z > 0.0);
+    let direct = sun * geometry.x * directional(normal, 1) + moon * geometry.y * directional(normal, 3);
+    return albedo * (ambient.rgb * geometry.z + direct + local_light) + emission;
+}
+
+fn water_direct(world:vec2<f32>, index:i32, channel:i32) -> vec3<f32> {
+    let cloud = cloud_transmission(vec3(world,0.),index,light_texel(7)[channel],light_texel(5),light_texel(6));
+    return directional(vec3(0.,0.,1.),index)*cloud*object_visibility(world,light_texel(9))[channel];
 }
 
 fn shade_diffuse(albedo: vec3<f32>, slope: vec2<f32>, world: vec2<f32>) -> vec3<f32> {

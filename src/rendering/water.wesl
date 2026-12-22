@@ -1,5 +1,5 @@
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
-import package::lighting::{shade_diffuse, reflected_cloud_sky, light_texel};
+import package::lighting::{shade_diffuse, reflected_cloud_sky, light_texel, shadow_view, water_direct};
 import bevy_sprite_render::mesh2d::view_bindings::globals;
 import package::rendering::waves::{flow, surface_normal, reflection_texel, REFLECTION_CELL_SIZE};
 
@@ -164,8 +164,9 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
         bed = select(bed, source.rgb, valid);
         bed_world = select(world, world + delta, valid);
     }
+    var caustics = vec3<f32>(0.);
     if settings.optics.z > 0.0 && depth < 0.68 {
-        bed *= 1.0 + caustic_light(bed_world, time, depth);
+        caustics = bed * caustic_light(bed_world, time, depth) * water_direct(bed_world,1,0);
     }
     // The sRGB atlas is decoded to linear light by textureLoad.
     let shallow = mix(vec3<f32>(0.04, 0.42, 0.51), bed * vec3<f32>(0.32, 0.68, 1.1), 0.32 * settings.floor_visibility);
@@ -196,7 +197,7 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let facing = max(dot(normal, settings.half_vector), 0.0);
     let specular = pow(facing, settings.exponent);
     color *= 1.0 + 1.25 * dot(normal.xy, settings.half_vector.xy);
-    color = mix(color, vec3<f32>(0.79, 0.96, 1.0), settings.intensity * specular);
+    let glint = settings.intensity * specular;
     if art.g > 0.15 {
         color = mix(color, vec3<f32>(0.48, 0.87, 0.94), 0.045);
     } else if art.b < 0.5 {
@@ -207,11 +208,12 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let surface = shoreline(color, world, distance, time, art.b < 0.5);
     let lit_surface = shade_diffuse(surface, vec2<f32>(0.0), world);
     // Diagnostic views replace the composite and must remain independent.
-    if light_texel(6).w != 0.0 { return vec4<f32>(lit_surface, 1.0); }
+    if light_texel(6).w != 0.0 || shadow_view() != 0.0 { return vec4<f32>(lit_surface, 1.0); }
     // Geometry proxies are still albedo in this baseline; the sky is radiance.
-    let hit_color = shade_diffuse(reflected.rgb, vec2<f32>(0.0), world);
     let sky_light = light_texel(0).rgb + light_texel(2).rgb * max(light_texel(1).z, 0.0)
         + light_texel(4).rgb * max(light_texel(3).z, 0.0);
-    let reflection_color = select(reflected.rgb * sky_light, hit_color, reflected.a >= 0.5);
-    return vec4<f32>(mix(lit_surface, reflection_color, reflection_weight), 1.0);
+    let reflection_color = reflected.rgb * sky_light;
+    let highlights = (water_direct(world,1,0)+water_direct(world,3,1))*glint*(vec3(0.79,0.96,1.)-color);
+    let floor_light = caustics * transmission * vec3(0.32,0.68,1.1) * (0.32*settings.floor_visibility);
+    return vec4<f32>(mix(lit_surface+highlights+floor_light, reflection_color, reflection_weight), 1.0);
 }

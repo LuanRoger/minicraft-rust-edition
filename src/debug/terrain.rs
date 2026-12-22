@@ -26,6 +26,7 @@ pub(super) struct LiveSettings<'w> {
     sky: Res<'w, Sky>,
     lighting: ResMut<'w, Lighting>,
     clouds: ResMut<'w, Clouds>,
+    shadows: ResMut<'w, reflection::shadows::Settings>,
 }
 
 pub(super) fn panel(
@@ -54,6 +55,7 @@ pub(super) fn panel(
         sky,
         mut lighting,
         mut clouds,
+        mut shadows,
     } = live;
     egui::Window::new("Terrain inspector (F3)")
         .open(visible)
@@ -77,6 +79,9 @@ pub(super) fn panel(
                 let mut next = *clouds;
                 lighting::cloud_controls(ui, &mut next);
                 clouds.set_if_neq(next);
+            });
+            ui.collapsing("Shadows · live", |ui| {
+                lighting::shadow_controls(ui, &mut shadows, &rays);
             });
             ui.collapsing("Water · live", |ui| {
                 let mut next = *water;

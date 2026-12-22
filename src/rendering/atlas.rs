@@ -55,6 +55,7 @@ impl ChunkRenderer<'_> {
         let tile_data = self.images.add(tiles);
         let material = self.materials.add(TerrainMaterial {
             light: self.light.0.clone(),
+            shadow: self.reflections.shadows.target.clone(),
             tileset: self.tileset.image.clone(),
             relief: self.tileset.relief.clone(),
             tile_data: tile_data.clone(),
@@ -75,6 +76,7 @@ impl ChunkRenderer<'_> {
             });
             let water = self.water.add(WaterMaterial {
                 light: self.light.0.clone(),
+                shadow: self.reflections.shadows.target.clone(),
                 reflection: self.reflections.target.clone(),
                 field,
                 floor: self.target.image.clone(),

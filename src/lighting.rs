@@ -182,7 +182,7 @@ fn smoothstep(low: f32, high: f32, value: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-fn update_sky(
+pub(crate) fn update_sky(
     time: Res<Time<Virtual>>,
     mut clock: ResMut<WorldClock>,
     mut sky: ResMut<Sky>,
@@ -245,6 +245,8 @@ pub(crate) struct TerrainMaterial {
     pub relief: Handle<Image>,
     #[texture(7, filterable = false)]
     pub light: Handle<Image>,
+    #[texture(8)]
+    pub shadow: Option<Handle<Image>>,
 }
 
 impl Material2d for TerrainMaterial {
@@ -260,7 +262,7 @@ impl Material2d for TerrainMaterial {
 #[derive(Resource, Clone, Default)]
 pub(crate) struct LightMap(pub Handle<Image>);
 
-const LIGHT_TEXELS: usize = 9;
+const LIGHT_TEXELS: usize = 10;
 
 fn create_light_map(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let image = Image::new_uninit(
@@ -282,12 +284,17 @@ fn extract_sky(
     lighting: Extract<Res<Lighting>>,
     clouds: Extract<Res<Clouds>>,
     map: Extract<Res<LightMap>>,
+    frame: Extract<Res<crate::rendering::reflection::Frame>>,
 ) {
     commands.insert_resource(**sky);
     commands.insert_resource(**lighting);
     commands.insert_resource(**clouds);
     commands.insert_resource((**map).clone());
+    commands.insert_resource(ShadowMapping(frame.shadows.binding()));
 }
+
+#[derive(Resource)]
+struct ShadowMapping(Vec4);
 
 fn light_data(sky: &Sky, lighting: &Lighting) -> [Vec4; 5] {
     let ambient = if lighting.ambient {
@@ -321,7 +328,7 @@ fn upload(
     sky: Res<Sky>,
     lighting: Res<Lighting>,
     map: Res<LightMap>,
-    clouds: Res<Clouds>,
+    (clouds, shadow): (Res<Clouds>, Res<ShadowMapping>),
     images: Res<RenderAssets<GpuImage>>,
     queue: Res<RenderQueue>,
     mut last: Local<Option<[Vec4; LIGHT_TEXELS]>>,
@@ -341,7 +348,7 @@ fn upload(
         0.,
         0.,
     );
-    let data = [a, b, c, d, e, plane, shape, attenuation, sprites];
+    let data = [a, b, c, d, e, plane, shape, attenuation, sprites, shadow.0];
     if *last == Some(data) {
         return;
     }

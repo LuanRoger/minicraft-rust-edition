@@ -260,6 +260,8 @@ impl Material2d for FloorMaterial {
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 pub struct WaterMaterial {
+    #[texture(8)]
+    pub shadow: Option<Handle<Image>>,
     #[texture(7, filterable = false)]
     pub light: Handle<Image>,
     #[texture(6)]
@@ -398,6 +400,7 @@ mod tests {
                 sync_surface.run_if(resource_changed::<WaterSettings>),
             );
         let material = WaterMaterial {
+            shadow: None,
             light: default(),
             reflection: None,
             floor: default(),

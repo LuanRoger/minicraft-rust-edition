@@ -1,4 +1,4 @@
-use super::{Frame, Kind, Params, Scene};
+use super::{Frame, Kind, Params, Scene, shadows};
 use bevy::{
     prelude::*,
     render::{
@@ -16,43 +16,75 @@ pub(super) fn dispatch(
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
     images: Res<RenderAssets<GpuImage>>,
-    mut tracer: Local<Option<Tracer>>,
+    mut state: Local<(Option<Tracer>, Option<shadows::gpu::Pass>)>,
     diagnostics: Option<Res<DiagnosticsRecorder>>,
 ) {
-    let Some(target) = &frame.target else {
+    let (tracer, shadow_pass) = &mut *state;
+    let reflection = frame.target.as_ref().and_then(|target| images.get(target));
+    let shadow = frame
+        .shadows
+        .target
+        .as_ref()
+        .and_then(|target| images.get(target));
+    let geometry = Geometry::from_frame(&frame.shadows);
+    let ray_shadows = shadow.is_some() && geometry.is_some();
+    if reflection.is_none() && !ray_shadows {
         *tracer = None;
+    }
+    if shadow.is_none() {
+        *shadow_pass = None;
+    }
+    if reflection.is_none() && shadow.is_none() {
         return;
-    };
-    let Some(image) = images.get(target) else {
-        return;
-    };
+    }
     let diagnostics = diagnostics.as_deref();
     let mut encoder = device.wgpu_device().create_command_encoder(&default());
-    let tracer = tracer.get_or_insert_with(|| {
-        let span = diagnostics.time_span(&mut encoder, "water_blas");
-        let tracer = Tracer::new(&device, &mut encoder);
-        span.end(&mut encoder);
-        tracer
+    let mut tracer = (reflection.is_some() || ray_shadows).then(|| {
+        tracer.get_or_insert_with(|| {
+            let span = diagnostics.time_span(&mut encoder, "water_blas");
+            let tracer = Tracer::new(&device, &mut encoder);
+            span.end(&mut encoder);
+            tracer
+        })
     });
-    if !tracer
-        .current
-        .as_ref()
-        .is_some_and(|scene| Arc::ptr_eq(&scene.source, &frame.scene))
+    if let Some(tracer) = tracer.as_deref_mut()
+        && !tracer.current.as_ref().is_some_and(|scene| {
+            scene.geometry == geometry && Arc::ptr_eq(&scene.source, &frame.scene)
+        })
     {
         let span = diagnostics.time_span(&mut encoder, "water_tlas");
-        tracer.prepare(&device, &mut encoder, &frame.scene);
+        tracer.prepare(&device, &mut encoder, &frame.scene, geometry);
         span.end(&mut encoder);
     }
-    let span = diagnostics.time_span(&mut encoder, "water_trace");
-    tracer.trace(
-        &device,
-        &queue,
-        &mut encoder,
-        &frame.params,
-        &image.texture_view,
-        frame.size,
-    );
-    span.end(&mut encoder);
+    if let (Some(image), Some(tracer)) = (reflection, tracer.as_deref()) {
+        let span = diagnostics.time_span(&mut encoder, "water_trace");
+        tracer.trace(
+            &device,
+            &queue,
+            &mut encoder,
+            &frame.params,
+            &image.texture_view,
+            frame.size,
+        );
+        span.end(&mut encoder);
+    }
+    if let Some(image) = shadow {
+        let span = diagnostics.time_span(&mut encoder, "object_shadows");
+        let tlas = tracer
+            .and_then(|tracer| tracer.current.as_ref())
+            .map(|scene| &scene.tlas);
+        shadow_pass
+            .get_or_insert_with(|| shadows::gpu::Pass::new(&device, &queue))
+            .draw(
+                &device,
+                &queue,
+                &mut encoder,
+                &frame.shadows,
+                &image.texture_view,
+                (&frame.scene, tlas),
+            );
+        span.end(&mut encoder);
+    }
     // Submit the trace before the terrain camera samples the reflection image.
     queue.submit([encoder.finish()]);
 }
@@ -79,24 +111,56 @@ fn vertices(tree: bool) -> Vec<u8> {
     bytes
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Geometry {
+    mode: shadows::Mode,
+    dimensions: [Vec3; shadows::assets::COUNT],
+    width: f32,
+    depth: f32,
+}
+
+impl Geometry {
+    pub(super) fn from_frame(frame: &shadows::Frame) -> Option<Self> {
+        frame.mode.hardware().then(|| Self {
+            mode: frame.mode,
+            dimensions: frame.params.shapes.map(|s| s.pivot_height.truncate()),
+            width: frame.params.options.x * 16.,
+            depth: frame.params.tuning.y * 16.,
+        })
+    }
+}
+
 struct PreparedScene {
     source: Arc<Scene>,
     tlas: Tlas,
     mask: Buffer,
+    geometry: Option<Geometry>,
 }
 
 pub(super) struct Tracer {
-    shapes: [Blas; 2],
+    shapes: Vec<Blas>,
     pipeline: ComputePipeline,
     params: Buffer,
     current: Option<PreparedScene>,
 }
 
 impl Tracer {
+    #[cfg(test)]
+    pub(super) fn tlas(&self) -> &Tlas {
+        &self.current.as_ref().unwrap().tlas
+    }
     pub(super) fn new(device: &RenderDevice, encoder: &mut CommandEncoder) -> Self {
         let raw = device.wgpu_device();
-        let shapes = [false, true].map(|tree| {
-            let data = vertices(tree);
+        let shapes = [
+            vertices(false),
+            vertices(true),
+            box_vertices(),
+            shadows::assets::billboards(),
+        ]
+        .into_iter()
+        .chain(shadows::assets::VOLUMES.iter().cloned())
+        .enumerate()
+        .map(|(i, data)| {
             let buffer = device.create_buffer_with_data(&BufferInitDescriptor {
                 label: Some("shore vertices"),
                 contents: &data,
@@ -107,7 +171,11 @@ impl Tracer {
                 vertex_count: data.len() as u32 / 12,
                 index_format: None,
                 index_count: None,
-                flags: AccelerationStructureGeometryFlags::OPAQUE,
+                flags: if i == 3 {
+                    AccelerationStructureGeometryFlags::empty()
+                } else {
+                    AccelerationStructureGeometryFlags::OPAQUE
+                },
             };
             let blas = raw.create_blas(
                 &CreateBlasDescriptor {
@@ -136,7 +204,8 @@ impl Tracer {
                 [],
             );
             blas
-        });
+        })
+        .collect();
         let shader = raw.create_shader_module(ShaderModuleDescriptor {
             label: Some("water ray query"),
             source: ShaderSource::Wgsl(
@@ -177,31 +246,84 @@ impl Tracer {
         device: &RenderDevice,
         encoder: &mut CommandEncoder,
         scene: &Arc<Scene>,
+        geometry: Option<Geometry>,
     ) {
         let mut tlas = device.wgpu_device().create_tlas(&CreateTlasDescriptor {
             label: Some("shore TLAS"),
-            max_instances: scene.objects.len().max(1) as u32,
+            max_instances: (scene.objects.len() * if geometry.is_some() { 2 } else { 1 }).max(1)
+                as u32,
             flags: AccelerationStructureFlags::empty(),
             update_mode: AccelerationStructureUpdateMode::Build,
         });
-        for (index, proxy) in scene.objects.iter().enumerate() {
+        let mut index = 0;
+        for proxy in &scene.objects {
+            if proxy.kind == Kind::Fern
+                && geometry.is_some_and(|g| g.mode == shadows::Mode::Hardware)
+            {
+                continue;
+            }
             let [x, y] = (proxy.tile.as_vec2() * 16. + 8.).to_array();
-            let (width, height) = match proxy.kind {
-                Kind::Tree => (10., crate::rendering::TREE_HEIGHT),
-                Kind::Rock => (9., crate::rendering::ROCK_HEIGHT),
-                Kind::Bank => (8., 4.),
+            let (width, height, material) = match proxy.kind {
+                Kind::Rock | Kind::Ridge => (9., crate::rendering::ROCK_HEIGHT, 2u32),
+                Kind::Bank => (8., 4., 3),
+                _ => (10., crate::rendering::TREE_HEIGHT, 1),
             };
-            // 24-bit custom index: material and two signed tile residues.
-            let tile = proxy.tile;
-            let id = ((proxy.kind as u32) << 20)
-                | ((tile.x as u32 & 1023) << 10)
-                | (tile.y as u32 & 1023);
+            let kind = proxy.kind as usize;
+            let id = (material << 20) | kind as u32;
+            if let Some(g) = geometry
+                && proxy.kind != Kind::Bank
+            {
+                let pivot = g.dimensions[kind];
+                let ax = x + (pivot.x - 0.5) * 16.;
+                let ay = y - (pivot.y - 0.5) * 16.;
+                let volume = g.mode == shadows::Mode::Volume
+                    || (g.mode == shadows::Mode::Billboard && proxy.kind == Kind::Ridge);
+                let (mesh, w, d, h, tx, ty, z) = if volume {
+                    let (w, d) = if proxy.kind == Kind::Ridge {
+                        (16., 16.)
+                    } else {
+                        (g.width, g.depth)
+                    };
+                    (
+                        4 + shadows::assets::volume_index(kind),
+                        w,
+                        d,
+                        pivot.z,
+                        ax - w * 0.5,
+                        ay - d * 0.5,
+                        0.,
+                    )
+                } else if g.mode == shadows::Mode::Billboard {
+                    (3, g.width, g.width, pivot.z, ax, ay, 0.)
+                } else {
+                    let (half, base) = if material == 1 {
+                        (6., height * 0.30)
+                    } else {
+                        (7., 0.)
+                    };
+                    (2, half, half, height - base, x, y, base)
+                };
+                tlas[index] = Some(TlasInstance::new(
+                    &self.shapes[mesh],
+                    [w, 0., 0., tx, 0., d, 0., ty, 0., 0., h, z],
+                    id | if volume { 256 } else { 0 },
+                    if volume { 3 } else { 2 },
+                ));
+                index += 1;
+                if volume {
+                    continue;
+                }
+            }
+            if proxy.kind == Kind::Fern {
+                continue;
+            }
             tlas[index] = Some(TlasInstance::new(
-                &self.shapes[usize::from(proxy.kind == Kind::Tree)],
+                &self.shapes[usize::from(material == 1)],
                 [width, 0., 0., x, 0., width, 0., y, 0., 0., height, 0.],
                 id,
-                255,
+                1,
             ));
+            index += 1;
         }
         encoder.build_acceleration_structures([], [&tlas]);
         let mask = device.create_buffer_with_data(&BufferInitDescriptor {
@@ -218,6 +340,7 @@ impl Tracer {
             source: scene.clone(),
             tlas,
             mask,
+            geometry,
         });
     }
 
@@ -266,4 +389,31 @@ impl Tracer {
         pass.set_bind_group(0, &bindings, &[]);
         pass.dispatch_workgroups(size.x.div_ceil(8), size.y.div_ceil(8), 1);
     }
+}
+
+fn box_vertices() -> Vec<u8> {
+    let corners: [[f32; 3]; 8] = [
+        [-1., -1., 0.],
+        [1., -1., 0.],
+        [1., 1., 0.],
+        [-1., 1., 0.],
+        [-1., -1., 1.],
+        [1., -1., 1.],
+        [1., 1., 1.],
+        [-1., 1., 1.],
+    ];
+    let faces = [
+        [0, 1, 2, 3],
+        [4, 5, 6, 7],
+        [0, 1, 5, 4],
+        [1, 2, 6, 5],
+        [2, 3, 7, 6],
+        [3, 0, 4, 7],
+    ];
+    faces
+        .into_iter()
+        .flat_map(|face| [0, 1, 2, 0, 2, 3].map(|i| corners[face[i]]))
+        .flatten()
+        .flat_map(f32::to_ne_bytes)
+        .collect()
 }
