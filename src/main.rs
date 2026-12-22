@@ -22,13 +22,21 @@ fn main() {
     let plugins = plugins.set(debug::log_plugin());
 
     app.add_plugins(plugins)
+        .add_plugins(rendering::WaterPlugin)
         .init_resource::<WorldConfig>()
         .init_resource::<Stream>()
         .add_systems(Startup, rendering::presentation::setup)
         .add_systems(Update, rendering::presentation::fit_canvas)
         .add_systems(Startup, rendering::load_tileset)
-        .add_systems(Update, (move_camera, stream_chunks).chain())
-        .add_systems(Update, rendering::animate_water);
+        .add_systems(
+            Update,
+            (
+                move_camera,
+                rendering::presentation::fit_floor,
+                stream_chunks,
+            )
+                .chain(),
+        );
     #[cfg(feature = "debug-tools")]
     app.add_plugins(debug::DebugPlugin);
     app.run();

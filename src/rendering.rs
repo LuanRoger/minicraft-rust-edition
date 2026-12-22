@@ -1,15 +1,20 @@
 mod atlas;
 pub mod presentation;
+pub mod reflection;
 pub use presentation::TerrainCamera;
 #[cfg(test)]
 mod tests;
 mod transitions;
+mod water;
 
 use crate::world::{Plant, SIDE};
 #[cfg(feature = "debug-tools")]
 pub use atlas::Tileset;
-pub use atlas::{ChunkRenderer, animate_water, load_tileset};
+pub use atlas::{ChunkRenderer, load_tileset};
 pub use transitions::tile_image;
+#[cfg(feature = "debug-tools")]
+pub use water::WaterView;
+pub use water::{FloorMaterial, WaterMaterial, WaterPlugin, WaterSettings, water_image};
 
 pub(crate) const TILE_SIZE: u32 = 16;
 pub(crate) const CHUNK_SIZE: f32 = SIDE as f32 * TILE_SIZE as f32;
@@ -28,6 +33,9 @@ const SAND_ON_GRASS: u16 = WATER_ON_SAND + 9;
 const WATER_ON_GRASS: u16 = SAND_ON_GRASS + 4;
 const PLANTS: u16 = WATER_ON_GRASS + 9;
 const WHITE: u16 = PLANTS + 7 * 4;
+// Frame zero stays at WATER so the existing packed shore indices stay valid.
+const EXTRA_FRAMES: u16 = WHITE + 1;
+const ATLAS_LAYERS: u16 = EXTRA_FRAMES + 7 * 4;
 
 fn plant_layer(plant: Plant) -> u16 {
     PLANTS

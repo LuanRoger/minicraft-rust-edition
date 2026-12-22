@@ -3,7 +3,7 @@ mod generation;
 mod tests;
 mod vegetation;
 
-pub use generation::generate;
+pub use generation::{generate, generate_with_neighbors};
 use std::{fmt, ops::RangeInclusive};
 
 pub const SIDE: i32 = 64;

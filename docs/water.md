@@ -1,7 +1,7 @@
 # Minicraft Rust Edition — Water Implementation Plan
 
-**Status:** Proposed  
-**Scope:** Water rendering and reflection experiments  
+**Status:** Stage 2 complete; shoreline foam and coastal waves are next\
+**Scope:** Water rendering and reflection experiments\
 **Prerequisite:** A working, streamable terrain with continuous elevation data and pixel-perfect rendering.
 
 ## 1. Objective
@@ -83,23 +83,27 @@ The initial chunk configuration is 64 × 64 tiles, with a nominal tile size of 1
 
 ### Stage 0 — Baseline and compatibility
 
-- [ ] Inspect the existing terrain data, chunk renderer, camera, Bevy version and resolved wgpu version.
-- [ ] Confirm how water tiles, elevation, atlas sampling and chunk boundaries are currently represented.
-- [ ] Record a fixed world seed, camera path and baseline release-build performance.
-- [ ] Verify native GPU adapter/backend selection and experimental ray-query support against the actual dependency versions. Run the compatibility spike described in Stage 5 early, in isolation, to discover blockers before designing the final reflection pass.
-- [ ] Preserve the current terrain renderer as a comparison baseline.
+- [x] Inspect the existing terrain data, chunk renderer, camera, Bevy version and resolved wgpu version.
+- [x] Confirm how water tiles, elevation, atlas sampling and chunk boundaries are currently represented.
+- [x] Record a fixed world seed, camera path and baseline release-build performance.
+- [x] Verify native GPU adapter/backend selection and experimental ray-query support against the actual dependency versions. Run the compatibility spike described in Stage 5 early, in isolation, to discover blockers before designing the final reflection pass.
+- [x] Preserve the current terrain renderer as a comparison baseline.
 
 Deliverable: baseline screenshots and timing data, plus a documented rendering and ray-tracing compatibility decision.
 
+See the [Stage 0 results](experiments/water-baseline.md).
+
 ### Stage 1 — Water geometry and depth-based shading
 
-- [ ] Derive the water mask and depth from each generated chunk.
-- [ ] Upload the derived fields with an appropriate texture format (e.g. packed normalized channels, or float depth if precision requires it). Sample categorical masks with nearest filtering.
-- [ ] Render a water layer using a chunk mesh and a custom 2D material, or an equivalent supported extension of the existing renderer.
-- [ ] Exclude dry tiles using the water mask or geometry. Avoid drawing the original opaque water sprite twice.
-- [ ] Add shallow, intermediate and deep colors, with optional depth-dependent absorption of the floor color.
-- [ ] Provide a simple original or authorized underwater substrate where the generator does not yet supply one. Do not imply that transparent water can reveal nonexistent terrain.
-- [ ] Keep textures and meshes synchronized with chunk creation, regeneration and unload.
+- [x] Derive the water mask and depth from each generated chunk.
+- [x] Upload the derived fields with an appropriate texture format (e.g. packed normalized channels, or float depth if precision requires it). Sample categorical masks with nearest filtering.
+- [x] Render a water layer using a chunk mesh and a custom 2D material, or an equivalent supported extension of the existing renderer.
+- [x] Exclude dry tiles using the water mask or geometry. Avoid drawing the original opaque water sprite twice.
+- [x] Add shallow, intermediate and deep colors, with optional depth-dependent absorption of the floor color.
+- [x] Provide a simple original or authorized underwater substrate where the generator does not yet supply one. Do not imply that transparent water can reveal nonexistent terrain.
+- [x] Keep textures and meshes synchronized with chunk creation, regeneration and unload.
+
+See [depth shading](terrain.md#water-depth) and [Stage 1 measurements](benchmark/water.md#water-depth-shading).
 
 Visual direction: shallow water is lighter and reveals more of the floor; deeper water is darker and more opaque. Use a limited palette or quantized color ramp rather than a continuous photographic gradient.
 
@@ -107,12 +111,14 @@ Acceptance: water classification matches terrain, there are no dry-cell spills o
 
 ### Stage 2 — Animated surface and pixel-perfect motion
 
-- [ ] Sample two or three world-space directional waves with different frequencies and speeds.
-- [ ] Derive a normal from the wave gradient. Use a common surface normal for highlights, refraction and later reflection directions.
-- [ ] Animate in the shader using a shared time value rather than updating entities or textures every frame.
-- [ ] Expose wave amplitude, speed, frequency and direction.
-- [ ] Quantize effect sampling to the logical world-pixel grid; optionally quantize time for a stepped retro animation.
-- [ ] Add restrained directional specular highlights using a configurable light direction, intensity and roughness proxy.
+- [x] Sample two or three world-space directional waves with different frequencies and speeds.
+- [x] Derive a normal from the wave gradient. Use a common surface normal for highlights, refraction and later reflection directions.
+- [x] Animate in the shader using a shared time value rather than updating entities or textures every frame.
+- [x] Expose wave amplitude, speed, frequency and direction.
+- [x] Quantize effect sampling to the logical world-pixel grid; optionally quantize time for a stepped retro animation.
+- [x] Add restrained directional specular highlights using a configurable light direction, intensity and roughness proxy.
+
+See [water motion](terrain.md#water-motion) and [Stage 2 measurements](benchmark/water.md#water-motion).
 
 A simple starting model is a sum of sine waves evaluated in world coordinates. Do not implement FFT oceans, fluid solvers or geometric wave displacement in the first pass.
 
@@ -120,13 +126,15 @@ Acceptance: waves move consistently across the entire surface, without phase res
 
 ### Stage 3 — Shoreline, foam and coastal waves
 
-- [ ] Compute a signed or unsigned distance field from the water/land mask. A truncated distance-to-shore field is sufficient for the first version.
-- [ ] Sample a neighbor halo at least as wide as the maximum effect radius, plus any interpolation/gradient margin. Use deterministic generation or available neighbors; do not treat unloaded neighbors as land.
-- [ ] Begin with a CPU distance transform on chunk generation (prefer an exact Euclidean distance transform or compare a simpler bounded transform).
-- [ ] Store the distance in tile or world-pixel units and upload it alongside depth.
-- [ ] Generate a narrow foam band on the wet side of the boundary using distance, world-space noise and animated pulses.
-- [ ] Add coastal waves propagating toward the shore using the same distance field.
-- [ ] Fade or reduce wave amplitude in shallow water if visually desirable.
+- [x] Compute unsigned Euclidean distance to dry tile squares, capped at four tiles.
+- [x] Sample a deterministic five-tile halo including the interpolation margin.
+- [x] Run the bounded CPU distance transform on chunk workers.
+- [x] Upload distance in normalized tile units alongside depth.
+- [x] Generate wet-side foam with world-space noise and animated pulses.
+- [x] Propagate coastal waves toward shore using the same distance field.
+- [x] Keep surface amplitude consistent in shallows; fade coastal waves by distance to shore.
+
+See [shoreline design](terrain.md#shoreline) and [Stage 3 measurements](benchmark/water.md#water-shoreline).
 
 Distance calculation and water depth are separate concepts: a deep lake can have steep banks, and a shallow area can be far from shore. Do not substitute one field for the other.
 
@@ -134,14 +142,120 @@ If tile-resolution distance looks blocky, test a higher-resolution field, a smoo
 
 Acceptance: foam follows coastlines, including diagonal and concave boundaries, remains stable while streaming chunks, and never forms artificial lines at chunk edges.
 
+### Phase 3.5 — Water visual refinement
+
+See [depth and motion](terrain.md#water-depth), [visual comparisons and timings](benchmark/water.md#water-visual-refinement).
+
+#### Depth shading
+
+- [x] **Remove discrete depth color bands.** Use the continuous depth value
+  when calculating the water color. Keep pixel-grid sampling for spatial
+  consistency, but do not quantize depth into a fixed number of color bands.
+
+- [x] **Implement continuous depth-based light absorption.** Experiment with
+  exponential attenuation using the water depth and configurable RGB
+  absorption coefficients. Blend the visible underwater floor toward a
+  water color as depth increases. Perform color calculations in linear space.
+
+- [x] **Reduce shallow-to-deep color contrast.** Tune the shallow-water tint,
+  deep-water color, and absorption coefficients together. Start with a
+  narrower range of brightness and saturation, then compare the result across
+  multiple bodies of water.
+
+- [x] **Preserve pixel-perfect spatial sampling.** Evaluate the final effect
+  on the existing logical pixel grid and keep nearest-neighbor sampling for
+  the pixel-art atlas. Allow depth values and lighting calculations to remain
+  continuous internally.
+
+- [x] **Verify depth interpolation across chunk boundaries.** Sample the
+  continuous depth field smoothly using the existing one-tile border. Keep the
+  water mask and shoreline cutouts separate from depth interpolation to avoid
+  color leaking onto land. Inspect wet/dry boundaries and adjacent chunks,
+  including when neighboring chunks are unloaded.
+
+#### Surface motion
+
+- [x] **Reduce directional sine wave influence.** Lower the amplitude of the
+  current waves and compare their contribution independently. Keep their
+  world-space coordinates and shared clock so the surface remains stable when
+  the camera moves.
+
+- [x] **Experiment with multi-scale surface variation.** Add one or two subtle
+  procedural noise layers at different scales and speeds. Use them to perturb
+  the wave slopes or surface normals, and compare the visual result against
+  the existing sine-wave model before choosing a default.
+
+- [x] **Break repetitive wave interference patterns.** Test a small
+  world-space distortion of the wave sampling coordinates, or vary wave
+  directions and frequencies. Keep the distortion continuous across chunks
+  and avoid excessive motion.
+
+- [x] **Reduce specular highlight intensity.** Expose highlight intensity and
+  the parameter controlling its width. Adjust both while viewing shallow and
+  deep water, so highlights do not appear as bright objects floating above the
+  surface.
+
+- [x] **Investigate the moving oval patterns.** Compare the surface with the
+  atlas animation, wave normals, and specular highlights enabled individually.
+  Use the comparison to identify the source of the shapes before replacing
+  any part of the shader.
+
+#### Debug tools
+
+- [x] **Toggle atlas animation.** Add a control that switches between the
+  animated atlas and a fixed frame without rebuilding textures.
+
+- [x] **Toggle procedural surface animation.** Allow the wave time to be
+  paused independently from the atlas animation. Preserve the current wave
+  phase when pausing.
+
+- [x] **Toggle specular highlights.** Add a switch that removes the specular
+  contribution while leaving depth shading and surface motion available.
+
+- [x] **Toggle depth absorption.** Provide a comparison mode that disables
+  depth-based attenuation while keeping the water mask and other effects.
+
+- [x] **Adjust absorption coefficients.** Expose the RGB coefficients and
+  relevant depth range in the existing Water debug panel. Apply changes to
+  the material without regenerating chunks.
+
+- [x] **Preview surface normals.** Add a debug view that maps the normal
+  components to RGB, making large gradients, repeated shapes, and seams
+  visible.
+
+- [x] **Compare shading models.** Keep a temporary switch between the
+  existing banded model and the continuous model. Use the same seed, camera
+  position, and lighting settings for comparison.
+
+#### Validation
+
+- [x] **Inspect depth transitions.** Verify that shallow water gradually
+  becomes deeper without prominent nested color bands or visible seams.
+
+- [x] **Inspect surface motion.** Check that highlights appear subtle and
+  irregular during motion, without repeated oval shapes dominating the lake.
+
+- [x] **Repeat the camera stability test.** With animation paused, move the
+  camera across chunk boundaries and compare aligned overlapping pixels.
+  Investigate any changes introduced by the new shader.
+
+- [x] **Check representative scenes.** Compare narrow rivers, small ponds,
+  large lakes, diagonal shorelines, and areas crossing chunk boundaries.
+
+- [x] **Record a baseline before Phase 4.** Save screenshots or a short
+  recording and measure frame time with identical settings before and after
+  the refinement.
+
 ### Stage 4 — Refraction and optional caustics
 
-- [ ] Produce a pre-water scene texture containing the underwater floor and eligible background layers. If the floor is shaded directly in the water material, retain that as the simpler comparison.
-- [ ] Sample the scene/floor with UV offsets derived from water normals, scaled by depth and refraction strength.
-- [ ] Reject or clamp displaced samples that cross the shoreline; use the undistorted sample when necessary.
-- [ ] Render water after the source texture is complete, using a distinct output attachment. Never sample from the same attachment currently being written.
-- [ ] Add optional caustic-like light patterns on the floor, fading with depth. A procedural approximation is sufficient; label it as such.
-- [ ] Quantize offsets and sampling to the virtual pixel grid, using nearest filtering for pixel-art textures.
+- [x] Produce a pre-water scene texture containing the underwater floor and eligible background layers. If the floor is shaded directly in the water material, retain that as the simpler comparison.
+- [x] Sample the scene/floor with UV offsets derived from water normals, scaled by depth and refraction strength.
+- [x] Reject or clamp displaced samples that cross the shoreline; use the undistorted sample when necessary.
+- [x] Render water after the source texture is complete, using a distinct output attachment. Never sample from the same attachment currently being written.
+- [x] Add optional caustic-like light patterns on the floor, fading with depth. A procedural approximation is sufficient; label it as such.
+- [x] Quantize offsets and sampling to the virtual pixel grid, using nearest filtering for pixel-art textures.
+
+See [refraction design](terrain.md#refraction) and [Stage 4 measurements](benchmark/water.md#water-refraction).
 
 Use the existing camera/render-to-texture approach where possible. A custom render pass is justified when explicit scene-color access or reflection composition requires it. Adapt the relevant Bevy 2D render schedule rather than copying a 3D example verbatim.
 
@@ -153,12 +267,12 @@ This is an explicit technical experiment, not a euphemism for screen-space refle
 
 #### 5.1 Compatibility spike (run early)
 
-- [ ] Check the pinned Bevy/wgpu versions for experimental ray query, acceleration-structure APIs and shader support.
-- [ ] Determine whether the feature can be enabled through the existing renderer's device initialization. Request it only on supported adapters; adapter support alone does not mean it is enabled on the logical device.
-- [ ] Start with Vulkan if supported by the target dependency versions. Verify the actual adapter and driver. The user's RTX 5060 is a useful test target, but hardware branding alone is not proof of API compatibility.
-- [ ] Build an isolated one-ray/one-triangle test using a bottom-level acceleration structure (BLAS), a top-level acceleration structure (TLAS), and shader ray queries.
-- [ ] Validate hit/miss colors, intersection distance and object identity before integrating any art.
-- [ ] Record the exact crate versions, enabled features, backend and testing results. If the existing Bevy version cannot expose the required APIs, evaluate a compatible isolated prototype or a deliberate dependency upgrade; do not silently replace the renderer or create an unrelated GPU device with inaccessible render targets.
+- [x] Check the pinned Bevy/wgpu versions for experimental ray query, acceleration-structure APIs and shader support.
+- [x] Determine whether the feature can be enabled through the existing renderer's device initialization. Request it only on supported adapters; adapter support alone does not mean it is enabled on the logical device.
+- [x] Start with Vulkan if supported by the target dependency versions. Verify the actual adapter and driver. The user's RTX 5060 is a useful test target, but hardware branding alone is not proof of API compatibility.
+- [x] Build an isolated one-ray/one-triangle test using a bottom-level acceleration structure (BLAS), a top-level acceleration structure (TLAS), and shader ray queries.
+- [x] Validate hit/miss colors, intersection distance and object identity before integrating any art.
+- [x] Record the exact crate versions, enabled features, backend and testing results.
 
 Recent wgpu documentation exposes experimental ray queries on native Vulkan. APIs and backend support vary by release. Bevy's Solari example provides useful reference for 3D ray-tracing integration; it is not a drop-in 2D reflection solution.
 
@@ -166,11 +280,11 @@ Recent wgpu documentation exposes experimental ray queries on native Vulkan. API
 
 The game remains 2D. A hidden 2.5D representation gives the rays something geometrically meaningful to intersect.
 
-- [ ] Define a consistent coordinate mapping: game world X/Y maps to a horizontal plane, with a separate height axis.
-- [ ] Represent a limited set of nearby shore elements (rocks, vegetation, raised banks) as simple textured vertical quads, crossed billboards or low-poly proxy meshes with explicit heights.
-- [ ] Maintain stable material/object identifiers and texture coordinates for hit shading. If alpha-cutout sprites are used, handle alpha in the supported ray-query path or use solid geometry proxies initially.
-- [ ] Build reusable BLAS for repeated proxy types; update TLAS instances when relevant chunks load/unload or objects change. Avoid rebuilding static geometry every frame.
-- [ ] Limit the reflection scene to nearby chunks plus a buffer around the camera. Do not inject proxies into the visible 2D terrain pass.
+- [x] Define a consistent coordinate mapping: game world X/Y maps to a horizontal plane, with a separate height axis.
+- [x] Represent nearby rocks, tall vegetation and raised banks with crossed opaque geometry and explicit heights.
+- [x] Maintain stable material/object identifiers and use barycentric coordinates for solid proxy shading.
+- [x] Build reusable BLAS for repeated proxy types; update TLAS instances when relevant chunks load/unload or objects change. Avoid rebuilding static geometry every frame.
+- [x] Limit the reflection scene to nearby chunks plus a buffer around the camera. Do not inject proxies into the visible 2D terrain pass.
 
 Begin with one recognizable asymmetric object and a fixed water patch before integrating procedural chunks.
 
@@ -193,6 +307,9 @@ Run the reflection pass before the water composition and after acceleration stru
 
 #### 5.4 Reflection modes
 
+Implemented in [hardware reflections](terrain.md#hardware-reflections).
+See [GPU checks and measurements](benchmark/water.md#water-reflections).
+
 | Mode | Behavior |
 | --- | --- |
 | Off | Depth, waves, foam and refraction still function |
@@ -205,11 +322,22 @@ Acceptance: the ray-query mode returns real geometry hits and changes when a pro
 
 ### Stage 6 — Presentation and quality controls
 
-- [ ] Preserve the current logical resolution, nearest-neighbor presentation and integer scaling.
-- [ ] Use world-space pixel quantization for wave normals, foam and refraction; evaluate independent reflection resolution.
-- [ ] Make effects composable and independently toggleable.
-- [ ] Keep subtle color transitions consistent with the terrain palette.
-- [ ] Evaluate bloom only for selected highlights, preferably after pixel-grid composition if a smoother effect is desired. Keep it optional; a full lighting system belongs to a later milestone.
+- [x] Preserve the current logical resolution, nearest-neighbor presentation and integer scaling.
+- [x] Use world-space pixel quantization for wave normals, foam and refraction; evaluate independent reflection resolution.
+- [x] Make effects composable and independently toggleable.
+- [x] Keep the continuous depth palette and original land cutouts.
+- [x] Evaluate optional bloom on selected glints. Keep the tested water-only glow off by default.
+
+See [water quality controls](terrain.md#water-quality-controls),
+[inspection views](experiments/water-inspection.png) and
+[glow measurements](benchmark/water.md#water-presentation).
+
+After comparison, the retained build uses smooth waves, continuous depth and
+pixel-grid presentation. The depth-band comparison, 12/24 Hz motion and
+glint glow were removed. Hardware reflections use half resolution, selectable
+alongside Environment and Off in the debug menu. Full and quarter resolution,
+direct presentation and the previous launch flags remain part of the historical
+benchmark record.
 
 ## 4. Debug and diagnostics
 
@@ -249,13 +377,13 @@ These are suggested starting points, not finalized artistic requirements or meas
 
 ### Correctness
 
-- [ ] Unit test depth mapping, mask handling and distance-field behavior for simple shore shapes.
-- [ ] Test the same chunk regenerated with different loading order and the same seed/configuration.
-- [ ] Test negative coordinates, diagonal shores, entirely wet/dry chunks and neighboring chunks with different load/unload order.
-- [ ] Move the camera across boundaries and inspect wave phase, foam, reflections and refraction.
-- [ ] Test different window sizes and integer scaling; verify stable pixel edges.
-- [ ] Test reflection mode fallback when the device feature is unavailable.
-- [ ] Run formatting, lint and tests. Check native builds with and without `debug-tools`.
+- [x] Unit test depth mapping, mask handling and distance-field behavior for simple shore shapes.
+- [x] Test the same chunk regenerated with different loading order and the same seed/configuration.
+- [x] Test negative coordinates, diagonal shores, entirely wet/dry chunks and neighboring chunks with different load/unload order.
+- [x] Move the camera across boundaries and inspect wave phase, foam, reflections and refraction.
+- [x] Test different window sizes and integer scaling; verify stable pixel edges.
+- [x] Test reflection mode fallback when the device feature is unavailable.
+- [x] Run formatting, lint and tests. Check native builds with and without `debug-tools`.
 
 ### Benchmark protocol
 
@@ -275,14 +403,14 @@ Use 60 FPS (16.67 ms per frame) as an initial reference target on the selected t
 
 ## 7. Milestone completion criteria
 
-- [ ] Water integrates with the existing deterministic, streamed terrain.
-- [ ] Shallow and deep water are distinguishable, with stable waves and shore effects.
-- [ ] Refraction and subtle highlights preserve pixel-art readability.
-- [ ] Hardware ray-query reflections are demonstrated on a supported configuration, or the compatibility blocker and isolated experiment results are explicitly documented as an unresolved objective.
-- [ ] Normal gameplay rendering remains functional with reflections disabled or unsupported.
-- [ ] All water effects can be inspected and tuned using the optional debug tools.
-- [ ] Performance and visual comparisons are recorded with reproducible conditions in project documentation.
-- [ ] No player, general-purpose particle system or full fluid simulation is required.
+- [x] Water integrates with the existing deterministic, streamed terrain.
+- [x] Shallow and deep water are distinguishable, with stable waves and shore effects.
+- [x] Refraction and subtle highlights preserve pixel-art readability.
+- [x] Hardware ray-query reflections demonstrated on native NVIDIA Vulkan with an off-screen tree and streamed terrain.
+- [x] Normal gameplay rendering remains functional with reflections disabled or unsupported.
+- [x] Water effects can be inspected and tuned using the optional debug tools.
+- [x] Performance and visual comparisons are recorded with reproducible conditions in project documentation.
+- [x] No player, general-purpose particle system or full fluid simulation is required.
 
 After this milestone, continue with ambient particles. Later, the character controller and interaction systems can emit local ripple/splash events to extend the water renderer without replacing it.
 

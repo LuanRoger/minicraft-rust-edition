@@ -11,18 +11,15 @@ use image::RgbaImage;
 pub struct Tileset {
     mesh: Handle<Mesh>,
     image: Handle<Image>,
-    water_frames: Vec<Vec<u8>>,
-    frame: usize,
 }
 
 impl Tileset {
     #[cfg(feature = "debug-tools")]
     pub(crate) fn cpu_pixel_bytes(&self, images: &Assets<Image>) -> usize {
-        let atlas = images
+        images
             .get(&self.image)
             .and_then(|image| image.data.as_ref())
-            .map_or(0, Vec::capacity);
-        atlas + self.water_frames.iter().map(Vec::capacity).sum::<usize>()
+            .map_or(0, Vec::capacity)
     }
 }
 
@@ -30,17 +27,58 @@ impl Tileset {
 pub struct ChunkRenderer<'w> {
     tileset: Res<'w, Tileset>,
     materials: ResMut<'w, Assets<TilemapChunkMaterial>>,
+    water: ResMut<'w, Assets<WaterMaterial>>,
+    floors: ResMut<'w, Assets<FloorMaterial>>,
+    target: Res<'w, presentation::FloorTarget>,
+    reflections: Res<'w, reflection::Frame>,
+    settings: Res<'w, WaterSettings>,
     images: ResMut<'w, Assets<Image>>,
 }
 
 impl ChunkRenderer<'_> {
-    pub fn chunk(&mut self, tiles: Image) -> (Mesh2d, MeshMaterial2d<TilemapChunkMaterial>) {
+    pub fn spawn(
+        &mut self,
+        commands: &mut Commands,
+        origin: Vec2,
+        tiles: Image,
+        field: Option<Image>,
+    ) -> Entity {
+        let tile_data = self.images.add(tiles);
         let material = self.materials.add(TilemapChunkMaterial {
             alpha_mode: default(),
             tileset: self.tileset.image.clone(),
-            tile_data: self.images.add(tiles),
+            tile_data: tile_data.clone(),
         });
-        (Mesh2d(self.tileset.mesh.clone()), MeshMaterial2d(material))
+        let mesh = Mesh2d(self.tileset.mesh.clone());
+        let mut chunk = commands.spawn((
+            mesh.clone(),
+            MeshMaterial2d(material),
+            Transform::from_translation(origin.extend(0.)),
+        ));
+        if let Some(field) = field {
+            let field = self.images.add(field);
+            let floor = self.floors.add(FloorMaterial {
+                field: field.clone(),
+                tiles: tile_data.clone(),
+                atlas: self.tileset.image.clone(),
+                sand: SAND.into(),
+            });
+            let water = self.water.add(WaterMaterial {
+                reflection: self.reflections.target.clone(),
+                field,
+                floor: self.target.image.clone(),
+                tiles: tile_data,
+                atlas: self.tileset.image.clone(),
+                surface: self.settings.uniform(),
+            });
+            chunk.with_child((mesh.clone(), MeshMaterial2d(water), Transform::default()));
+            chunk.with_child((
+                mesh,
+                MeshMaterial2d(floor),
+                bevy::camera::visibility::RenderLayers::layer(presentation::FLOOR_LAYER),
+            ));
+        }
+        chunk.id()
     }
 }
 
@@ -61,20 +99,25 @@ macro_rules! sheet {
 
 // Store each 8x8 region as one texture array layer, filling border cutouts.
 fn layers(sheet: &RgbaImage, ground: &RgbaImage) -> Vec<u8> {
+    composite(sheet, ground, false)
+}
+
+fn composite(sheet: &RgbaImage, ground: &RgbaImage, mark_land: bool) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(sheet.as_raw().len());
     for row in 0..sheet.height() / HALF {
         for col in 0..sheet.width() / HALF {
             for y in 0..HALF {
                 for x in 0..HALF {
-                    let pixel = sheet.get_pixel(col * HALF + x, row * HALF + y);
-                    let pixel = if pixel[3] == 0 {
-                        ground.get_pixel(
+                    let mut pixel = *sheet.get_pixel(col * HALF + x, row * HALF + y);
+                    if pixel[3] == 0 {
+                        pixel = *ground.get_pixel(
                             x + HALF * u32::from(col == 2),
                             y + HALF * u32::from(row == 2),
-                        )
-                    } else {
-                        pixel
-                    };
+                        );
+                        if mark_land {
+                            pixel[3] = 0;
+                        }
+                    }
                     bytes.extend_from_slice(&pixel.0);
                 }
             }
@@ -83,15 +126,16 @@ fn layers(sheet: &RgbaImage, ground: &RgbaImage) -> Vec<u8> {
     bytes
 }
 
-pub(super) fn build_tileset() -> Result<(Image, Vec<Vec<u8>>)> {
+pub(super) fn build_tileset() -> Result<Image> {
     let dirt = sheet!("dirt", 16, 16);
     let water = layers(&sheet!("water", 16, 128), &dirt);
-    let water_frames: Vec<_> = water.chunks(16 * 16 * 4).map(<[u8]>::to_vec).collect();
     let layer_bytes = (HALF * HALF * 4) as usize;
-    let mut data = Vec::with_capacity(usize::from(WHITE + 1) * layer_bytes);
-    data.extend_from_slice(&water_frames[0]);
+    let (first_frame, extra_frames) = water.split_at(4 * layer_bytes);
+    let mut data = Vec::with_capacity(usize::from(ATLAS_LAYERS) * layer_bytes);
+    data.extend_from_slice(first_frame);
+    let water_border = sheet!("water_border", 24, 24);
+    data.extend(composite(&water_border, &dirt, true));
     for sheet in [
-        sheet!("water_border", 24, 24),
         sheet!("grass", 16, 16),
         sheet!("grass_border", 24, 24),
         sheet!("sand", 16, 16),
@@ -113,9 +157,9 @@ pub(super) fn build_tileset() -> Result<(Image, Vec<Vec<u8>>)> {
     data.extend(layers(&rock_corners, &dirt));
     let sand = sheet!("sand", 16, 16);
     let grass = sheet!("grass", 16, 16);
-    data.extend(layers(&sheet!("water_border", 24, 24), &sand));
+    data.extend(composite(&water_border, &sand, true));
     data.extend_from_slice(&layers(&sand_border, &grass)[..4 * layer_bytes]);
-    data.extend(layers(&sheet!("water_border", 24, 24), &grass));
+    data.extend(composite(&water_border, &grass, true));
     for (plant, mut ground, sprite) in [
         (Plant::Oak, grass.clone(), sheet!("oak", 16, 16)),
         (Plant::Birch, grass.clone(), sheet!("birch", 16, 16)),
@@ -130,24 +174,25 @@ pub(super) fn build_tileset() -> Result<(Image, Vec<Vec<u8>>)> {
         data.extend(layers(&ground, &dirt));
     }
     data.extend([255; (HALF * HALF * 4) as usize]);
+    data.extend_from_slice(extra_frames);
     let image = Image::new(
         Extent3d {
             width: HALF,
             height: HALF,
-            depth_or_array_layers: u32::from(WHITE + 1),
+            depth_or_array_layers: u32::from(ATLAS_LAYERS),
         },
         TextureDimension::D2,
         data,
         TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
+        RenderAssetUsages::RENDER_WORLD,
     );
-    Ok((image, water_frames))
+    Ok(image)
 }
 
 #[test]
 fn oriented_sand_matches_every_authored_border_pixel() -> Result {
     use bevy::sprite_render::TileOrientation;
-    let (atlas, _) = build_tileset().unwrap();
+    let atlas = build_tileset().unwrap();
     let pixels = atlas.data.unwrap();
     let sheet = sheet!("sand_border", 24, 24);
     for (base, ground) in [
@@ -178,30 +223,10 @@ pub fn load_tileset(
     mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) -> Result {
-    let (image, water_frames) = build_tileset()?;
+    let image = build_tileset()?;
     commands.insert_resource(Tileset {
         mesh: meshes.add(Rectangle::new(CHUNK_SIZE, CHUNK_SIZE)),
         image: images.add(image),
-        water_frames,
-        frame: 0,
     });
     Ok(())
-}
-
-pub fn animate_water(
-    time: Res<Time>,
-    mut tileset: ResMut<Tileset>,
-    mut images: ResMut<Assets<Image>>,
-) {
-    // water.png.json specifies 10 ticks per frame at 60 ticks per second.
-    let frame = (time.elapsed_secs_f64() * 6.0) as usize % tileset.water_frames.len();
-    if frame != tileset.frame {
-        tileset.frame = frame;
-        let pixels = &tileset.water_frames[frame];
-        if let Some(mut image) = images.get_mut(&tileset.image)
-            && let Some(data) = image.data.as_mut()
-        {
-            data[..pixels.len()].copy_from_slice(pixels);
-        }
-    }
 }

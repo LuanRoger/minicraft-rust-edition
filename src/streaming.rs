@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 const MAX_PENDING: usize = 4;
-const RADIUS: i32 = 2;
+pub(crate) const RADIUS: i32 = 2;
 const CAPACITY: usize = (2 * RADIUS + 1).pow(2) as usize;
 pub(crate) const CAMERA_LIMIT: f32 = (world::CHUNK_LIMIT - RADIUS) as f32 * CHUNK_SIZE;
 
@@ -36,8 +36,10 @@ pub(crate) struct Stream {
 }
 
 struct PreparedChunk {
+    shore: rendering::reflection::Shore,
     chunk: world::Chunk,
     tiles: Image,
+    water: Option<Image>,
     #[cfg(feature = "debug-tools")]
     elapsed: Duration,
 }
@@ -45,13 +47,21 @@ struct PreparedChunk {
 fn prepare(config: WorldConfig, position: IVec2) -> Result<PreparedChunk, world::GenerationError> {
     #[cfg(feature = "debug-tools")]
     let start = Instant::now();
-    let chunk = world::generate(&config.settings, position.x, position.y)?;
+    let (chunk, neighbor) =
+        world::generate_with_neighbors(&config.settings, position.x, position.y)?;
     #[cfg(feature = "debug-tools")]
     let elapsed = start.elapsed();
     let tiles = rendering::tile_image(&chunk, config.elevation_view);
+    let water = if config.elevation_view {
+        None
+    } else {
+        rendering::water_image(&chunk, config.settings.thresholds[1], neighbor)
+    };
     Ok(PreparedChunk {
+        shore: rendering::reflection::Shore::new(&chunk, position),
         chunk,
         tiles,
+        water,
         #[cfg(feature = "debug-tools")]
         elapsed,
     })
@@ -123,12 +133,8 @@ impl Stream {
                 }
             };
             let origin = (p.as_vec2() + 0.5) * CHUNK_SIZE;
-            let entity = commands
-                .spawn((
-                    renderer.chunk(ready.tiles),
-                    Transform::from_translation(origin.extend(0.0)),
-                ))
-                .id();
+            let entity = renderer.spawn(commands, origin, ready.tiles, ready.water);
+            commands.entity(entity).insert(ready.shore);
             self.loaded.insert(p, (entity, ready.chunk));
             self.generated += 1;
             #[cfg(feature = "debug-tools")]

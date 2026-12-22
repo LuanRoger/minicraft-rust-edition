@@ -124,9 +124,8 @@ fn quadrant(chunk: &Chunk, x: i32, y: i32, dx: i32, dy: i32, rock_mask: u8) -> T
         }
     };
     let mut tile = TileData::from_tileset_index(index);
-    if terrain == Terrain::DeepWater {
-        tile.color = Color::srgb(0.72, 0.75, 0.82);
-    }
+    // The water pass reads the same packed layer index, including shore cutouts.
+    tile.visible = base != WATER;
     tile
 }
 

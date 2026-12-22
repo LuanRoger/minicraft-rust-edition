@@ -1,6 +1,6 @@
 use crate::{
     Stream,
-    rendering::{CHUNK_TILE_TEXTURE, Tileset},
+    rendering::{CHUNK_TILE_TEXTURE, Tileset, WaterMaterial},
     world,
 };
 use bevy::{
@@ -16,6 +16,7 @@ pub(super) struct MemoryAssets<'w, 's> {
     chunks: Query<'w, 's, &'static MeshMaterial2d<TilemapChunkMaterial>>,
     tileset: Res<'w, Tileset>,
     materials: Res<'w, Assets<TilemapChunkMaterial>>,
+    water: Res<'w, Assets<WaterMaterial>>,
     images: Res<'w, Assets<Image>>,
 }
 
@@ -55,6 +56,15 @@ impl MemoryAssets<'_, '_> {
             }
         }
 
+        for (_, water) in self.water.iter() {
+            if let Some(pixels) = self
+                .images
+                .get(&water.field)
+                .and_then(|image| image.data.as_ref())
+            {
+                texture_pixels += pixels.capacity();
+            }
+        }
         let shared_pixels = self.tileset.cpu_pixel_bytes(&self.images);
         let interior = stream.loaded.len()
             * (world::SIDE * world::SIDE) as usize
@@ -79,7 +89,7 @@ impl MemoryAssets<'_, '_> {
             kib(texture_pixels)
         ));
         ui.label(format!(
-            "Shared atlas and water frames: {}",
+            "Atlas pixels awaiting upload: {}",
             kib(shared_pixels)
         ));
         let chunk_images = self
@@ -92,6 +102,8 @@ impl MemoryAssets<'_, '_> {
             self.materials.len(),
         ))
         .on_hover_text("Counts in Bevy's asset stores, including assets awaiting deferred cleanup. They do not measure GPU memory.");
+        ui.label(format!("Water layers: {} live materials", self.water.len()))
+            .on_hover_text("One mask/depth texture per wet chunk. The mesh, tile indices and atlas are shared.");
         ui.small("Buffer sizes exclude pending tasks, allocator overhead and GPU memory.");
     }
 }

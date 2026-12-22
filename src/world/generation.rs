@@ -41,6 +41,16 @@ impl Ground {
 /// Generates a chunk, rejecting invalid settings or coordinates outside
 /// `-CHUNK_LIMIT..=CHUNK_LIMIT` before sampling.
 pub fn generate(settings: &Settings, x: i32, y: i32) -> Result<Chunk, GenerationError> {
+    generate_with_neighbors(settings, x, y).map(|(chunk, _)| chunk)
+}
+
+/// Also returns a terrain sampler for wider margins. Coordinates are signed
+/// tile offsets from the chunk origin, bounded to keep global arithmetic safe.
+pub fn generate_with_neighbors(
+    settings: &Settings,
+    x: i32,
+    y: i32,
+) -> Result<(Chunk, impl Fn(i16, i16) -> Terrain), GenerationError> {
     settings.validate()?;
     let bounds = -CHUNK_LIMIT..=CHUNK_LIMIT;
     if !bounds.contains(&x) || !bounds.contains(&y) {
@@ -63,7 +73,12 @@ pub fn generate(settings: &Settings, x: i32, y: i32) -> Result<Chunk, Generation
     if settings.vegetation > 0.0 {
         populate(&mut rows, &ground, settings, left, bottom);
     }
-    Ok(Chunk { rows })
+    let neighbor = move |dx: i16, dy: i16| {
+        ground
+            .sample(left + 1 + i32::from(dx), bottom + 1 + i32::from(dy))
+            .1
+    };
+    Ok((Chunk { rows }, neighbor))
 }
 
 fn populate(rows: &mut [Row], ground: &Ground, settings: &Settings, left: i32, bottom: i32) {

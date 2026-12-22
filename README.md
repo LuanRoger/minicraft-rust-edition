@@ -9,15 +9,16 @@ Use stable Rust (1.97.1 or later) and the [Bevy Linux dependencies](https://gith
 
 ```sh
 cargo run --locked
-cargo run --locked -- --direct
 cargo run --locked --features debug-tools
 ```
 
 - **WASD** pans the camera. Coordinates are in world pixels, with north positive.
-- Pixel-grid rendering is the default: its adaptive, integer-scaled view fills
-  the window, with the visible terrain area changing as the window resizes.
-  Append `-- --direct` to either build to use direct rendering instead. Debug
-  windows stay at window resolution.
+- The adaptive, integer-scaled pixel grid fills the window. Resizing changes
+  the visible terrain area. Debug windows stay at window resolution.
+- Water uses sky reflections by default. With `debug-tools`, choose **Off**,
+  **Environment**, or **Hardware ray query** under **F3 → Water · live →
+  Reflections**. Hardware mode traces nearby trees, rocks and banks at half
+  resolution and falls back to environment reflections on unsupported devices.
 - With `debug-tools` enabled, **F1** toggles Hardware, **F2** Performance,
   **F3** the Terrain Inspector, **F4** Rendering, and **F5** the Log Console.
   The windows can stay open
@@ -30,6 +31,19 @@ cargo run --locked --features debug-tools
   The **Preview** switches between terrain and elevation for the nearest
   3 × 3 chunks without applying draft settings.
   Changes last until you close the app.
+- **F3 → Water · live** adjusts wave amplitude, speed, frequency, direction
+  and lighting, plus foam width, intensity, pulse speed and coastal wave
+  reach and strength without regenerating chunks. Tune RGB absorption and
+  depth range, preview normals or disable highlights. Turn off
+  **Animate atlas** and enable **Pause procedural motion** to freeze the
+  water for camera checks. **Reset water** restores the defaults.
+  Toggle surface waves, foam, coastal crests, the underwater floor, refraction
+  and procedural caustics independently. Turn off refraction and caustics to
+  compare the original floor. Inspect the wet mask, depth, shore distance and
+  normals.
+  Select **Hardware ray query** to inspect the effective mode, proxy count,
+  ray length, virtual view and hit mask.
+  **F4** reports `water_trace`, `water_blas` and `water_tlas` timings.
 - The console keeps the latest 512 events captured by Bevy's logger. Use the
   level menu and target filter to narrow the view. To capture more verbose
   logs, set `RUST_LOG` before launching (for example, `RUST_LOG=info,minicraft::terrain=debug`).
@@ -46,4 +60,5 @@ The reference checkout is optional for both building and running.
 
 - [Plan and milestones](docs/plan.md)
 - [Terrain design and validation](docs/terrain.md)
-- [Generation time and memory measurements](docs/benchmarks.md)
+- [Water rendering stages](docs/water.md)
+- [Benchmarks](docs/benchmark/README.md)
