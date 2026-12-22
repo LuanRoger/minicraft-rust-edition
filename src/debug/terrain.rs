@@ -29,6 +29,8 @@ pub(super) struct LiveSettings<'w> {
     shadows: ResMut<'w, reflection::shadows::Settings>,
     local: ResMut<'w, crate::lighting::local::Settings>,
     field: Res<'w, crate::lighting::local::Field>,
+    gi: ResMut<'w, crate::lighting::gi::Settings>,
+    transport: Res<'w, crate::lighting::gi::Frame>,
 }
 
 pub(super) fn panel(
@@ -60,6 +62,8 @@ pub(super) fn panel(
         mut shadows,
         mut local,
         field,
+        mut gi,
+        transport,
     } = live;
     egui::Window::new("Terrain inspector (F3)")
         .open(visible)
@@ -105,6 +109,61 @@ pub(super) fn panel(
             });
             ui.collapsing("Shadows · live", |ui| {
                 lighting::shadow_controls(ui, &mut shadows, &rays);
+            });
+            ui.collapsing("Global illumination · experimental", |ui| {
+                if !transport.supported {
+                    ui.label("Compute unavailable · direct only");
+                    return;
+                }
+                ui.horizontal_wrapped(|ui| {
+                    for (mode, label) in [
+                        (0, "Direct only"),
+                        (1, "Emitted preview"),
+                        (2, "One bounce"),
+                    ] {
+                        ui.selectable_value(&mut gi.mode, mode, label);
+                    }
+                });
+                if gi.mode == 0 {
+                    return;
+                }
+                if ui
+                    .checkbox(&mut gi.reference, "Isolated reference scene")
+                    .changed()
+                {
+                    gi.cell = if gi.reference { 2 } else { 4 };
+                }
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Pixels per texel");
+                    for n in [1, 2, 4, 8] {
+                        ui.selectable_value(&mut gi.cell, n, n.to_string());
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Base directions");
+                    for n in [4, 8] {
+                        ui.selectable_value(&mut gi.directions, n, n.to_string());
+                    }
+                });
+                ui.add(egui::Slider::new(&mut gi.range, 16..=48).text("Range (texels)"));
+                ui.add(egui::Slider::new(&mut gi.strength, 0.0..=8.0).text("Bounce intensity"));
+                ui.horizontal_wrapped(|ui| {
+                    for (view, label) in [
+                        (0, "Result"),
+                        (1, "Emission"),
+                        (2, "Opacity"),
+                        (3, "Reflectance"),
+                        (4, "Bounce source"),
+                        (5, "Transmittance"),
+                        (6, "Resolved"),
+                    ] {
+                        ui.selectable_value(&mut gi.view, view, label);
+                    }
+                });
+                ui.label(format!(
+                    "{} × {} · 3 cascades · F4: gi_emitted / gi_bounce",
+                    transport.size.x, transport.size.y
+                ));
             });
             ui.collapsing("Water · live", |ui| {
                 let mut next = *water;

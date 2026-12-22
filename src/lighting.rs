@@ -1,4 +1,5 @@
 mod clouds;
+pub(crate) mod gi;
 pub(crate) mod local;
 #[cfg(feature = "debug-tools")]
 pub(crate) use clouds::CloudView;
@@ -36,6 +37,7 @@ impl Plugin for LightingPlugin {
             .add_systems(PostUpdate, update);
         if app.get_sub_app(RenderApp).is_some() {
             local::install(app);
+            gi::install(app);
             embedded_asset!(app, "terrain.wesl");
             bevy::shader::load_shader_library!(app, "lighting.wesl");
             bevy::shader::load_shader_library!(app, "lighting/clouds.wesl");
@@ -251,6 +253,8 @@ pub(crate) struct TerrainMaterial {
     pub light: Handle<Image>,
     #[texture(8)]
     pub shadow: Option<Handle<Image>>,
+    #[texture(9)]
+    pub indirect: Option<Handle<Image>>,
 }
 
 impl Material2d for TerrainMaterial {
@@ -266,7 +270,7 @@ impl Material2d for TerrainMaterial {
 #[derive(Resource, Clone, Default)]
 pub(crate) struct LightMap(pub Handle<Image>);
 
-const LIGHT_TEXELS: usize = 12 + local::TEXELS;
+const LIGHT_TEXELS: usize = 14 + local::TEXELS;
 
 fn create_light_map(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let image = Image::new_uninit(
@@ -289,7 +293,7 @@ fn extract_sky(
     clouds: Extract<Res<Clouds>>,
     map: Extract<Res<LightMap>>,
     frame: Extract<Res<crate::rendering::reflection::Frame>>,
-    local: Extract<Res<local::Field>>,
+    (local, gi): (Extract<Res<local::Field>>, Extract<Res<gi::Frame>>),
 ) {
     commands.insert_resource(**sky);
     commands.insert_resource(**lighting);
@@ -297,6 +301,7 @@ fn extract_sky(
     commands.insert_resource((**map).clone());
     commands.insert_resource(ShadowMapping(frame.shadows.binding()));
     commands.insert_resource((**local).clone());
+    commands.insert_resource((**gi).clone());
 }
 
 #[derive(Resource)]
@@ -333,7 +338,7 @@ fn light_data(sky: &Sky, lighting: &Lighting) -> [Vec4; 5] {
 fn upload(
     sky: Res<Sky>,
     lighting: Res<Lighting>,
-    map: Res<LightMap>,
+    (map, gi): (Res<LightMap>, Res<gi::Frame>),
     (clouds, shadow, local): (Res<Clouds>, Res<ShadowMapping>, Res<local::Field>),
     images: Res<RenderAssets<GpuImage>>,
     queue: Res<RenderQueue>,
@@ -371,7 +376,8 @@ fn upload(
         (sky.horizon * sky_scale).extend(local.view as f32),
         (sky.zenith * sky_scale).extend(0.0),
     ]);
-    data[12..].copy_from_slice(&local.data);
+    data[12..12 + local::TEXELS].copy_from_slice(&local.data);
+    data[LIGHT_TEXELS - 2..].copy_from_slice(&gi.mapping);
     if *last == Some(data) {
         return;
     }

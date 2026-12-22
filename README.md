@@ -51,6 +51,11 @@ cargo run --locked --features debug-tools
   the starting shoreline (seed 42). Set the clock to midnight to see the
   colors clearly. Toggle the demo, illumination, local occlusion and bloom
   separately. Use **Local irradiance** and **Emission** to inspect each term.
+- **F3 → Global illumination · experimental** defaults to **Direct only**.
+  Select **Emitted preview**, enable **Isolated reference scene**, then
+  switch to **One bounce** to see light reflected by the colored walls.
+  Disable the reference scene to apply the bounce to the world. **Resolved**
+  isolates the transport field. F4 shows compute timings on supported devices.
 - **F3 → Water · live** adjusts wave amplitude, speed, frequency, direction
   and lighting, plus foam width, intensity, pulse speed and coastal wave
   reach and strength without regenerating chunks. Tune RGB absorption and

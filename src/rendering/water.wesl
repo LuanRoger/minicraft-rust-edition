@@ -1,6 +1,7 @@
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
 import package::lighting::{shade_diffuse, reflected_sky, reflection_hit, light_texel, shadow_view,
-    directional, directional_visibility, object_visibility, local_irradiance, local_emission, reflected_emitters};
+    directional, directional_visibility, object_visibility, local_irradiance, local_emission, reflected_emitters,
+    gi_preview, indirect_light};
 import bevy_sprite_render::mesh2d::view_bindings::globals;
 import package::rendering::waves::{flow, surface_normal, reflection_texel, reflection_origin, REFLECTION_CELL_SIZE};
 
@@ -144,6 +145,7 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let pixel = min(vec2<u32>(input.uv * vec2<f32>(grid * piece)), grid * piece - 1u) % piece;
     let art = textureLoad(atlas, pixel, layer, 0);
     let world = floor(input.world_position.xy) + 0.5;
+    if gi_preview() { return vec4<f32>(indirect_light(world), 1.0); }
     if light_texel(10).w == 2.0 { return vec4<f32>(local_emission(world), 1.0); }
     if art.a == 0.0 {
         let diagnostic_view = light_texel(6).w != 0.0 || shadow_view() != 0.0 || light_texel(10).w != 0.0;
@@ -183,7 +185,8 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let geometry = object_visibility(world, light_texel(9)).rgb;
     let visibility = directional_visibility(vec3<f32>(world, 0.0), geometry.xy);
     let up = vec3<f32>(0.0, 0.0, 1.0);
-    let ambient = light_texel(0).rgb * geometry.z + local_irradiance(vec3<f32>(world, 0.0), normal);
+    let ambient = light_texel(0).rgb * geometry.z + local_irradiance(vec3<f32>(world, 0.0), normal)
+        + indirect_light(world);
     let sunlight = visibility.x * directional(up, 1);
     let moonlight = visibility.y * directional(up, 3);
     let flat_light = ambient + sunlight + moonlight;

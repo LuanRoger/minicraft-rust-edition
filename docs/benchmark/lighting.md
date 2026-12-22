@@ -451,3 +451,45 @@ colored streaks on the inlet. A 53 px westward move matched all 173,118
 overlapping RGB pixels without bloom. Native bloom downsamples in screen
 space: 1,183 pixels varied by at most 2/255 with bloom enabled. Disable
 bloom for exact world-pixel comparisons.
+
+## Phase 8 — Planar Radiance Cascades
+
+Same machine, driver, window, logical target and release profile as Phase 7.
+Seed 42, origin, midnight, frozen sky/clouds/water, Environment, three
+default lights, bloom off. One FIFO run, 30 warm-up frames then 60 frame
+samples per setting. GPU columns give median / p95 microseconds for
+57–60 distinct Bevy timestamps per pass. Frame times are median / p95 ms.
+
+| Mode (pixels per cell, base directions, range in cells) | Emitted | Bounce | Frame |
+| --- | ---: | ---: | ---: |
+| Direct | — | — | 8.335 / 8.561 |
+| Emitted (4, 8, 32) | 302 / 314 | — | 8.336 / 8.465 |
+| Bounce (4, 8, 32) | 300 / 317 | 300 / 305 | 8.337 / 8.607 |
+| Bounce (1, 8, 32) | 1824 / 2269 | 1705 / 1988 | 8.330 / 8.674 |
+| Bounce (4, 4, 32) | 189 / 200 | 191 / 200 | 8.324 / 8.523 |
+| Bounce (4, 8, 16) | 148 / 150 | 148 / 161 | 8.336 / 8.485 |
+
+FIFO limits frame comparisons. Changing cell size also changes physical
+reach. Storage estimate: two RGBA32F interval buffers, two RGBA32F
+material/source buffers and RGBA16F output cost `32D + 40` bytes per
+cell. At D=8 this is 20.8 MiB (288 × 256) or 102.5 MiB (688 × 528),
+excluding uniforms, driver overhead and CPU
+scene data. Shortening range also shrinks padding.
+
+`cargo test --locked compare_cascades_to_reference -- --ignored --nocapture`
+reads back the finest Vulkan intervals and compares 1,436 open receivers
+against 256 full-range CPU rays per receiver at R=32. Maximum of the
+three channel mean absolute errors:
+
+| D | Emitted | Bounce | Transmittance MAE |
+| --- | ---: | ---: | ---: |
+| 4 | 0.01022 | 0.00122 | 0.00992 |
+| 8 | 0.00787 | 0.00034 | 0.00838 |
+
+At D=8 the red channel measured 1.001 at (48,61) and zero behind the
+wall at (61,55). The green reflector produced a visible green patch.
+The slit softens and the range cutoff shows steps; coarse interpolation
+can leak across thin edges. No obvious ringing in the reference capture.
+In the world, one bounce changed 44,694 pixels by at most 7/255. Moving
+53 pixels west matched all 173,118 overlapping pixels. Returning to
+direct mode reproduced the original frame exactly.

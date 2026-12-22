@@ -36,6 +36,7 @@ pub struct ChunkRenderer<'w> {
     tileset: Res<'w, Tileset>,
     materials: ResMut<'w, Assets<TerrainMaterial>>,
     light: Res<'w, LightMap>,
+    gi: Option<Res<'w, crate::lighting::gi::Frame>>,
     water: ResMut<'w, Assets<WaterMaterial>>,
     floors: ResMut<'w, Assets<FloorMaterial>>,
     target: Res<'w, presentation::FloorTarget>,
@@ -54,6 +55,7 @@ impl ChunkRenderer<'_> {
     ) -> Entity {
         let tile_data = self.images.add(tiles);
         let material = self.materials.add(TerrainMaterial {
+            indirect: self.gi.as_ref().and_then(|g| g.target.clone()),
             light: self.light.0.clone(),
             shadow: self.reflections.shadows.target.clone(),
             tileset: self.tileset.image.clone(),
@@ -75,6 +77,7 @@ impl ChunkRenderer<'_> {
                 sand: SAND.into(),
             });
             let water = self.water.add(WaterMaterial {
+                indirect: self.gi.as_ref().and_then(|g| g.target.clone()),
                 light: self.light.0.clone(),
                 shadow: self.reflections.shadows.target.clone(),
                 reflection: self.reflections.target.clone(),

@@ -1,6 +1,6 @@
 # Minicraft Rust Edition — Day/Night and Environmental Lighting Implementation Plan
 
-**Status:** Phases 0–7 implemented, including the [Phase 5.5 refinement](#phase-55--shadow-visual-refinement). Next: Phase 8, experimental indirect lighting.
+**Status:** Phases 0–8 implemented. Experimental planar GI is opt-in.
 **Prerequisite:** Streamed procedural terrain, pixel-perfect rendering, and the existing water implementation.  
 **Next milestone:** Ambient particles, followed by the character controller and interactions.
 
@@ -466,22 +466,61 @@ presentation cameras, including egui, stay outside the bloom pass.
 
 ### Phase 8 — Experimental 2D global illumination
 
+**Implemented:** [Reference comparison and performance](benchmark/lighting.md#phase-8--planar-radiance-cascades).
+F3 exposes direct only (default), emitted preview and one bounce. Compute
+limits gate the experiment. Direct mode releases the scene and GPU targets.
+The 128 × 128 reference uses two emitters, a split absorbing wall and
+green and red reflectors. In the world, rock faces and plant stems use
+opaque footprints with bounded reflectance. Open ground and water receive
+light without blocking rays. The sources are emissive cores; celestial
+energy injection remains optional and disabled.
+
+The grid snaps to eight cells using Euclidean division. Padding on each
+side is twice the range plus 12 cells, subject to a 768-cell axis cap.
+Large views can lose edge coverage. Rays leaving the grid or reaching
+the range limit see black with unit remaining transmittance. Changed
+footprints, lights and grid origins invalidate the CPU material snapshot.
+No history is reused for illumination.
+
+| Level | Spacing (cells) | Directions | DDA interval (cells) |
+| --- | ---: | ---: | --- |
+| 0 | 1 | D = 4 or 8 | [0, 2) |
+| 1 | 2 | 4D | [2, 8) |
+| 2 | 4 | 16D | [8, R), R = 16–48 |
+
+Doubling spacing and quadrupling angular density keeps the sample count
+constant while resolving smaller angular features at distance. Each of
+two alternating buffers packs row-major probes with contiguous directions.
+For each fine bin, average four adjacent parent directions and interpolate
+four parent positions. Opaque near hits terminate before interpolation.
+The finest full-circle mean approximates isotropic incident light. Reflectors
+multiply it by RGB albedo into a separate source buffer. The second sweep
+traces only that energy. Terrain, sprites, water and refracted sand add its
+scaled mean capped at one per channel to their analytic irradiance.
+
+[Holographic Radiance Cascades, §4](https://arxiv.org/abs/2505.02041)
+builds longer intervals from shorter ones on directional grids and
+propagates fluence back across four quadrants. This experiment traces
+each radial band independently and merges toward fine probes. HRC would
+require different storage and scheduling; it was reviewed separately
+and has no measured performance result here.
+
 Investigate Radiance Cascades as a modern GPU-driven technique for radiance transport in a planar world. The Holographic Radiance Cascades (HRC) research provides an additional algorithmic direction. This is distinct from a uniform ambient term, direct light accumulation, bloom, and the hardware ray queries already used for water or shadows.
 
 The initial planar experiment approximates transport in the game plane. It cannot, by itself, reproduce the full 3D transport of a sun located above a landscape or correct lighting at arbitrary receiver heights. Keep direct celestial lighting and geometric shadows from earlier phases.
 
 #### 8.1 Minimal reference and scene representation
 
-- [ ] **Build an isolated reference scene.** Use colored emitters, opaque occluders, a non-emissive colored reflector and a receiver. Include open areas and a narrow passage. Start at 128x128 or 256x256 lighting texels to keep debugging manageable.
-- [ ] **Define a planar transport domain.** Use consistent world coordinates, a camera-centered domain snapped to the lighting grid, and a margin for offscreen transport. Choose a bounded maximum transport distance and a documented environment value at its far boundary.
-- [ ] **Prepare emission, opacity and reflectance data.** Emission and blocker fields must represent physical transport semantics, not simply the final sprite colors. Transparent sprite pixels should not automatically become occluders. Determine which ground surfaces and elevated-object footprints are meaningful in the planar model.
-- [ ] **Build a simple ray-integration reference.** Implement a small CPU or compute-shader reference that traces a fixed set of directions in the same 2D domain. Accumulate emitted radiance and transmittance along rays and use the same boundary condition as the proposed cascades. Use it to verify correctness on tiny scenes, not as the intended production workload.
+- [x] **Build an isolated reference scene.** Use colored emitters, opaque occluders, a non-emissive colored reflector and a receiver. Include open areas and a narrow passage. Start at 128x128 or 256x256 lighting texels to keep debugging manageable.
+- [x] **Define a planar transport domain.** Use consistent world coordinates, a camera-centered domain snapped to the lighting grid, and a margin for offscreen transport. Choose a bounded maximum transport distance and a documented environment value at its far boundary.
+- [x] **Prepare emission, opacity and reflectance data.** Emission and blocker fields must represent physical transport semantics, not simply the final sprite colors. Transparent sprite pixels should not automatically become occluders. Determine which ground surfaces and elevated-object footprints are meaningful in the planar model.
+- [x] **Build a simple ray-integration reference.** Implement a small CPU or compute-shader reference that traces a fixed set of directions in the same 2D domain. Accumulate emitted radiance and transmittance along rays and use the same boundary condition as the proposed cascades. Use it to verify correctness on tiny scenes, not as the intended production workload.
 
 #### 8.2 Radiance Cascades implementation
 
-- [ ] **Define the cascade layout.** For each level specify probe spacing, angular direction count, radial interval start/end, atlas packing and sample indexing. Use the penumbra criterion and the chosen reference implementation to guide the spatial/angular tradeoff. Make the maximum level and domain reach explicit.
-- [ ] **Evaluate ray segments.** Trace only the interval assigned to the current cascade using a simple grid traversal or a suitable distance-field acceleration. Record radiance and transmittance. If a distance field is used, validate its conservative stepping near thin occluders.
-- [ ] **Merge adjacent intervals in the correct order.** Combine near and far intervals using the radiative transfer composition:
+- [x] **Define the cascade layout.** For each level specify probe spacing, angular direction count, radial interval start/end, atlas packing and sample indexing. Use the penumbra criterion and the chosen reference implementation to guide the spatial/angular tradeoff. Make the maximum level and domain reach explicit.
+- [x] **Evaluate ray segments.** Trace only the interval assigned to the current cascade using a simple grid traversal or a suitable distance-field acceleration. Record radiance and transmittance. If a distance field is used, validate its conservative stepping near thin occluders.
+- [x] **Merge adjacent intervals in the correct order.** Combine near and far intervals using the radiative transfer composition:
 
   ```text
   radiance_combined = radiance_near + transmittance_near * radiance_far
@@ -490,19 +529,19 @@ The initial planar experiment approximates transport in the game plane. It canno
 
   Account for angular correspondence and spatial interpolation between probe levels. Avoid interpolation across occlusion boundaries where it causes light leaking.
 
-- [ ] **Schedule the GPU passes with Bevy.** Use the existing render device and compute pipeline infrastructure. Allocate cascade resources once per quality/domain configuration. Execute far-to-near merging with distinct read/write resources, or another dependency order required by the selected algorithm.
-- [ ] **Resolve the radiance field.** Reconstruct incident illumination from the finest relevant probes. If integrating directional radiance with a planar normal, use the matching angular weights. For non-directional diffuse sprite lighting, define a bounded artistic reconstruction and explain the approximation.
-- [ ] **Evaluate Holographic Radiance Cascades separately.** Read the published algorithm and compare its interval composition/layout to the regular implementation. Do not label the basic prototype HRC unless it implements that method.
+- [x] **Schedule the GPU passes with Bevy.** Use the existing render device and compute pipeline infrastructure. Allocate cascade resources once per quality/domain configuration. Execute far-to-near merging with distinct read/write resources, or another dependency order required by the selected algorithm.
+- [x] **Resolve the radiance field.** Reconstruct incident illumination from the finest relevant probes. If integrating directional radiance with a planar normal, use the matching angular weights. For non-directional diffuse sprite lighting, define a bounded artistic reconstruction and explain the approximation.
+- [x] **Evaluate Holographic Radiance Cascades separately.** Read the published algorithm and compare its interval composition/layout to the regular implementation. Do not label the basic prototype HRC unless it implements that method.
 
 #### 8.3 Indirect reflection and integration
 
-- [ ] **Distinguish emitted transport from diffuse bounce.** Transport from emissive surfaces alone demonstrates radiance visibility and propagation. To demonstrate indirect diffuse illumination, calculate incident light at reflective surfaces, multiply it by bounded albedo/reflectance and use that reflected energy as the outgoing radiance source for a later transport iteration.
-- [ ] **Prototype one diffuse bounce.** Use a separate source buffer for the first reflected contribution. Keep direct illumination and indirect buffers independent, and never feed the previous final composited image back into the next frame as an unbounded light source. If further bounces are introduced, account for attenuation and energy conservation.
-- [ ] **Avoid counting local direct light twice.** Decide whether visible emission's direct transport comes from the cascades or the analytic local-light pass. For a first integration, retain analytic direct lighting and use cascades only for the isolated indirect-bounce contribution.
+- [x] **Distinguish emitted transport from diffuse bounce.** Transport from emissive surfaces alone demonstrates radiance visibility and propagation. To demonstrate indirect diffuse illumination, calculate incident light at reflective surfaces, multiply it by bounded albedo/reflectance and use that reflected energy as the outgoing radiance source for a later transport iteration.
+- [x] **Prototype one diffuse bounce.** Use a separate source buffer for the first reflected contribution. Keep direct illumination and indirect buffers independent, and never feed the previous final composited image back into the next frame as an unbounded light source. If further bounces are introduced, account for attenuation and energy conservation.
+- [x] **Avoid counting local direct light twice.** Decide whether visible emission's direct transport comes from the cascades or the analytic local-light pass. For a first integration, retain analytic direct lighting and use cascades only for the isolated indirect-bounce contribution.
 - [ ] **Integrate celestial energy only through the transport approximation.** If desired, inject light received by above-ground surfaces into diffuse-bounce sources using the existing sun/sky/shadow state. Document that the planar domain approximates their subsequent transport.
-- [ ] **Compose the indirect term into the world.** Feed the resolved texture into lit terrain, sprite materials and the underwater floor when applicable. Keep any indirect addition bounded and ensure it is not multiplied into an already-lit pre-water texture a second time.
-- [ ] **Compare quality and cost.** Test direct-only, emitted transport, one bounce and, optionally, HRC. Evaluate full and reduced lighting resolution, probe spacing, directional sampling, maximum ray range and memory usage.
-- [ ] **Address temporal and streaming stability.** Ensure a moving camera does not drag probes through world space. Reuse stable grids or update snapped domains with margins. Avoid temporal accumulation until motion, changing lights and reset conditions are validated.
+- [x] **Compose the indirect term into the world.** Feed the resolved texture into lit terrain, sprite materials and the underwater floor when applicable. Keep any indirect addition bounded and ensure it is not multiplied into an already-lit pre-water texture a second time.
+- [x] **Compare quality and cost.** Test direct-only, emitted transport, one bounce and, optionally, HRC. Evaluate full and reduced lighting resolution, probe spacing, directional sampling, maximum ray range and memory usage.
+- [x] **Address temporal and streaming stability.** Ensure a moving camera does not drag probes through world space. Reuse stable grids or update snapped domains with margins. Avoid temporal accumulation until motion, changing lights and reset conditions are validated.
 
 **Acceptance:** The experiment demonstrates light blocked by occluders and, when indirect lighting is enabled, visible bounded diffuse illumination caused by a non-emissive reflective surface. Compare against the small reference solver. Record light leaks, ringing, interpolation artifacts, approximation limits and performance. Preserve a working direct-lighting fallback even if the global-illumination experiment is too expensive or technically blocked.
 
@@ -1805,7 +1844,7 @@ Do not infer GPU optimization from compilation success or from theoretical ray c
 - [ ] Dynamic object shadows change with celestial direction/elevation and preserve pixel-perfect presentation.
 - [ ] Hardware ray-traced shadows are demonstrated if the current hardware and renderer support the experiment; otherwise the blocker and working fallback are documented.
 - [x] Local lights and optional bloom can be demonstrated independently before adding the player.
-- [ ] The GI experiment distinguishes direct light, emitted radiance transport and indirect diffuse bounce, with verified results or a documented unresolved technical blocker.
+- [x] The GI experiment distinguishes direct light, emitted radiance transport and indirect diffuse bounce, with verified results or a documented unresolved technical blocker.
 - [ ] Every major effect is independently configurable and inspectable through the existing optional debug tools.
 - [ ] The renderer remains stable during camera movement, chunk streaming, resizing and time scrubbing, and the refined water appearance is preserved.
 - [ ] Release-build visual and performance comparisons are recorded.

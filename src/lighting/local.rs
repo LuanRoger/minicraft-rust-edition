@@ -20,7 +20,7 @@ pub(crate) struct LocalLight {
 }
 
 #[derive(Component)]
-struct Reference;
+pub(super) struct Reference;
 
 #[derive(Resource)]
 pub(crate) struct Settings {
@@ -55,7 +55,7 @@ impl Default for Settings {
 
 const LIMIT: usize = 8;
 const BLOCKERS: usize = 8;
-const STRIDE: usize = 3 + BLOCKERS;
+pub(super) const STRIDE: usize = 3 + BLOCKERS;
 pub(super) const TEXELS: usize = 1 + LIMIT * STRIDE;
 
 #[derive(Resource, Clone, PartialEq)]
@@ -117,11 +117,14 @@ fn reference(mut commands: Commands) {
 
 fn bloom(
     mut commands: Commands,
-    settings: Res<Settings>,
+    (settings, gi): (Res<Settings>, Res<super::gi::Settings>),
     camera: Single<(Entity, Option<&Bloom>), With<TerrainCamera>>,
 ) {
     let (entity, current) = *camera;
-    if !settings.bloom || settings.view != 0 {
+    if !settings.bloom
+        || settings.view != 0
+        || (gi.mode != 0 && (gi.mode == 1 || gi.view != 0 || gi.reference))
+    {
         if current.is_some() {
             commands.entity(entity).remove::<Bloom>();
         }
@@ -138,13 +141,13 @@ fn bloom(
     }
 }
 
-fn gather(
+pub(super) fn gather(
     lights: Query<(Entity, &GlobalTransform, &LocalLight, Has<Reference>)>,
     shores: Query<&Shore>,
     camera: Single<&Transform, With<TerrainCamera>>,
     floor: Res<FloorTarget>,
     water: Res<WaterSettings>,
-    settings: Res<Settings>,
+    (settings, gi): (Res<Settings>, Option<Res<super::gi::Settings>>),
     mut field: ResMut<Field>,
 ) {
     let mut next = Field {
@@ -169,6 +172,13 @@ fn gather(
         let radius = light.radius * settings.radius;
         let outside = ((xy - center).abs() - half).max(Vec2::ZERO);
         let mut margin = radius + reach;
+        if let Some(gi) = gi.as_deref()
+            && gi.mode != 0
+            && !gi.reference
+            && light.core > 0.
+        {
+            margin = margin.max(((gi.range * 2 + 8) * gi.cell) as f32 + light.core);
+        }
         if light.core > 0. && !hardware {
             // Environment rays can see a luminous core beyond its light radius.
             margin = margin.max(water.reflections.distance * 16. + light.core);

@@ -2,9 +2,38 @@ import package::lighting::clouds::{cloud_density, projected_cloud_density};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(7) var lights: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(8) var object_shadows: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(9) var transport: texture_2d<f32>;
 
 fn light_texel(index: i32) -> vec4<f32> {
     return textureLoad(lights, vec2<i32>(index, 0), 0);
+}
+
+fn gi_preview() -> bool {
+    let mode = light_texel(101).w;
+    let options = light_texel(102);
+    return mode == 1.0 || options.y != 0.0 || options.z != 0.0;
+}
+
+fn indirect_light(world: vec2<f32>) -> vec3<f32> {
+    let mapping = light_texel(101);
+    if mapping.z == 0.0 { return vec3<f32>(0.0); }
+    let q = vec2<i32>(floor((world - mapping.xy) / mapping.z));
+    let size = vec2<i32>(textureDimensions(transport));
+    if any(q < vec2<i32>(0)) || any(q >= size) { return vec3<f32>(0.0); }
+    // Keep material and transport diagnostics unfiltered. The composed
+    // bounce interpolates cell-centered lighting, not the pixel artwork.
+    if gi_preview() { return textureLoad(transport, q, 0).rgb; }
+    let position = (world - mapping.xy) / mapping.z - 0.5;
+    let base = vec2<i32>(floor(position));
+    let weight = fract(position);
+    let lo = clamp(base, vec2<i32>(0), size - vec2<i32>(1));
+    let hi = clamp(base + vec2<i32>(1), vec2<i32>(0), size - vec2<i32>(1));
+    let bottom = mix(textureLoad(transport, lo, 0).rgb,
+        textureLoad(transport, vec2<i32>(hi.x, lo.y), 0).rgb, weight.x);
+    let top = mix(textureLoad(transport, vec2<i32>(lo.x, hi.y), 0).rgb,
+        textureLoad(transport, hi, 0).rgb, weight.x);
+    let energy = mix(bottom, top, weight.y);
+    return min(energy * light_texel(102).x, vec3<f32>(1.0));
 }
 
 // Match lighting/local.rs: header, then position/radius, color/power,
@@ -129,6 +158,7 @@ fn directional_visibility(receiver: vec3<f32>, geometry: vec2<f32>) -> vec2<f32>
 // bypasses ambient, direct light and cloud attenuation.
 fn shade_receiver(albedo: vec3<f32>, normal: vec3<f32>, receiver: vec3<f32>,
                   local_light: vec3<f32>, emission: vec3<f32>) -> vec3<f32> {
+    if gi_preview() { return indirect_light(receiver.xy); }
     if light_texel(10).w == 1.0 { return local_irradiance(receiver, normal); }
     if light_texel(10).w == 2.0 { return emission; }
     let ambient = light_texel(0);
@@ -151,7 +181,8 @@ fn shade_receiver(albedo: vec3<f32>, normal: vec3<f32>, receiver: vec3<f32>,
     // own cloud projection instead of receiving their own caster's shadow.
     let geometry = select(visibility.rgb, vec3<f32>(1.0), receiver.z > 0.0);
     let direct = sun * geometry.x * directional(normal, 1) + moon * geometry.y * directional(normal, 3);
-    return albedo * (ambient.rgb * geometry.z + direct + local_light + local_irradiance(receiver, normal)) + emission;
+    return albedo * (ambient.rgb * geometry.z + direct + local_light + local_irradiance(receiver, normal)
+        + indirect_light(receiver.xy)) + emission;
 }
 
 // Ground-field visibility is representative near the base of a proxy.
