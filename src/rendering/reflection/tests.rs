@@ -54,10 +54,7 @@ fn fallback_and_region_changes_control_texture_and_scene_lifetimes() {
         .unwrap()
         .translation
         .x = -54.;
-    app.world_mut()
-        .resource_mut::<WaterSettings>()
-        .reflections
-        .divisor = 4;
+    app.world_mut().resource_mut::<FloorTarget>().size.x += 2;
     app.update();
     let resized = app.world().resource::<Frame>();
     assert!(Arc::ptr_eq(&loaded.scene, &resized.scene));
@@ -115,8 +112,8 @@ fn offscreen_tree_moves_and_disappears() {
     );
     let raw = device.wgpu_device();
     let size = Extent3d {
-        width: 16,
-        height: 16,
+        width: 8,
+        height: 8,
         depth_or_array_layers: 1,
     };
     let texture = raw.create_texture(&TextureDescriptor {
@@ -145,8 +142,7 @@ fn offscreen_tree_moves_and_disappears() {
             mask: vec![u32::MAX; 3200],
         });
         let params = Params {
-            origin: IVec4::new(8, 0, 0, 0),
-            motion: Vec4::W,
+            origin: IVec4::new(4, 0, 0, 0),
             view: Vec3::new(angle, 1., -0.6).normalize().extend(256.),
             ..default()
         };
@@ -158,11 +154,11 @@ fn offscreen_tree_moves_and_disappears() {
             &mut encoder,
             &params,
             &view,
-            UVec2::splat(16),
+            UVec2::splat(8),
         );
         let buffer = raw.create_buffer(&BufferDescriptor {
             label: None,
-            size: 4096,
+            size: 2048,
             usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -191,13 +187,13 @@ fn offscreen_tree_moves_and_disappears() {
         data.as_chunks::<256>()
             .0
             .iter()
-            .flat_map(|row| row[..64].as_chunks::<4>().0.iter().map(|p| p[3]))
+            .flat_map(|row| row[..32].as_chunks::<4>().0.iter().map(|p| p[3]))
             .collect::<Vec<_>>()
     };
     let a = capture(Some(0), 0.);
     let b = capture(Some(1), 0.);
-    // The patch spans X = 8..24, so the texture wraps from column 15 to 0.
-    assert!(a[8] > 0 && a[7] == 0 && b[8] == 0 && b[7] > 0);
+    // The patch spans X = 8..24, so the texture wraps from column 7 to 0.
+    assert!(a[4] > 0 && a[3] == 0 && b[4] == 0 && b[3] > 0);
     assert_ne!(a, capture(Some(0), 0.3));
-    assert_eq!(capture(None, 0.), vec![0; 256]);
+    assert_eq!(capture(None, 0.), vec![0; 64]);
 }

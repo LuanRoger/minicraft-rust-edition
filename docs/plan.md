@@ -14,7 +14,7 @@ this phase. Gameplay, networking and persistence are outside its scope.
 | 1.4 Tests and measurements | Generator and rendering tests, headless streaming tests, release CPU timings, heap measurements and documented comparisons | Complete |
 
 The [terrain design](terrain.md) records the current generator, thresholds,
-streaming limits and rendering path. [Benchmarks](benchmarks.md) includes
+streaming limits and rendering path. [Benchmarks](benchmark/README.md) includes
 the initial baseline and follow-up optimization results.
 
 ## Next — terrain hardening and rendering
@@ -46,10 +46,10 @@ the initial baseline and follow-up optimization results.
 | [CPU Drawing](https://bevy.org/examples/2d-rendering/cpu-draw/) | **Use for diagnostics.** The example edits `Image` pixels from the CPU; we already build atlas and chunk image data on the CPU. Try a small, bounded F3 terrain/elevation preview built from loaded chunk data and refreshed only when the viewed data changes. Measure its buffer size and update cost. Keep the packed renderer for gameplay terrain rather than uploading full RGBA chunk images. |
 
 Completed the 1.6 prototypes. The adaptive integer-scaled target is the
-default; `--direct` selects the direct-rendering fallback. The packed path uses
+presentation path. The packed path uses
 oriented sand borders and rock blob masks. F3 includes a cached CPU preview.
 See [terrain presentation](terrain.md#presentation) and the
-[measurements](benchmarks.md#terrain-presentation).
+[measurements](benchmark/presentation.md#terrain-presentation).
 
 ## Possible later experiments
 

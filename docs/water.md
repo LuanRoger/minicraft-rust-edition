@@ -103,7 +103,7 @@ See the [Stage 0 results](experiments/water-baseline.md).
 - [x] Provide a simple original or authorized underwater substrate where the generator does not yet supply one. Do not imply that transparent water can reveal nonexistent terrain.
 - [x] Keep textures and meshes synchronized with chunk creation, regeneration and unload.
 
-See [depth shading](terrain.md#water-depth) and [Stage 1 measurements](benchmarks.md#water-depth-shading).
+See [depth shading](terrain.md#water-depth) and [Stage 1 measurements](benchmark/water.md#water-depth-shading).
 
 Visual direction: shallow water is lighter and reveals more of the floor; deeper water is darker and more opaque. Use a limited palette or quantized color ramp rather than a continuous photographic gradient.
 
@@ -118,7 +118,7 @@ Acceptance: water classification matches terrain, there are no dry-cell spills o
 - [x] Quantize effect sampling to the logical world-pixel grid; optionally quantize time for a stepped retro animation.
 - [x] Add restrained directional specular highlights using a configurable light direction, intensity and roughness proxy.
 
-See [water motion](terrain.md#water-motion) and [Stage 2 measurements](benchmarks.md#water-motion).
+See [water motion](terrain.md#water-motion) and [Stage 2 measurements](benchmark/water.md#water-motion).
 
 A simple starting model is a sum of sine waves evaluated in world coordinates. Do not implement FFT oceans, fluid solvers or geometric wave displacement in the first pass.
 
@@ -134,7 +134,7 @@ Acceptance: waves move consistently across the entire surface, without phase res
 - [x] Propagate coastal waves toward shore using the same distance field.
 - [x] Keep surface amplitude consistent in shallows; fade coastal waves by distance to shore.
 
-See [shoreline design](terrain.md#shoreline) and [Stage 3 measurements](benchmarks.md#water-shoreline).
+See [shoreline design](terrain.md#shoreline) and [Stage 3 measurements](benchmark/water.md#water-shoreline).
 
 Distance calculation and water depth are separate concepts: a deep lake can have steep banks, and a shallow area can be far from shore. Do not substitute one field for the other.
 
@@ -144,7 +144,7 @@ Acceptance: foam follows coastlines, including diagonal and concave boundaries, 
 
 ### Phase 3.5 — Water visual refinement
 
-See [depth and motion](terrain.md#water-depth), [visual comparisons and timings](benchmarks.md#water-visual-refinement).
+See [depth and motion](terrain.md#water-depth), [visual comparisons and timings](benchmark/water.md#water-visual-refinement).
 
 #### Depth shading
 
@@ -255,7 +255,7 @@ See [depth and motion](terrain.md#water-depth), [visual comparisons and timings]
 - [x] Add optional caustic-like light patterns on the floor, fading with depth. A procedural approximation is sufficient; label it as such.
 - [x] Quantize offsets and sampling to the virtual pixel grid, using nearest filtering for pixel-art textures.
 
-See [refraction design](terrain.md#refraction) and [Stage 4 measurements](benchmarks.md#water-refraction).
+See [refraction design](terrain.md#refraction) and [Stage 4 measurements](benchmark/water.md#water-refraction).
 
 Use the existing camera/render-to-texture approach where possible. A custom render pass is justified when explicit scene-color access or reflection composition requires it. Adapt the relevant Bevy 2D render schedule rather than copying a 3D example verbatim.
 
@@ -308,7 +308,7 @@ Run the reflection pass before the water composition and after acceleration stru
 #### 5.4 Reflection modes
 
 Implemented in [hardware reflections](terrain.md#hardware-reflections).
-See [GPU checks and measurements](benchmarks.md#water-reflections).
+See [GPU checks and measurements](benchmark/water.md#water-reflections).
 
 | Mode | Behavior |
 | --- | --- |
@@ -330,7 +330,14 @@ Acceptance: the ray-query mode returns real geometry hits and changes when a pro
 
 See [water quality controls](terrain.md#water-quality-controls),
 [inspection views](experiments/water-inspection.png) and
-[glow measurements](benchmarks.md#water-presentation).
+[glow measurements](benchmark/water.md#water-presentation).
+
+After comparison, the retained build uses smooth waves, continuous depth and
+pixel-grid presentation. The depth-band comparison, 12/24 Hz motion and
+glint glow were removed. Hardware reflections use half resolution, selectable
+alongside Environment and Off in the debug menu. Full and quarter resolution,
+direct presentation and the previous launch flags remain part of the historical
+benchmark record.
 
 ## 4. Debug and diagnostics
 

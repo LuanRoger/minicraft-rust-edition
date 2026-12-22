@@ -103,8 +103,8 @@ the tinted sand bed toward deep blue in linear light. The bed's weight
 per RGB channel is `exp(-absorption * G * 0.30 / depth_range)`. Default
 coefficients are (3.8, 2.8, 2.0). The live range is 0.05–0.30 elevation
 units; the field saturates at 0.30. Bilinear interpolation of its 8-bit
-samples preserves gradual depth changes. Only the F3 comparison mode
-rounds depth to nine bands. The existing water frames supply animated flecks and the
+samples preserves gradual depth changes. The existing water frames supply
+animated flecks and the
 border art supplies the darker rim. The child and its field follow their
 parent through streaming and regeneration. Dry chunks and elevation view
 require no water resources. F2 reports the number of live water materials.
@@ -121,8 +121,7 @@ amplitude is 0.42 pixels. Continuous specular lighting uses intensity 0.08
 and roughness 0.80 to keep highlights faint and broad.
 The camera and chunk origin do not enter the phase calculation.
 
-The shader uses Bevy's shared `globals.time`, optionally rounded down to
-12 or 24 steps per second. The wave rates complete whole cycles in the
+The shader uses Bevy's shared `globals.time`. The wave rates complete whole cycles in the
 default one-hour clock period. Atlas frame zero keeps its original four
 indices and the other seven frames occupy the last 28 layers. Animation
 requires no CPU texture writes. Only changes to `WaterSettings` update the
@@ -158,7 +157,7 @@ nearest-filtered sRGB target to transparent each frame. Only submerged
 floor meshes on render layer 2 draw there. They share their chunk's mesh,
 atlas, tile indices and water field. The floor shader writes opaque sand
 only under water, leaving dry tiles and authored shoreline cutouts clear.
-The terrain camera runs next (order −1 in grid mode, 0 in direct mode).
+The terrain camera runs next (order −1).
 Its output never feeds back into the floor pass.
 
 The source extends four logical pixels past each edge so the same world
@@ -180,7 +179,8 @@ live switching.
 ### Hardware reflections
 
 The default environment mode mixes in a sky color. Off keeps the local
-surface highlights, floor effects and foam. `--ray-query` uses the logical
+surface highlights, floor effects and foam. Select Hardware ray query in
+F3's Water panel to use the logical
 device feature `EXPERIMENTAL_RAY_QUERY` selected by Bevy. Unsupported
 requests fall back to environment mode. Only hardware mode allocates the
 storage texture, acceleration structures and native compute pipeline.
@@ -199,21 +199,21 @@ the viewport and maximum ray travel, bounded by the loaded 5 × 5 region.
 An immutable snapshot holds the packed mask and nearby instances. When
 relevant chunks change, the render world builds a new top-level acceleration
 structure (TLAS) and uploads the mask. Two bottom-level structures (BLAS)
-hold reusable triangles. Movement inside a chunk, wave motion and resolution
-changes reuse the existing scene when coverage is unchanged.
+hold reusable triangles. Movement inside a chunk and wave motion reuse the
+existing scene when coverage is unchanged.
 
 In Bevy's render preparation, the same GPU queue receives the acceleration
 structure builds and compute dispatch before the cameras draw. Each wet
 reflection texel traces one bounded ray from just above the surface. The
 virtual view looks north at 20° below horizontal by default. This stylized
 angle lets an overhead camera show off-screen objects. Surface and compute
-shaders share `waves.wesl` and use the same paused or stepped time. A miss
+shaders share `waves.wesl` and use the same running or paused clock. A miss
 returns sky; a hit returns the shaded material with alpha one.
 
 The reflection lattice is anchored in world space. Both shaders wrap signed
 cell coordinates into the storage texture, with space for partial cells at
-the edges. Full, half and quarter modes group 1, 2 or 4 world pixels per
-axis. Integer loads preserve the grid. The water shader applies a bounded
+the edges. Each half-resolution texel covers two world pixels per axis.
+Integer loads preserve the grid. The water shader applies a bounded
 Fresnel blend after absorption and before highlights and shoreline foam.
 The ray mask is tile-granular; the final shader still clips individual
 shoreline cutouts. The proxies approximate the artwork, and single rays
@@ -227,32 +227,22 @@ without stopping atlas, foam or caustic animation; reflections then use a flat
 normal. Foam and coastal crests have separate toggles. The wet mask, depth,
 shore distance and normals views replace only water pixels, keeping the
 authored land cutouts visible. The reflection panel provides its own hit mask
-and raw color view. The storage image remains independently selectable at
-full, half or quarter resolution.
-
-Glint glow is an optional bloom approximation. It spreads selected strong
-specular highlights using four samples three logical pixels from the shading
-point. The shader fades it near banks, and never writes it on land. Keeping
-the experiment in the water material preserves the existing nearest-neighbor
-presentation and avoids blurring the terrain or debug UI. It is off by
-default; there is no scene-wide post-process bloom pass.
+and raw color view. The [glint glow experiment](benchmark/water.md#water-presentation)
+is retained in the benchmark record.
 
 ### Presentation
 
 The camera retains fractional motion and rounds its displayed position.
-Direct mode maps one world pixel to one physical pixel. Both modes align
-the world origin to a pixel boundary on odd-sized windows to avoid sampling
-mirrored textures at texel boundaries. Very wide direct views over 4096 pixels may show the edge of
-the loaded region. Floating-point precision limits travel far from the origin.
+The presentation camera aligns the world origin to a pixel boundary on
+odd-sized windows. Floating-point precision limits travel far from the origin.
 
-By default, pixel-grid mode renders the terrain camera to an adaptive nearest-filtered
+The terrain camera renders to an adaptive nearest-filtered pixel-grid
 target. A second camera presents the sprite on a separate layer. The
 integer scale is based on a 480 × 270 reference size, with a minimum of 1×.
 The target grows or shrinks to cover the physical window, changing the
 visible terrain area instead of adding black bars. Target dimensions are
 rounded up to even numbers for pixel alignment, so fewer than two scaled
 pixels per axis are cropped. Egui stays on the window camera.
-Pass `--direct` to use direct rendering instead.
 
 F3 draws a north-up 192 × 192 preview of the nine central loaded chunks.
 Each pixel represents one terrain type or a linear grayscale elevation;
@@ -277,7 +267,7 @@ test runs exercise the streaming and regeneration systems in a headless Bevy
 app with `AssetPlugin` active. The asset lifetime test crosses eight chunks
 and returns, regenerates twice, and verifies that retired images and materials
 are freed while the shared mesh and atlas survive. The packed terrain tiles
-are tested separately. See [the benchmark baseline](benchmarks.md)
+are tested separately. See [the benchmark index](benchmark/README.md)
 for release measurements.
 
 For an interactive check, cross the origin and several 1024-pixel boundaries

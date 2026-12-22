@@ -136,11 +136,7 @@ fn reflection_controls(
         return;
     }
     ui.add(egui::Slider::new(&mut options.distance, 1.0..=32.0).text("Ray length (tiles)"));
-    ui.horizontal(|ui| {
-        for (d, label) in [(1, "Full"), (2, "Half"), (4, "Quarter")] {
-            ui.selectable_value(&mut options.divisor, d, label);
-        }
-    });
+    ui.small("Half-resolution reflections");
     ui.horizontal(|ui| {
         for (v, label) in [(0, "Composite"), (1, "Hit mask"), (2, "Reflection texture")] {
             ui.selectable_value(&mut options.preview, v, label);
@@ -172,9 +168,8 @@ fn water_controls(ui: &mut egui::Ui, water: &mut WaterSettings, now: f32) {
         ui.checkbox(&mut water.caustics, "Procedural caustics");
         ui.add(egui::Slider::new(&mut water.caustic_strength, 0.0..=1.0).text("Caustic intensity"));
     });
-    ui.checkbox(&mut water.banded, "Compare original depth bands");
-    ui.add_enabled_ui(!water.banded, |ui| {
-        ui.checkbox(&mut water.absorption_enabled, "Depth absorption");
+    ui.checkbox(&mut water.absorption_enabled, "Depth absorption");
+    ui.add_enabled_ui(water.absorption_enabled, |ui| {
         ui.add(egui::Slider::new(&mut water.depth_range, 0.05..=0.30).text("Depth range"));
         for (label, value) in ["Red", "Green", "Blue"]
             .into_iter()
@@ -197,20 +192,10 @@ fn water_controls(ui: &mut egui::Ui, water: &mut WaterSettings, now: f32) {
     ui.add(egui::Slider::new(&mut water.speed, 0.0..=3.0).text("Speed ×"));
     ui.add(egui::Slider::new(&mut water.frequency, 0.25..=2.0).text("Frequency ×"));
     ui.add(egui::Slider::new(&mut water.direction, 0.0..=360.0).text("Direction °"));
-    ui.horizontal(|ui| {
-        ui.label("Motion");
-        for (rate, label) in [(0, "Smooth"), (12, "12 Hz"), (24, "24 Hz")] {
-            ui.selectable_value(&mut water.updates_per_second, rate, label);
-        }
-    });
     ui.checkbox(&mut water.highlights, "Specular highlights");
     ui.add(egui::Slider::new(&mut water.light_direction, 0.0..=360.0).text("Light direction °"));
     ui.add(egui::Slider::new(&mut water.intensity, 0.0..=1.0).text("Intensity"));
     ui.add(egui::Slider::new(&mut water.roughness, 0.0..=1.0).text("Glint roughness"));
-    ui.add_enabled(
-        water.highlights,
-        egui::Slider::new(&mut water.glow, 0.0..=1.0).text("Glint glow"),
-    );
     ui.label("Shoreline");
     ui.checkbox(&mut water.foam, "Foam");
     ui.add(egui::Slider::new(&mut water.foam_width, 0.5..=4.0).text("Foam width (px)"));

@@ -111,5 +111,5 @@ For performance work, record the baseline first, change one factor at a time
 where possible, and compare optimized builds with equivalent inputs. Keep
 allocation instrumentation separate from time measurements. Record hardware,
 profile, seeds, data sizes, uncertainty and limitations in
-[docs/benchmarks.md](docs/benchmarks.md). Document meaningful design changes
+[docs/benchmark/](docs/benchmark/README.md). Document meaningful design changes
 in [docs/terrain.md](docs/terrain.md) or a focused design note.

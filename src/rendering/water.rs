@@ -42,10 +42,8 @@ pub struct WaterSettings {
     pub highlights: bool,
     pub view: WaterView,
     pub waves: bool,
-    pub glow: f32,
     pub foam: bool,
     pub coastal_waves: bool,
-    pub banded: bool,
     pub absorption_enabled: bool,
     pub absorption: Vec3,
     pub depth_range: f32,
@@ -57,7 +55,6 @@ pub struct WaterSettings {
     pub speed: f32,
     pub frequency: f32,
     pub direction: f32,
-    pub updates_per_second: u32,
     pub light_direction: f32,
     pub intensity: f32,
     pub roughness: f32,
@@ -97,10 +94,8 @@ impl Default for WaterSettings {
             highlights: true,
             view: WaterView::Composite,
             waves: true,
-            glow: 0.,
             foam: true,
             coastal_waves: true,
-            banded: false,
             absorption_enabled: true,
             absorption: Vec3::new(3.8, 2.8, 2.0),
             depth_range: DEPTH_RANGE,
@@ -111,7 +106,6 @@ impl Default for WaterSettings {
             speed: 1.0,
             frequency: 1.0,
             direction: 18.0,
-            updates_per_second: 0,
             light_direction: 125.0,
             intensity: 0.08,
             roughness: 0.8,
@@ -132,7 +126,6 @@ pub(super) struct Surface {
     exponent: f32,
     intensity: f32,
     frame_rate: f32,
-    pub(super) time_steps: f32,
     sand_layer: u32,
     foam: Vec4,
     coast: Vec4,
@@ -141,13 +134,11 @@ pub(super) struct Surface {
     pub(super) clock: Vec2,
     pub(super) drift: f32,
     pub(super) variation: f32,
-    banded: u32,
     view: u32,
     // Refraction, falloff, caustics and guard pixels.
     optics: Vec4,
     floor_visibility: f32,
-    glow: f32,
-    reflections: Vec4,
+    reflections: Vec3,
     incident: Vec4,
 }
 
@@ -203,10 +194,8 @@ impl WaterSettings {
             clock: Vec2::new(f32::from(!self.paused), self.clock_offset),
             drift: (self.speed * 360.).round() * TAU / 3600.,
             variation: self.variation,
-            banded: self.banded.into(),
             view: self.view as u32,
             floor_visibility: f32::from(floor_visible),
-            glow: if self.highlights { self.glow } else { 0. },
             optics: Vec4::new(
                 if self.refract && floor_visible {
                     self.refraction
@@ -221,7 +210,6 @@ impl WaterSettings {
                 },
                 super::presentation::FLOOR_PADDING as f32,
             ),
-            time_steps: self.updates_per_second as f32,
             sand_layer: super::SAND.into(),
             foam: Vec4::new(
                 self.foam_width,
@@ -430,7 +418,6 @@ mod tests {
             view: WaterView::Normals,
             amplitude: 0.5,
             direction: 90.,
-            updates_per_second: 12,
             roughness: 0.8,
             foam_width: 3.,
             coast_strength: 0.5,
@@ -460,7 +447,6 @@ mod tests {
             waves: false,
             foam: false,
             coastal_waves: true,
-            glow: 1.,
             absorption_enabled: false,
             ..changed
         };
@@ -471,7 +457,6 @@ mod tests {
         assert!(surface.waves.iter().all(|wave| wave.w == 0.));
         assert_eq!(surface.foam.y, 0.);
         assert_eq!(surface.coast.y, disabled.coast_strength);
-        assert_eq!(surface.glow, 0.);
         let hidden = WaterSettings {
             floor_visible: false,
             refract: true,

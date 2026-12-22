@@ -1,6 +1,6 @@
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
 import bevy_sprite_render::mesh2d::view_bindings::globals;
-import package::rendering::waves::{flow, surface_normal, reflection_texel};
+import package::rendering::waves::{flow, surface_normal, reflection_texel, REFLECTION_CELL_SIZE};
 
 struct Surface {
     waves: array<vec4<f32>, 3>,
@@ -8,7 +8,6 @@ struct Surface {
     exponent: f32,
     intensity: f32,
     frame_rate: f32,
-    time_steps: f32,
     sand_layer: u32,
     foam: vec4<f32>,
     coast: vec4<f32>,
@@ -17,12 +16,10 @@ struct Surface {
     clock: vec2<f32>,
     drift: f32,
     variation: f32,
-    banded: u32,
     view: u32,
     optics: vec4<f32>,
     floor_visibility: f32,
-    glow: f32,
-    reflections: vec4<f32>,
+    reflections: vec3<f32>,
     incident: vec4<f32>,
 }
 
@@ -110,21 +107,6 @@ fn caustic_light(world: vec2<f32>, time: f32, depth: f32) -> f32 {
     return settings.optics.z * ridge * (1.0 - smoothstep(0.08, 0.68, depth));
 }
 
-// Four world-pixel taps spread strong glints only. No terrain, foam or
-// scene-color samples contribute to this experimental glow.
-fn glint_glow(world: vec2<f32>, time: f32) -> f32 {
-    let offsets = array<vec2<f32>, 4>(
-        vec2<f32>(-3.0, 0.0), vec2<f32>(3.0, 0.0),
-        vec2<f32>(0.0, -3.0), vec2<f32>(0.0, 3.0));
-    var sum = 0.0;
-    for (var i = 0u; i < 4u; i++) {
-        let n = surface_normal(world + offsets[i], time, settings.waves, settings.drift, settings.variation);
-        let glint = pow(max(dot(n, settings.half_vector), 0.0), settings.exponent);
-        sum += smoothstep(0.15, 0.75, glint);
-    }
-    return 0.25 * sum * settings.glow * settings.intensity;
-}
-
 @fragment
 fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let size = textureDimensions(field);
@@ -141,15 +123,10 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     // belong here. Its RGB cutouts are land even within a wet tile.
     let grid = textureDimensions(tiles);
     let q = min(vec2<u32>(uv * vec2<f32>(grid)), grid - 1u);
-    var atlas_time = globals.time;
-    var time = (globals.time * settings.clock.x + settings.clock.y) % 3600.0;
-    if settings.time_steps > 0.0 {
-        atlas_time = floor(atlas_time * settings.time_steps) / settings.time_steps;
-        time = floor(time * settings.time_steps) / settings.time_steps;
-    }
+    let time = (globals.time * settings.clock.x + settings.clock.y) % 3600.0;
     var layer = textureLoad(tiles, q, 0).r;
     if layer < 4u {
-        let frame = u32(atlas_time * settings.frame_rate) % 8u;
+        let frame = u32(globals.time * settings.frame_rate) % 8u;
         if frame > 0u {
             // The final 28 layers hold the seven additional four-piece frames.
             layer += textureNumLayers(atlas) - (8u - frame) * 4u;
@@ -194,40 +171,27 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let deep = vec3<f32>(0.018, 0.125, 0.31);
     let transmission = exp(-settings.absorption * (depth * settings.depth_scale));
     var color = mix(deep, shallow, transmission);
-    if settings.banded != 0u {
-        let band = floor(depth * 8.0 + 0.5) / 8.0;
-        let near = mix(vec3<f32>(0.027, 0.53, 0.57), vec3<f32>(0.015, 0.18, 0.52), min(2.0 * band, 1.0));
-        let surface = mix(near, vec3<f32>(0.009, 0.036, 0.19), max(2.0 * band - 1.0, 0.0));
-        color = mix(surface, bed * vec3<f32>(0.43, 0.84, 1.1), 0.52 * settings.floor_visibility * (1.0 - smoothstep(0.0, 0.625, band)));
-    }
     let mode = settings.reflections.x;
     if mode > 0.0 {
         var reflected = vec4<f32>(0.34, 0.59, 0.79, 0.0);
         let dims = vec2<i32>(textureDimensions(reflections));
         // Bevy binds a one-pixel fallback when hardware is unavailable.
         if mode == 2.0 && dims.x > 1 {
-            let cell_id = vec2<i32>(floor(world / settings.reflections.y));
+            let cell_id = vec2<i32>(floor(world / REFLECTION_CELL_SIZE));
             let ray = textureLoad(reflections, reflection_texel(cell_id, dims), 0);
             if any(ray.rgb > vec3<f32>(0.0)) { reflected = ray; }
-            if settings.reflections.z == 1.0 { return vec4<f32>(vec3<f32>(reflected.a), 1.0); }
-            if settings.reflections.z == 2.0 { return vec4<f32>(reflected.rgb, 1.0); }
+            if settings.reflections.y == 1.0 { return vec4<f32>(vec3<f32>(reflected.a), 1.0); }
+            if settings.reflections.y == 2.0 { return vec4<f32>(reflected.rgb, 1.0); }
         }
         let cosine = clamp(dot(-settings.incident.xyz, normal), 0.0, 1.0);
         let fresnel = 0.02 + 0.98 * pow(1.0 - cosine, 5.0);
-        let weight = min(0.48, fresnel * mix(0.32, 2.0, reflected.a)) * settings.reflections.w;
+        let weight = min(0.48, fresnel * mix(0.32, 2.0, reflected.a)) * settings.reflections.z;
         color = mix(color, reflected.rgb, weight);
     }
     let facing = max(dot(normal, settings.half_vector), 0.0);
     let specular = pow(facing, settings.exponent);
     color *= 1.0 + 1.25 * dot(normal.xy, settings.half_vector.xy);
     color = mix(color, vec3<f32>(0.79, 0.96, 1.0), settings.intensity * specular);
-    if settings.glow > 0.0 && settings.intensity > 0.0 {
-        // Fade out before the three-pixel taps could reach an authored bank.
-        let edge = smoothstep(3.0, 7.0, distance * settings.foam.w);
-        if edge > 0.0 {
-            color = mix(color, vec3<f32>(0.79, 0.96, 1.0), edge * glint_glow(world, time));
-        }
-    }
     if art.g > 0.15 {
         color = mix(color, vec3<f32>(0.48, 0.87, 0.94), 0.045);
     } else if art.b < 0.5 {

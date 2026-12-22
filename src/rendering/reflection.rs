@@ -23,6 +23,7 @@ use std::sync::Arc;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Mode {
+    #[cfg(any(test, feature = "debug-tools"))]
     Off = 0,
     Environment = 1,
     Hardware = 2,
@@ -31,7 +32,6 @@ pub enum Mode {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Options {
     pub mode: Mode,
-    pub divisor: u32,
     pub distance: f32,
     pub angle: f32,
     pub elevation: f32,
@@ -43,7 +43,6 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             mode: Mode::Environment,
-            divisor: 2,
             distance: 16.,
             angle: 90.,
             elevation: 20.,
@@ -69,17 +68,14 @@ impl Options {
             .extend(self.distance * 16.)
     }
 
-    pub(super) fn uniform(self) -> Vec4 {
-        Vec4::new(
-            self.mode as u32 as f32,
-            self.divisor as f32,
-            self.preview as f32,
-            self.strength,
-        )
+    pub(super) fn uniform(self) -> Vec3 {
+        Vec3::new(self.mode as u32 as f32, self.preview as f32, self.strength)
     }
 }
 
 const SPAN: i32 = 2 * RADIUS + 1;
+// Match REFLECTION_CELL_SIZE in waves.wesl.
+const CELL_SIZE: u32 = 2;
 const WORDS: usize = (SIDE * SIDE / 32) as usize;
 // The shader uses a fixed row stride and a 16-pixel tile.
 const _: () = assert!(SPAN * SIDE == 320 && SIDE == 64 && super::TILE_SIZE == 16);
@@ -169,25 +165,12 @@ pub(super) fn install(app: &mut App) {
     }
 }
 
-fn configure(
-    device: Res<RenderDevice>,
-    mut frame: ResMut<Frame>,
-    mut settings: ResMut<WaterSettings>,
-) {
+fn configure(device: Res<RenderDevice>, mut frame: ResMut<Frame>) {
     frame.supported = device
         .features()
         .contains(WgpuFeatures::EXPERIMENTAL_RAY_QUERY);
-    for arg in std::env::args_os() {
-        if arg == "--ray-query" {
-            settings.reflections.mode = Mode::Hardware;
-        }
-        if arg == "--no-reflections" {
-            settings.reflections.mode = Mode::Off;
-        }
-    }
     info!(
-        "Water reflections: {:?}, device ray query: {}",
-        settings.reflections.effective(frame.supported),
+        "Water reflections: Environment, device ray query: {}",
         frame.supported
     );
 }
@@ -212,7 +195,7 @@ fn update(
     let view = floor.size - UVec2::splat(FLOOR_PADDING * 2);
     // Reserve room for a partial group at either side of the viewport.
     let size = if hardware {
-        view.map(|n| (n + options.divisor - 1).div_ceil(options.divisor))
+        view.map(|n| (n + CELL_SIZE - 1).div_ceil(CELL_SIZE))
     } else {
         UVec2::ZERO
     };
@@ -284,14 +267,11 @@ fn update(
         frame.scene = Arc::new(scene);
     }
     let s = settings.uniform();
-    let mut t = (time.elapsed_secs_wrapped() * s.clock.x + s.clock.y) % 3600.;
-    if s.time_steps > 0. {
-        t = (t * s.time_steps).floor() / s.time_steps;
-    }
-    let first = (camera - (view / 2).as_ivec2()).div_euclid(IVec2::splat(options.divisor as i32));
+    let t = (time.elapsed_secs_wrapped() * s.clock.x + s.clock.y) % 3600.;
+    let first = (camera - (view / 2).as_ivec2()).div_euclid(IVec2::splat(CELL_SIZE as i32));
     frame.params = Params {
         waves: s.waves,
-        motion: Vec4::new(t, s.drift, s.variation, options.divisor as f32),
+        motion: Vec3::new(t, s.drift, s.variation),
         view: options.incident(),
         origin: IVec4::new(first.x, first.y, corner.x * SIDE, corner.y * SIDE),
     };
@@ -349,7 +329,7 @@ fn dispatch(
 #[derive(Clone, Copy, ShaderType, Default)]
 struct Params {
     waves: [Vec4; 3],
-    motion: Vec4,
+    motion: Vec3,
     view: Vec4,
     origin: IVec4,
 }

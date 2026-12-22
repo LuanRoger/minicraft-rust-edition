@@ -1,6 +1,6 @@
 struct Params {
     waves: array<vec4<f32>, 3>,
-    motion: vec4<f32>, // time, drift rate, variation, resolution divisor
+    motion: vec3<f32>, // time, drift rate, variation
     view: vec4<f32>, // incident direction and maximum ray distance
     origin: vec4<i32>, // first reflection cell and mask origin in tiles
 }
@@ -15,7 +15,7 @@ fn trace(@builtin(global_invocation_id) id: vec3<u32>) {
     if any(id.xy >= size) { return; }
     let cell = params.origin.xy + vec2<i32>(id.xy);
     let dst = reflection_texel(cell, vec2<i32>(size));
-    let world = floor(vec2<f32>(cell) * params.motion.w + params.motion.w * 0.5) + 0.5;
+    let world = (vec2<f32>(cell) + 0.5) * REFLECTION_CELL_SIZE + 0.5;
     let tile = vec2<i32>(floor(world / 16.0)) - params.origin.zw;
     // The resident 5x5 chunks occupy 320 tiles per row.
     let bit = u32(tile.y * 320 + tile.x);

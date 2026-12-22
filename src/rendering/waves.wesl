@@ -31,6 +31,8 @@ fn surface_normal(world_pixel: vec2<f32>, time: f32, waves: array<vec4<f32>, 3>,
     return normalize(vec3<f32>(-slope, 1.0));
 }
 
+const REFLECTION_CELL_SIZE: f32 = 2.0;
+
 fn reflection_texel(cell: vec2<i32>, size: vec2<i32>) -> vec2<i32> {
     return ((cell % size) + size) % size;
 }
