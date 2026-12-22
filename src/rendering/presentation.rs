@@ -182,6 +182,7 @@ fn floor_camera_tracks_grid_resizes_without_accumulating_views() {
         .world_mut()
         .resource_mut::<Assets<super::WaterMaterial>>()
         .add(super::WaterMaterial {
+            light: default(),
             reflection: None,
             floor: default(),
             field: default(),

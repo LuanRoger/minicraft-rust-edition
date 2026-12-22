@@ -132,6 +132,7 @@ fn quadrant(chunk: &Chunk, x: i32, y: i32, dx: i32, dy: i32, rock_mask: u8) -> T
 pub(super) fn visit_tiles(chunk: &Chunk, elevation_view: bool, mut emit: impl FnMut(TileData)) {
     for y in 0..SIDE {
         let mut masks = [0; SIDE as usize];
+        let mut slopes = [Color::NONE; SIDE as usize];
         for dy in [-1, 1] {
             for x in 0..SIDE {
                 if elevation_view {
@@ -142,6 +143,18 @@ pub(super) fn visit_tiles(chunk: &Chunk, elevation_view: bool, mut emit: impl Fn
                     emit(tile);
                     emit(tile);
                 } else {
+                    // One tile of artistic relief over the full elevation range.
+                    // Central differences use the generator halo on both axes.
+                    // Pack signed slopes in the unused tint bytes; alpha zero
+                    // distinguishes these from elevation-view grayscale.
+                    if dy == -1 {
+                        let encode = |dx, dy| {
+                            let delta = chunk.tile(x + dx, y + dy).elevation
+                                - chunk.tile(x - dx, y - dy).elevation;
+                            (128.0 + 127.5 * delta).round().clamp(0., 255.) as u8
+                        };
+                        slopes[x as usize] = Color::srgba_u8(encode(1, 0), encode(0, 1), 0, 0);
+                    }
                     let mask = &mut masks[x as usize];
                     if dy == -1 && chunk.tile(x, y).terrain == Terrain::Rock {
                         let mut raw = 0;
@@ -153,7 +166,9 @@ pub(super) fn visit_tiles(chunk: &Chunk, elevation_view: bool, mut emit: impl Fn
                         *mask = blob(raw);
                     }
                     for dx in [-1, 1] {
-                        emit(quadrant(chunk, x, y, dx, dy, *mask));
+                        let mut tile = quadrant(chunk, x, y, dx, dy, *mask);
+                        tile.color = slopes[x as usize];
+                        emit(tile);
                     }
                 }
             }

@@ -1,5 +1,10 @@
 use super::*;
-use crate::rendering::WaterSettings;
+use crate::{
+    lighting::{Lighting, Sky, WorldClock},
+    rendering::{WaterSettings, reflection},
+};
+use bevy::ecs::system::SystemParam;
+mod lighting;
 mod preview;
 mod water;
 use crate::world::{CHUNK_LIMIT, NOISE_FREQUENCY, SEEDS, VEGETATION_DENSITY, WARP_STRENGTH};
@@ -11,6 +16,17 @@ pub(super) struct Inspector {
     preview: preview::Preview,
 }
 
+#[derive(SystemParam)]
+pub(super) struct LiveSettings<'w> {
+    overlay: ResMut<'w, ChunkOverlay>,
+    water: ResMut<'w, WaterSettings>,
+    time: Res<'w, Time<Virtual>>,
+    rays: Res<'w, reflection::Frame>,
+    clock: ResMut<'w, WorldClock>,
+    sky: Res<'w, Sky>,
+    lighting: ResMut<'w, Lighting>,
+}
+
 pub(super) fn panel(
     mut contexts: EguiContexts,
     keys: Res<ButtonInput<KeyCode>>,
@@ -18,12 +34,7 @@ pub(super) fn panel(
     camera: Single<&Transform, With<crate::rendering::TerrainCamera>>,
     stream: Res<Stream>,
     mut config: ResMut<WorldConfig>,
-    (mut overlay, mut water, time, rays): (
-        ResMut<ChunkOverlay>,
-        ResMut<WaterSettings>,
-        Res<Time<Virtual>>,
-        Res<crate::rendering::reflection::Frame>,
-    ),
+    live: LiveSettings,
 ) -> Result {
     let Inspector {
         visible,
@@ -33,6 +44,15 @@ pub(super) fn panel(
     if !toggle(&keys, KeyCode::F3, visible) {
         return Ok(());
     }
+    let LiveSettings {
+        mut overlay,
+        mut water,
+        time,
+        rays,
+        mut clock,
+        sky,
+        mut lighting,
+    } = live;
     egui::Window::new("Terrain inspector (F3)")
         .open(visible)
         .default_height(640.)
@@ -44,6 +64,13 @@ pub(super) fn panel(
             ui.label(format!("Chunk: {}, {}", chunk.x, chunk.y));
             ui.small(format!("Generator bounds: ±{CHUNK_LIMIT} chunks per axis"));
             ui.checkbox(&mut overlay.0, "Chunk boundaries");
+            ui.collapsing("Lighting · live", |ui| {
+                let mut next = *clock;
+                lighting::controls(ui, &mut next, &sky, &mut lighting);
+                if next.valid() {
+                    clock.set_if_neq(next);
+                }
+            });
             ui.collapsing("Water · live", |ui| {
                 let mut next = *water;
                 water::controls(ui, &mut next, time.elapsed_secs_wrapped(), &rays);

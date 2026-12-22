@@ -1,9 +1,10 @@
 use super::*;
+use crate::lighting::{LightMap, TerrainMaterial};
 use bevy::{
     asset::RenderAssetUsages,
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
-    sprite_render::{MeshMaterial2d, TilemapChunkMaterial},
+    sprite_render::MeshMaterial2d,
 };
 use image::RgbaImage;
 
@@ -26,7 +27,8 @@ impl Tileset {
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct ChunkRenderer<'w> {
     tileset: Res<'w, Tileset>,
-    materials: ResMut<'w, Assets<TilemapChunkMaterial>>,
+    materials: ResMut<'w, Assets<TerrainMaterial>>,
+    light: Res<'w, LightMap>,
     water: ResMut<'w, Assets<WaterMaterial>>,
     floors: ResMut<'w, Assets<FloorMaterial>>,
     target: Res<'w, presentation::FloorTarget>,
@@ -44,8 +46,8 @@ impl ChunkRenderer<'_> {
         field: Option<Image>,
     ) -> Entity {
         let tile_data = self.images.add(tiles);
-        let material = self.materials.add(TilemapChunkMaterial {
-            alpha_mode: default(),
+        let material = self.materials.add(TerrainMaterial {
+            light: self.light.0.clone(),
             tileset: self.tileset.image.clone(),
             tile_data: tile_data.clone(),
         });
@@ -64,6 +66,7 @@ impl ChunkRenderer<'_> {
                 sand: SAND.into(),
             });
             let water = self.water.add(WaterMaterial {
+                light: self.light.0.clone(),
                 reflection: self.reflections.target.clone(),
                 field,
                 floor: self.target.image.clone(),

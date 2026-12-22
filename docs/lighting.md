@@ -1,6 +1,6 @@
 # Minicraft Rust Edition — Day/Night and Environmental Lighting Implementation Plan
 
-**Status:** Phase 0 complete. Next: Phase 1, world clock and celestial system.
+**Status:** Phases 0–2 complete. Next: Phase 3, procedural clouds and cloud shadows.
 **Prerequisite:** Streamed procedural terrain, pixel-perfect rendering, and the existing water implementation.  
 **Next milestone:** Ambient particles, followed by the character controller and interactions.
 
@@ -128,7 +128,18 @@ See the [Phase 0 audit, test scenes and measurements](benchmark/lighting.md).
 
 ### Phase 1 — World clock and celestial system
 
-- [ ] **Implement one world clock.** Advance normalized time using Bevy's virtual delta time and a configurable day length. A proposed initial cycle lasts 600 real seconds at normal playback speed. Use an accumulated integer day count or equivalent representation if elapsed game days are needed.
+The clock starts at noon and advances one day per 600 seconds of unscaled
+virtual time by default. F3 → **Lighting · live** can pause it, scrub within
+the current day, select presets, and tune both orbits. Seeking pauses the
+clock without shifting the day count or the water animation.
+
+The app evaluates the shared `Sky` snapshot in `PostUpdate` after F3 edits
+and copies it to the render world during extraction. The analytic linear RGB curves use solar altitude
+for twilight and an independent lunar color and intensity curve. Default
+noon diffuse light on a flat surface is approximately 1.0. Visual
+calibration is recorded in the Phase 2 measurements.
+
+- [x] **Implement one world clock.** Advance normalized time using Bevy's virtual delta time and a configurable day length. A proposed initial cycle lasts 600 real seconds at normal playback speed. Use an accumulated integer day count or equivalent representation if elapsed game days are needed.
 
   Conceptual progression:
 
@@ -140,7 +151,7 @@ See the [Phase 0 audit, test scenes and measurements](benchmark/lighting.md).
 
   Validate positive day duration and finite values. Use an explicit wrap operation that also handles debug scrubbing.
 
-- [ ] **Calculate the solar trajectory.** Start with a stylized deterministic orbit that rises near 06:00, reaches maximum elevation at 12:00 and sets near 18:00. Allow the horizontal orientation of the orbit and its maximum elevation to be tuned for the top-down camera.
+- [x] **Calculate the solar trajectory.** Start with a stylized deterministic orbit that rises near 06:00, reaches maximum elevation at 12:00 and sets near 18:00. Allow the horizontal orientation of the orbit and its maximum elevation to be tuned for the top-down camera.
 
   A suitable analytical starting point is a vector moving along a tilted great circle. With unit orthogonal horizontal vectors E (east) and N (north), and maximum elevation alpha:
 
@@ -153,9 +164,9 @@ See the [Phase 0 audit, test scenes and measurements](benchmark/lighting.md).
 
   This produces a normalized vector and predictable direction changes. It is a fictional-world approximation, not a geographic astronomical model.
 
-- [ ] **Implement the lunar trajectory.** Start with a separate adjustable phase offset, initially approximately 12 game hours. Use an independent intensity and color curve. A fixed representative moon phase is sufficient; realistic lunar phases can be a later experiment.
-- [ ] **Define horizon visibility and twilight.** Fade direct sunlight to zero near/below the horizon, while maintaining a smoothly changing ambient sky term. Apply comparable gating to moonlight. Keep all source intensities nonnegative.
-- [ ] **Define continuous artistic color curves.** Use periodic keyframes or analytic curves for ambient sky color, direct light color, exposure and sky reflection appearance. Interpolate in linear color space; handle the final keyframe and midnight wrap explicitly.
+- [x] **Implement the lunar trajectory.** Start with a separate adjustable phase offset, initially approximately 12 game hours. Use an independent intensity and color curve. A fixed representative moon phase is sufficient; realistic lunar phases can be a later experiment.
+- [x] **Define horizon visibility and twilight.** Fade direct sunlight to zero near/below the horizon, while maintaining a smoothly changing ambient sky term. Apply comparable gating to moonlight. Keep all source intensities nonnegative.
+- [x] **Define continuous artistic color curves.** Use periodic keyframes or analytic curves for ambient sky color, direct light color, exposure and sky reflection appearance. Interpolate in linear color space; handle the final keyframe and midnight wrap explicitly.
 
   Suggested calibration points:
 
@@ -172,17 +183,32 @@ See the [Phase 0 audit, test scenes and measurements](benchmark/lighting.md).
 
   Normalize the daytime result against the current terrain/water look. Select the exact curve values through visual comparisons rather than treating these hours as fixed visual requirements.
 
-- [ ] **Synchronize the celestial state.** Evaluate light directions, ambient radiance and source intensities once and expose the same snapshot to the material and render systems.
-- [ ] **Add clock debugging.** Provide pause, time scrubbing, time scale, day length, presets and readouts for both celestial elevations. Keep the clock functional when debug tools are disabled.
+- [x] **Synchronize the celestial state.** Evaluate light directions, ambient radiance and source intensities once and expose the same snapshot to the material and render systems.
+- [x] **Add clock debugging.** Provide pause, time scrubbing, time scale, day length, presets and readouts for both celestial elevations. Keep the clock functional when debug tools are disabled.
 
 **Acceptance:** A complete cycle progresses correctly across midnight, can be paused and scrubbed, and supplies consistent lighting state without regenerating chunks.
 
 ### Phase 2 — Ambient and directional terrain lighting
 
-- [ ] **Implement a shared linear lighting model.** Apply ambient fill and daylight/moonlight contributions to the terrain. Start with a flat ground normal and a visibility value of one, introducing spatial shadow visibility in later phases.
-- [ ] **Integrate with the existing chunk renderer.** Prefer existing material extensions or shared shaders. If the tilemap renderer cannot be extended conveniently, use a world-space illumination texture or a dedicated pre-water terrain composition pass. Preserve the current chunk batching.
-- [ ] **Separate albedo from illumination.** Keep original texture colors as base material data. Do not repeatedly multiply already-lit textures or modify atlas pixels every frame.
-- [ ] **Evaluate ground normals from elevation.** If elevation is suitable as a visual height field, calculate a normal from central differences, converting tile distances and elevation amplitudes into compatible world units. Reuse neighbor borders to avoid seams. Expose a slope-strength control and keep the flat-normal mode for comparison.
+See [Phase 2 measurements](benchmark/lighting.md#phase-2--ambient-and-directional-lighting).
+`TerrainMaterial` retains the shared chunk mesh and packed tile format.
+Workers use the spare tint R/G bytes for signed elevation gradients, with
+alpha zero marking slope data. The elevation inspector retains opaque
+grayscale and bypasses lighting. A strength of one maps the full elevation
+range to one tile of relief. Border samples come from the generator halo.
+
+`RenderSystems::PrepareResources` writes one shared 5 × 1 `Rgba32Float`
+texture when lighting changes. Its five texels hold exposed ambient RGB
+and slope strength, then direction and exposed radiance for each source.
+Both materials use `lighting.wesl` at binding 7. The underwater floor stays
+unlit. The surface applies flat diffuse lighting once to the water composite
+and to land cutouts. Separate specular, sky and caustic responses remain
+Phase 6 work. Replace the baseline multiplier when splitting those terms.
+
+- [x] **Implement a shared linear lighting model.** Apply ambient fill and daylight/moonlight contributions to the terrain. Start with a flat ground normal and a visibility value of one, introducing spatial shadow visibility in later phases.
+- [x] **Integrate with the existing chunk renderer.** Prefer existing material extensions or shared shaders. If the tilemap renderer cannot be extended conveniently, use a world-space illumination texture or a dedicated pre-water terrain composition pass. Preserve the current chunk batching.
+- [x] **Separate albedo from illumination.** Keep original texture colors as base material data. Do not repeatedly multiply already-lit textures or modify atlas pixels every frame.
+- [x] **Evaluate ground normals from elevation.** If elevation is suitable as a visual height field, calculate a normal from central differences, converting tile distances and elevation amplitudes into compatible world units. Reuse neighbor borders to avoid seams. Expose a slope-strength control and keep the flat-normal mode for comparison.
 
   ```text
   dh_dx = (h(x+step,y) - h(x-step,y)) / (2*step)
@@ -192,9 +218,9 @@ See the [Phase 0 audit, test scenes and measurements](benchmark/lighting.md).
 
   If generated elevation is only a classification signal, use a modest artistic height scale rather than treating it as literal physical relief.
 
-- [ ] **Keep the night readable.** Tune the minimum ambient level, contrast and saturation using representative terrain and vegetation colors. Use a stable exposure or tonemapping policy so automatic brightness corrections do not cancel the perceived day/night transition.
-- [ ] **Integrate water with the first lighting baseline.** Pass the same ambient/solar/lunar state to the current water shader immediately. Begin with conservative changes to its existing lighting, then complete its physical and reflection integration in Phase 6.
-- [ ] **Preserve the pixel-perfect presentation.** Sample results on the logical world-pixel grid and keep atlas filtering nearest-neighbor. Lighting parameters may vary continuously without adding discrete color bands.
+- [x] **Keep the night readable.** Tune the minimum ambient level, contrast and saturation using representative terrain and vegetation colors. Use a stable exposure or tonemapping policy so automatic brightness corrections do not cancel the perceived day/night transition.
+- [x] **Integrate water with the first lighting baseline.** Pass the same ambient/solar/lunar state to the current water shader immediately. Begin with conservative changes to its existing lighting, then complete its physical and reflection integration in Phase 6.
+- [x] **Preserve the pixel-perfect presentation.** Sample results on the logical world-pixel grid and keep atlas filtering nearest-neighbor. Lighting parameters may vary continuously without adding discrete color bands.
 
 **Acceptance:** All terrain visibly responds to time of day, the original midday appearance remains recognizable, and the night remains navigable. Camera movement and chunk loading do not alter lighting at a fixed world location.
 

@@ -31,6 +31,12 @@ cargo run --locked --features debug-tools
   The **Preview** switches between terrain and elevation for the nearest
   3 × 3 chunks without applying draft settings.
   Changes last until you close the app.
+- **F3 → Lighting · live** controls the world clock. Scrub or select a
+  preset to pause at that time. Adjust day length, playback speed, and
+  the sun and moon orbits. Toggle ambient and directional light independently,
+  or disable **Elevation normals** for flat shading. **Slope strength** sets
+  how much the terrain's elevation affects light. Water uses the same clock
+  and lighting while its animation continues independently.
 - **F3 → Water · live** adjusts wave amplitude, speed, frequency, direction
   and lighting, plus foam width, intensity, pulse speed and coastal wave
   reach and strength without regenerating chunks. Tune RGB absorption and

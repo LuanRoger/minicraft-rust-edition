@@ -162,3 +162,34 @@ are shown; asynchronous results can lag frame sampling.
 These diagnostics cover opaque passes only. Whole-frame GPU time was
 unavailable. FIFO limits the observed cadence to about 120 Hz; repeat
 runs before attributing small differences to a lighting change.
+
+## Phase 2 — Ambient and directional lighting
+
+Same machine, driver, release profile, seed, viewport and routes as Phase 0.
+One `debug-tools` run per route with the clock running from noon at 1×,
+600 seconds per day, elevation normals at strength 1, Environment reflections,
+all panels closed. Median / p95, 930 FIFO frame intervals per route.
+
+| Start | Frame ms | Complete groups | Opaque CPU µs | Opaque GPU µs |
+| --- | ---: | ---: | ---: | ---: |
+| Wet | 8.332 / 8.468 | 911 | 11.25 / 16.24 | 25.34 / 36.86 |
+| Dry | 8.333 / 8.468 | 914 | 11.81 / 16.75 | 27.90 / 42.50 |
+
+Opaque GPU medians were 0.51 and 1.28 µs above Phase 0. Single runs
+cannot isolate that difference from variance. The GPU timings exclude
+the shared 80-byte lighting upload. No new camera or compute pass.
+
+With the Phase 0 frozen water settings, flat noon at (0, −300) matched
+every baseline pixel. Default slopes changed RGB8 channels by at most
+2/255 in both the wet and mixed scenes. Mean absolute differences in
+8-bit units were 0.086 and 0.140 respectively. Both 53-pixel westward
+crossings (wet at noon, mixed at 08:00) matched all 173,118 overlapping
+pixels. After visiting X = −5000, returning to the mixed scene at 08:00
+matched all 192,516 pixels.
+
+Compared the mixed scene at 06:00, noon, 18:00 and midnight. Solar
+altitude alone made dawn and dusk identical. The final ambient curve
+adds cool morning and warm evening fill near the horizon. At midnight
+the rocks, vegetation, sand and water remain distinguishable. Also
+checked hardware reflections at 08:00 and midnight. Captures used
+temporary instrumentation and are excluded from Git.
