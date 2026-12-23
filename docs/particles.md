@@ -16,13 +16,15 @@ The proposed default is a small custom GPU particle implementation, with Bevy Ha
 
 ## 2. Phase 0 — Inspect the renderer and establish a baseline
 
-- [ ] **Inspect actual dependencies and capabilities.** Read Cargo.toml and Cargo.lock; identify the pinned Bevy/wgpu versions, active backend, adapter, enabled device features and limits. Check compute support, storage-buffer limits, indirect drawing, workgroup limits, texture formats and timestamp queries. Do not assume a feature is enabled merely because the adapter advertises it.
-- [ ] **Map existing rendering resources.** Identify the logical world target, presentation camera, world-to-texture mapping, atlas, lighting textures, cloud transmittance, terrain/water masks, height data, ray-tracing resources and render scheduling. Record which resources are available before and after water composition.
-- [ ] **Check reuse opportunities.** Prefer existing extraction, bind-group preparation, shader utilities, GPU diagnostics and chunk lifecycle notifications. Reuse the existing wind state if available, but distinguish ground wind from cloud-layer velocity.
-- [ ] **Build a minimal compatibility spike.** On the existing render device, dispatch a compute shader that writes particle positions into a storage buffer and render a handful of quads from that buffer. Verify compute-to-render ordering, pipeline readiness and correct logical pixel alignment. No per-frame readback is needed.
-- [ ] **Record baseline performance.** Capture a fixed seed, camera route, time of day, water/reflection/GI settings, virtual resolution, loaded chunk radius, adapter and driver. Measure release-build median and p95 frame time and existing GPU pass timings. Include dense vegetation and water-heavy scenes.
+- [x] **Inspect actual dependencies and capabilities.** Read Cargo.toml and Cargo.lock; identify the pinned Bevy/wgpu versions, active backend, adapter, enabled device features and limits. Check compute support, storage-buffer limits, indirect drawing, workgroup limits, texture formats and timestamp queries. Do not assume a feature is enabled merely because the adapter advertises it.
+- [x] **Map existing rendering resources.** Identify the logical world target, presentation camera, world-to-texture mapping, atlas, lighting textures, cloud transmittance, terrain/water masks, height data, ray-tracing resources and render scheduling. Record which resources are available before and after water composition.
+- [x] **Check reuse opportunities.** Prefer existing extraction, bind-group preparation, shader utilities, GPU diagnostics and chunk lifecycle notifications. Reuse the existing wind state if available, but distinguish ground wind from cloud-layer velocity.
+- [x] **Build a minimal compatibility spike.** On the existing render device, dispatch a compute shader that writes particle positions into a storage buffer and render a handful of quads from that buffer. Verify compute-to-render ordering, pipeline readiness and correct logical pixel alignment. No per-frame readback is needed.
+- [x] **Record baseline performance.** Capture a fixed seed, camera route, time of day, water/reflection/GI settings, virtual resolution, loaded chunk radius, adapter and driver. Measure release-build median and p95 frame time and existing GPU pass timings. Include dense vegetation and water-heavy scenes.
 
 Deliverable: a working compute-to-draw spike and a documented compatibility decision. If compute or indirect drawing is unavailable, expose the effective mode and use a bounded simpler path; do not silently claim GPU-driven execution.
+
+See the [Phase 0 compatibility and baseline report](benchmark/particles.md).
 
 ## 3. Phase 1 — Persistent GPU simulation
 

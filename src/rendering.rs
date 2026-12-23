@@ -1,6 +1,8 @@
 mod atlas;
+mod particle_spike;
 pub mod presentation;
 pub mod reflection;
+pub(crate) use particle_spike::install as install_particle_spike;
 pub use presentation::TerrainCamera;
 #[cfg(test)]
 mod tests;

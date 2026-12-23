@@ -6,7 +6,7 @@
 - [Compilation](compilation.md): warm rebuilds after generator, shader, and debug UI edits.
 - [Water rendering](water.md): stage-by-stage timings and visual comparisons.
 - [Lighting Phase 0](lighting.md): current renderer, reference scenes, camera route and GPU capabilities.
-- [Particles Phase 0](particles.md): renderer inspection and remaining compatibility and baseline work.
+- [Particles Phase 0](particles.md): renderer compatibility, compute-to-indirect spike, and forest/water baselines.
 
 The original Water Stage 0 record and historical captures were removed
 in `199e855`. Retrieve the protocol with

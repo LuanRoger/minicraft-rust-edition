@@ -1,26 +1,30 @@
-# Particles Phase 0 — renderer inspection (incomplete)
-
-This is an inspection record, not a compatibility decision or a current
-performance baseline. The compute-to-draw spike, enabled-device capability
-probe, and release measurements remain outstanding.
+# Particles Phase 0 — renderer compatibility and baseline
 
 ## Dependencies and device
 
 `Cargo.lock` pins Bevy 0.20.1 and wgpu 30.0.2. `Cargo.toml` enables the
-Bevy sprite renderer, core pipeline and post-processing; it does not add
-Hanabi. On the inspection machine, `vulkaninfo --summary` reports a GeForce
-RTX 5060 with NVIDIA 620.85.02 and Vulkan 1.4.357. This identifies an
-available adapter, not necessarily the adapter or backend selected by a
-particular run of the game.
+Bevy sprite renderer, core pipeline and post-processing. The spike adds no
+dependencies. It prints the selected adapter/backend, enabled device
+features and limits, and adapter downlevel capabilities and format usages.
 
-The older [lighting measurements](lighting.md#device-check-and-timings)
-record enabled timestamp and experimental ray-query features and several
-adapter texture-format capabilities on this hardware. Those are historical:
-query the actual `RenderDevice` and `RenderAdapter` again during the spike.
-In particular, enabled compute limits, storage-buffer binding sizes,
-vertex-stage storage, indirect draw support, workgroup dimensions, relevant
-texture usages and enabled timestamp features have not been verified here.
-Do not infer them from Vulkan adapter support.
+The game selected Vulkan on an NVIDIA GeForce RTX 5060, driver 620.85.02.
+The adapter reported `COMPUTE_SHADERS`, `VERTEX_STORAGE` and
+`INDIRECT_EXECUTION`. The enabled device exposed a 2,147,483,644-byte
+storage binding limit, a 4,294,967,295-byte buffer limit, and 524,288
+storage bindings per shader stage. Compute allowed 1,024 invocations per
+group, dimensions up to 1,024 × 1,024 × 64 (subject to the invocation
+limit), 49,152 bytes of workgroup storage, and 65,535 workgroups per
+dispatch dimension. `TIMESTAMP_QUERY`, `TIMESTAMP_QUERY_INSIDE_ENCODERS`,
+`TIMESTAMP_QUERY_INSIDE_PASSES`, `INDIRECT_FIRST_INSTANCE` and
+`EXPERIMENTAL_RAY_QUERY` were enabled; the spike does not require a
+nonzero first instance or ray queries.
+
+Adapter format checks reported `Bgra8UnormSrgb` as sampleable/filterable and
+renderable, with no storage usage. `Rgba16Float`, `Rgba8Unorm` and
+`Rgba32Float` reported filtering, render attachment and storage support;
+`Rgba16Uint` reported storage and render attachment support without
+filtering. These are adapter reports. Only the existing scene textures and
+the spike's `Rgba16Float` color attachment were exercised for this phase.
 
 ## Render resources and ordering
 
@@ -48,21 +52,100 @@ Do not infer them from Vulkan adapter support.
   the render world in `RenderSystems::PrepareBindGroups`. GI uses
   `DiagnosticsRecorder` spans. Reflection code also owns the existing
   wet bitset, object proxies and optional ray-query resources. The floor
-  target exists before water composition; the presented world target
-  contains the resulting terrain and water after world rendering.
+  target and surface/lighting inputs are available before water composition.
+  After the world main pass, the HDR attachment holds the composed terrain
+  and water, including lighting already applied by their materials. It
+  is a draw destination, not a source of particle irradiance.
 - `Stream` owns loaded chunk data and bounds pending work to four tasks,
   with radius two. Its eviction and ready-result handling are the current
   lifecycle seams; no separate particle chunk manager is needed.
   `Clouds` contains wind angle and speed for cloud displacement. Ground
   wind can derive from these, but should not assume identical velocity.
 
-## Next validation
+## Compute-to-draw spike
 
-Run a small compute-to-quad experiment on the game's existing render device,
-including pipeline readiness, explicit ordering and logical-pixel alignment.
-Report an effective bounded fallback if compute or indirect drawing is not
-available. Then measure current release builds at fixed settings in both the
-forest and water sites documented in
-[lighting Phase 5.5](lighting.md#phase-55--shadow-refinement), recording
-frame median/p95 and available GPU pass timings. Historical measurements
-there used different revisions and are not a substitute for this baseline.
+```sh
+cargo run --release --locked -- --particle-spike
+cargo run --release --locked --features debug-tools -- --particle-spike
+```
+
+Look for four magenta quads near the world origin. Pipelines and buffers
+are created in `RenderStartup`; the render systems skip until the spike
+and view bindings are ready. `PrepareBindGroups` submits one compute
+dispatch for the frame on Bevy's queue. It writes four world-space
+positions and, in indirect mode, a 16-byte non-indexed draw record.
+The terrain view consumes both in a later pass, after `Core2d`'s main
+pass and before post-processing. The pass reuses the view uniform and
+current HDR attachment. The standalone WGSL reads `clip_from_world` at
+offset zero in Bevy 0.20.1's `ViewUniform`. Unrotated quads have integer
+world-space edges, so the rounded camera and even logical target align them
+to whole pixels. The refraction floor and final presentation
+cameras do not draw the quads. No CPU readback is used.
+
+Both game builds selected **compute + indirect** on NVIDIA. Screenshots
+at 1× integer presentation contained exactly four solid 4 × 4 pixel components with
+24-pixel horizontal spacing and 16-pixel vertical separation between rows,
+matching the WGSL coordinates. The positions and indirect arguments are
+only written by the compute dispatch in this mode. The in-motion
+chunk-crossing alignment regression remains unverified.
+
+**Decision:** continue with a small custom implementation on Bevy's device.
+Use storage-fed instancing and indirect drawing where supported. The spike
+uses a fixed four-instance direct draw if indirect is unavailable, or four
+vertex-generated markers if compute/storage is unavailable. It logs the
+effective mode. Lower-capability adapters were not available to exercise
+the fallbacks.
+
+## Release baseline
+
+```sh
+cargo build --release --locked --features debug-tools
+for run in 1 2 3; do
+    for scene in forest water; do
+        target/release/minicraft-rust-edition --particle-baseline "$scene"
+    done
+done
+```
+
+Use the same physical window size and display refresh for comparisons.
+Leave F3 closed. The sampler holds the camera at the selected site, waits for all
+25 chunks, warms up for five seconds, then records 30 seconds of real
+frame intervals and Bevy GPU timestamp diagnostics. If the logical size
+changes or chunks are unloaded during sampling, it restarts the sample.
+Each reported pass sums same-named scopes across views for a sampled frame;
+asynchronous diagnostics can yield fewer samples than frame intervals.
+
+Settings: `84b30e0` plus the Phase 0 changes, release profile on Linux
+(Omarchy, Wayland), AMD Ryzen 7 5700X,
+15.5 GiB RAM, GPU and driver above. Seed 42, stationary camera at
+`(-4723, 5632)` for dense forest and `(7565, 6656)` for open water; chunk
+radius 2. Noon and cloud displacement paused, procedural water at phase
+zero (atlas animation still on). Default composite water with waves,
+refraction and caustics; environment reflections, object shadows on,
+GI off. Particle spike off. The compositor used a 119.98 Hz output, scale
+1, without variable refresh. The physical window was 941 × 1030 and the
+logical target was 942 × 1030 at 1× integer presentation. Frame intervals
+include presentation pacing and are not a GPU throughput measurement.
+The two stationary routes measure steady-state rendering; use a separate
+moving-camera run to measure streaming and reallocation costs.
+
+| Scene | Run 1 median / p95 (ms) | Run 2 median / p95 (ms) | Run 3 median / p95 (ms) |
+| --- | ---: | ---: | ---: |
+| Dense forest | 8.3315 / 8.4531 | 8.3315 / 8.4487 | 8.3311 / 8.4460 |
+| Open water | 8.3333 / 8.4596 | 8.3318 / 8.4511 | 8.3320 / 8.4491 |
+
+Each run captured 3,601 frame intervals. The table below gives the median
+of the three run medians and the median of the three run p95 values.
+
+| GPU pass | Forest median / p95 (µs) | Water median / p95 (µs) |
+| --- | ---: | ---: |
+| Auxiliary views | 2.30 / 2.56 | 2.30 / 2.56 |
+| Bloom | 86.78 / 87.55 | 85.76 / 87.04 |
+| Main opaque 2D | 143.87 / 146.18 | 209.66 / 213.50 |
+| Main transparent 2D | 19.20 / 19.71 | 19.20 / 19.71 |
+| Object shadows | 24.06 / 29.70 | 18.69 / 24.06 |
+| Tonemapping | 19.71 / 19.97 | 19.71 / 19.97 |
+| Upscaling | 37.38 / 38.14 | 37.38 / 38.14 |
+
+Water is part of the main-pass timings. GI and hardware reflection passes
+were inactive with these settings, so they have no samples.
