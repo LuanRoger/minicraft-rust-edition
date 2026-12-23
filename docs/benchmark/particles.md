@@ -149,3 +149,43 @@ of the three run medians and the median of the three run p95 values.
 
 Water is part of the main-pass timings. GI and hardware reflection passes
 were inactive with these settings, so they have no samples.
+
+## Phase 2 renderer comparison
+
+```sh
+cargo build --release --locked --features debug-tools
+for run in 1 2 3; do
+    target/release/minicraft-rust-edition --particles --particle-direct --particle-baseline origin
+    target/release/minicraft-rust-edition --particles --particle-baseline origin
+done
+```
+
+Same RTX 5060/Vulkan setup, seed and fixed lighting/water settings as above.
+The camera is stationary at the origin so both demo emitters are visible.
+Each mode uses the same 65,536-slot pool, sprite atlas and blend batches.
+The sampler waits for chunk loading, warms up for five seconds and collects
+30 seconds per run with F3 closed.
+
+The fixed draw submits 393,216 procedural vertices per view. The demo's
+36 spawns per second and 3.5 s maximum lifetime bound the live pool to
+fewer than 130 particles at once, so over 99.8% of the fixed vertex slots
+go to inactive particles. This is a workload bound derived from the
+submitted draw sizes and demo rates, not a GPU invocation counter. The
+timings below measure the tradeoff between skipping that vertex work and
+reading the full pool in compute. The render list, three argument records
+and counters use 393,288 additional buffer bytes at default capacity.
+
+| Scope | Fixed direct median / p95 | Compacted indirect median / p95 |
+| --- | ---: | ---: |
+| Whole frame (ms) | 8.3301 / 8.4722 | 8.3320 / 8.4670 |
+| Simulation dispatch (µs) | 15.87 / 19.71 | 16.13 / 19.97 |
+| Compaction (µs) | — | 8.96 / 9.73 |
+| Finalize arguments (µs) | — | 6.14 / 6.14 |
+| Draw (µs) | 31.49 / 31.49 | 2.82 / 3.07 |
+
+Each cell reports the median of three run medians and of three run p95s.
+Summing the render-scope medians gives about **17.92 µs indirect vs
+31.49 µs direct** (43% lower). This excludes the counter clear, any gaps
+between GPU passes, and CPU submission. Frame intervals remained close to
+the 120 Hz presentation period. This is a sparse demo workload, not a
+dense-particle or cross-adapter result.

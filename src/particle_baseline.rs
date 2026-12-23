@@ -28,7 +28,8 @@ pub(crate) fn install(app: &mut App) {
     let position = match name.as_str() {
         "forest" => Vec2::new(-4723., 5632.),
         "water" => Vec2::new(7565., 6656.),
-        _ => panic!("Usage: --particle-baseline forest|water"),
+        "origin" => Vec2::ZERO,
+        _ => panic!("Usage: --particle-baseline forest|water|origin"),
     };
     app.insert_resource(Site { name, position })
         .add_systems(PostStartup, stage)

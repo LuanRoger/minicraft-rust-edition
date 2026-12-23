@@ -54,11 +54,11 @@ Position is on the horizontal world plane; height is a separate physical/visual 
 
 ### 3.2 Allocation and lifetime
 
-- [ ] **Allocate bounded persistent pools.** Begin with 65,536 slots, configurable at initialization. Separate effect budgets so rain cannot starve leaves or fireflies. Allocate STORAGE usage and additional COPY/INDIRECT usages only where needed. Avoid reallocating each frame.
-- [ ] **Implement a simple fixed-slot baseline.** Give each slot an active flag or lifetime sentinel. Dispatch over capacity and skip inactive records. Use this baseline to validate behavior before adding a free list or compacted active list.
-- [ ] **Implement safe GPU spawning.** Upload bounded emitter requests, derive spawn counts from rate × elapsed time with fractional carry, and assign unique slots. An initial per-effect ring with explicit overwrite/drop policy is acceptable; later compare a GPU free list or scan-based allocation. Separate spawn and recycle passes when necessary; never let two invocations write the same slot concurrently. Track dropped spawns and overflow.
-- [ ] **Implement independent random streams.** Hash world seed, stable emitter ID, spawn sequence and particle slot/generation. Avoid using frame number or camera position as the sole seed. Reproducibility is expected for a fixed configuration and timestep sequence, not bit-identical results across every GPU vendor.
-- [ ] **Update particle state on the GPU.** Advance age, integrate forces, update rotation and retire expired particles. Use in-place updates only when each invocation owns its record and no other invocation reads a concurrently modified value; otherwise use ping-pong buffers.
+- [x] **Allocate bounded persistent pools.** Begin with 65,536 slots, configurable at initialization. Separate effect budgets so rain cannot starve leaves or fireflies. Allocate STORAGE usage and additional COPY/INDIRECT usages only where needed. Avoid reallocating each frame.
+- [x] **Implement a simple fixed-slot baseline.** Give each slot an active flag or lifetime sentinel. Dispatch over capacity and skip inactive records. Use this baseline to validate behavior before adding a free list or compacted active list.
+- [x] **Implement safe GPU spawning.** Upload bounded emitter requests, derive spawn counts from rate × elapsed time with fractional carry, and assign unique slots. An initial per-effect ring with explicit overwrite/drop policy is acceptable; later compare a GPU free list or scan-based allocation. Separate spawn and recycle passes when necessary; never let two invocations write the same slot concurrently. Track dropped spawns and overflow.
+- [x] **Implement independent random streams.** Hash world seed, stable emitter ID, spawn sequence and particle slot/generation. Avoid using frame number or camera position as the sole seed. Reproducibility is expected for a fixed configuration and timestep sequence, not bit-identical results across every GPU vendor.
+- [x] **Update particle state on the GPU.** Advance age, integrate forces, update rotation and retire expired particles. Use in-place updates only when each invocation owns its record and no other invocation reads a concurrently modified value; otherwise use ping-pong buffers.
 
 ### 3.3 Time integration
 
@@ -79,17 +79,74 @@ Use consistent world units per second. Gravity is negative if height increases u
 
 Acceptance: particles spawn, move, expire and reuse capacity without races, unbounded growth, frame-dependent rates or CPU readback. A paused simulation remains visually stable when the camera moves.
 
+### 3.4 Run the simulation demo
+
+```sh
+cargo run --release --locked -- --particles
+cargo run --release --locked --features debug-tools -- --particles=64
+cargo test --locked gpu_spawns_moves_pauses_expires_and_reuses_slots -- --ignored
+```
+
+Two fixed emitters near the origin draw orange and cyan quads. **P** pauses
+or resumes simulation; **O** advances one 1/60 s tick while paused. The pause
+log includes cumulative simulation time dropped by the four-tick frame cap.
+Capacity defaults to 65,536 slots (4 MiB of particle state); an even capacity
+from 2 to 262,144 can be set at launch. Unsupported devices log that the
+simulation is off. The Phase 0 `--particle-spike` flag remains available.
+
+Each emitter owns half of the pool. The CPU submits counts with fractional
+carry and a per-emitter sequence. One GPU invocation owns each slot for all
+substeps in a frame: it retires expired records and handles its share of the
+ring request. Requests to occupied slots are dropped; requests larger than
+an effect's budget are truncated. Separate GPU counters track both cases
+per effect and reset, along with state and spawn sequences, on seed change.
+The native Vulkan test uses readback to check those counters and the actual
+particle layout and lifecycle. The game does not read back simulation state.
+
+The original Phase 1 demo used a fixed-count draw into the Phase 0 world
+pass. Its paused particle silhouettes were checked on RTX 5060/Vulkan
+across the X=0 chunk boundary. Phase 2 extends that pass with rotated
+atlas sprites and GPU visibility; the fixed-count path remains available.
+
 ## 4. Phase 2 — GPU-driven rendering
 
-- [ ] **Render instanced quads.** Use shared quad geometry or vertex-index-generated corners. Fetch particle data using instance index; derive size, rotation, atlas UV and projected position in the vertex shader. Use existing Bevy render phases or an explicit compatible draw pass, depending on the current renderer.
-- [ ] **Implement atlas sampling.** Use nearest filtering for pixel-art assets, correct UV bounds and padding where necessary. Store frame/variant indices in effect metadata. Avoid per-particle material instances and texture bindings.
-- [ ] **Establish a fixed-capacity drawing baseline.** Draw bounded instances and discard inactive ones safely, then measure wasted vertex work. Do not rely on fragment discard alone to eliminate offscreen vertex processing.
-- [ ] **Add GPU visibility compaction.** Test each live particle against expanded camera bounds including sprite extent and projected height. Append visible indices into bounded per-batch buffers using atomic counters; compare workgroup-local compaction if global atomic contention becomes measurable. Reset counters in a separate ordered pass. Clamp writes and record overflow.
-- [ ] **Generate indirect arguments.** Write a non-indexed draw argument record (`vertex_count`, `instance_count`, `first_vertex`, `first_instance`) or the correct indexed equivalent. Finalize instance count in a separate dispatch after compaction; clamp it to capacity. Start with first_instance = 0 to avoid optional indirect-first-instance requirements. Use STORAGE | INDIRECT buffer usage as appropriate. No CPU count readback is required.
-- [ ] **Batch by compositing behavior.** Separate alpha-cutout leaves, translucent dust/rain and additive emission when needed. Use depth testing or existing sprite occlusion data for cutouts. For translucent particles, compare coarse depth buckets, sorting visible indices or a documented approximate order. Do not assume ordinary alpha blending is order-independent.
-- [ ] **Schedule GPU work explicitly.** Extract environment and emitter changes, prepare buffers/bind groups, reset counters, spawn/simulate, compact, finalize arguments, then draw. Use the existing render schedule/graph and command encoder boundaries. A simulation pass must execute once per simulation step, not once per camera or view. Skip safely while pipelines are compiling.
+- [x] **Render instanced quads.** Use shared quad geometry or vertex-index-generated corners. Fetch particle data using instance index; derive size, rotation, atlas UV and projected position in the vertex shader. Use existing Bevy render phases or an explicit compatible draw pass, depending on the current renderer.
+- [x] **Implement atlas sampling.** Use nearest filtering for pixel-art assets, correct UV bounds and padding where necessary. Store frame/variant indices in effect metadata. Avoid per-particle material instances and texture bindings.
+- [x] **Establish a fixed-capacity drawing baseline.** Draw bounded instances and discard inactive ones safely, then measure wasted vertex work. Do not rely on fragment discard alone to eliminate offscreen vertex processing.
+- [x] **Add GPU visibility compaction.** Test each live particle against expanded camera bounds including sprite extent and projected height. Append visible indices into bounded per-batch buffers using atomic counters; compare workgroup-local compaction if global atomic contention becomes measurable. Reset counters in a separate ordered pass. Clamp writes and record overflow.
+- [x] **Generate indirect arguments.** Write a non-indexed draw argument record (`vertex_count`, `instance_count`, `first_vertex`, `first_instance`) or the correct indexed equivalent. Finalize instance count in a separate dispatch after compaction; clamp it to capacity. Start with first_instance = 0 to avoid optional indirect-first-instance requirements. Use STORAGE | INDIRECT buffer usage as appropriate. No CPU count readback is required.
+- [x] **Batch by compositing behavior.** Separate alpha-cutout leaves, translucent dust/rain and additive emission when needed. Use depth testing or existing sprite occlusion data for cutouts. For translucent particles, compare coarse depth buckets, sorting visible indices or a documented approximate order. Do not assume ordinary alpha blending is order-independent.
+- [x] **Schedule GPU work explicitly.** Extract environment and emitter changes, prepare buffers/bind groups, reset counters, spawn/simulate, compact, finalize arguments, then draw. Use the existing render schedule/graph and command encoder boundaries. A simulation pass must execute once per simulation step, not once per camera or view. Skip safely while pipelines are compiling.
 
 Acceptance: visible particles render from GPU-resident data, indirect counts match visible instances, multiple cameras do not advance simulation twice, and no synchronous GPU readback occurs in the normal path.
+
+`--particles` selects compacted indirect rendering when supported.
+Add `--particle-direct` to force the fixed-count comparison, which is also
+the fallback on compute devices without the required indirect/storage support.
+See the [Phase 2 renderer comparison](benchmark/particles.md#phase-2-renderer-comparison).
+
+The demo uses one nearest-sampled texture array of original masks. A fixed
+style table maps the first emitter to cutouts and alternates the second
+emitter's slots between translucent and additive sprites. Each batch has
+one atlas layer and uses Bevy's existing 2D depth attachment. Cutouts write
+depth; the blended batches only test depth. All three draw above the flat
+terrain/water mesh. Height-aware canopy occlusion is still Phase 5.
+Batch order is cutout → alpha → additive; there is no sorting within a
+batch. The current translucent particles share one tint, so overlap within
+that batch does not depend on append order. Mixed-tint translucent effects
+will need an explicit ordering policy.
+
+Simulation runs once in the render schedule. Each marked terrain view
+uses its own projection to reset, compact, finalize, and consume the
+shared scratch buffers in order inside `Core2d`. The scratch list has
+room for an entire effect budget per batch; writing beyond a list's
+capacity increments a GPU overflow counter. The native Vulkan test
+checks indirect counts and indices for different projections, edge
+extent, projected height, empty visibility, and forced overflow:
+
+```sh
+cargo test --locked gpu_compacts_finalizes_and_resets_per_view -- --ignored
+```
 
 ## 5. Phase 3 — Shared wind and turbulence
 

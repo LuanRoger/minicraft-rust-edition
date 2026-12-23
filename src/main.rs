@@ -15,7 +15,6 @@ use streaming::{CAMERA_LIMIT, Stream, WorldConfig, stream_chunks};
 
 fn main() {
     let mut app = App::new();
-    let particle_spike = std::env::args().any(|arg| arg == "--particle-spike");
     let plugins = DefaultPlugins
         .set(ImagePlugin::default_nearest())
         .set(WindowPlugin {
@@ -52,9 +51,7 @@ fn main() {
     app.add_plugins(debug::DebugPlugin);
     #[cfg(feature = "debug-tools")]
     particle_baseline::install(&mut app);
-    if particle_spike {
-        rendering::install_particle_spike(&mut app);
-    }
+    rendering::install_particles(&mut app);
     app.run();
 }
 
