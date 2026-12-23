@@ -418,7 +418,7 @@ Extend the existing water implementation instead of replacing its shading model 
 
 **Acceptance:** Day and night change the water coherently with the surrounding land. Passing clouds and object shadows suppress direct sunlight and glints. Sky reflections change smoothly, depth gradients remain natural, and no previous camera stability regressions occur.
 
-See [Phase 6 validation](benchmark/lighting.md#phase-6--celestial-water) for the
+See [Phase 6 validation](benchmark/lighting.md#phase1-6--celestial-water) for the
 day/night comparison, chunk crossing and unsupported-device fallback.
 
 ### Phase 7 — Local lights and emissive effects
