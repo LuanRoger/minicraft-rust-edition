@@ -15,7 +15,7 @@ pub struct TerrainCamera;
 pub struct FloorTarget {
     pub(super) image: Handle<Image>,
     camera: Option<Entity>,
-    pub(super) size: UVec2,
+    pub(crate) size: UVec2,
 }
 
 pub(super) const FLOOR_LAYER: usize = 2;
@@ -108,6 +108,8 @@ pub fn setup(
     commands.spawn((
         Camera2d,
         TerrainCamera,
+        bevy::camera::Hdr,
+        bevy::core_pipeline::tonemapping::Tonemapping::Linear,
         Msaa::Off,
         Camera {
             order: -1,
@@ -182,6 +184,9 @@ fn floor_camera_tracks_grid_resizes_without_accumulating_views() {
         .world_mut()
         .resource_mut::<Assets<super::WaterMaterial>>()
         .add(super::WaterMaterial {
+            indirect: None,
+            shadow: None,
+            light: default(),
             reflection: None,
             floor: default(),
             field: default(),

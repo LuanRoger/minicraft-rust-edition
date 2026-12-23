@@ -11,6 +11,42 @@ fn tile_data(chunk: &crate::world::Chunk, elevation: bool) -> Vec<TileData> {
 }
 
 #[test]
+fn packed_slopes_use_neighbor_elevations_across_zero() {
+    let settings = Settings::default();
+    let center = generate(&settings, 0, 0).unwrap();
+    let west = generate(&settings, -1, 0).unwrap();
+    let south = generate(&settings, 0, -1).unwrap();
+    let pixels = tile_image(&center, false).data.unwrap();
+    let elevation = tile_image(&center, true).data.unwrap();
+    for i in 0..SIDE {
+        for (x, y, channel, delta) in [
+            (
+                0,
+                i,
+                0,
+                center.tile(1, i).elevation - west.tile(SIDE - 1, i).elevation,
+            ),
+            (
+                i,
+                0,
+                1,
+                center.tile(i, 1).elevation - south.tile(i, SIDE - 1).elevation,
+            ),
+        ] {
+            for row in 0..2 {
+                for col in 0..2 {
+                    let index = ((2 * y + row) * GRID as i32 + 2 * x + col) as usize * 8;
+                    let slope = (f32::from(pixels[index + 2 + channel]) - 128.) / 255.;
+                    assert!((slope - delta * 0.5).abs() <= 0.5 / 255. + f32::EPSILON);
+                    assert_eq!(pixels[index + 5], 0);
+                    assert_eq!(elevation[index + 5], 255);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn shorelines_use_land_under_water_and_elevation_hides_plants() {
     let mut seen = [false; 2];
     for (i, (thresholds, border)) in [
@@ -46,7 +82,7 @@ fn shorelines_use_land_under_water_and_elevation_hides_plants() {
 
 #[test]
 fn only_water_border_layers_mark_land_cutouts() {
-    let image = build_tileset().unwrap();
+    let (image, _) = build_tileset().unwrap();
     assert_eq!(
         image.asset_usage,
         bevy::asset::RenderAssetUsages::RENDER_WORLD
@@ -76,7 +112,7 @@ fn only_water_border_layers_mark_land_cutouts() {
 
 #[test]
 fn rock_inside_corners_face_outward_and_join_border_shading() {
-    let image = build_tileset().unwrap();
+    let (image, _) = build_tileset().unwrap();
     let pixels = image.data.unwrap();
     let row = |layer, y| {
         let start = (u32::from(layer) * HALF * HALF + y * HALF) as usize * 4;

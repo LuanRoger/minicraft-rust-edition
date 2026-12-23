@@ -16,13 +16,14 @@ cargo run --locked --features debug-tools
 - The adaptive, integer-scaled pixel grid fills the window. Resizing changes
   the visible terrain area. Debug windows stay at window resolution.
 - Water uses sky reflections by default. With `debug-tools`, choose **Off**,
-  **Environment**, or **Hardware ray query** under **F3 → Water · live →
+  **Environment**, or **Hardware ray query** under **F7 → Water →
   Reflections**. Hardware mode traces nearby trees, rocks and banks at half
   resolution and falls back to environment reflections on unsupported devices.
 - With `debug-tools` enabled, **F1** toggles Hardware, **F2** Performance,
-  **F3** the Terrain Inspector, **F4** Rendering, and **F5** the Log Console.
-  The windows can stay open
-  together. Press the same key again or click the window's close button to close it.
+  **F3** Terrain Inspector, **F4** Rendering, **F5** Log Console, **F6** Lighting,
+  and **F7** Water. F4 shows both the physical window size and the logical
+  world render target. Windows can stay open together. Press the same key
+  again or click the close button to close one.
 - Edit the seed, noise, warp or terrain thresholds, then click **Regenerate**.
   Thresholds are the lower bounds for each terrain type and must be ordered.
   Select **Elevation view** before regenerating to inspect the height field.
@@ -31,12 +32,37 @@ cargo run --locked --features debug-tools
   The **Preview** switches between terrain and elevation for the nearest
   3 × 3 chunks without applying draft settings.
   Changes last until you close the app.
-- **F3 → Water · live** adjusts wave amplitude, speed, frequency, direction
+- **F6 → Lighting · live** controls the world clock. Scrub or select a
+  preset to pause at that time. Adjust day length, playback speed, and
+  the sun and moon orbits. Toggle ambient and directional light independently,
+  or disable **Elevation normals** for flat shading. **Slope strength** sets
+  how much the terrain's elevation affects light. Water uses the same clock
+  and lighting while its animation continues independently.
+  **Sprite normals** controls directional shading on vegetation and rocks.
+  Compare **Lit**, **Albedo**, **Normals**, and **Height** on the terrain
+  layer. Disabling sprite normals keeps physical heights for cloud shadows.
+- **F6 → Clouds · live** controls cloud shadows, wind, altitude, shape,
+  and solar and lunar attenuation. **Pause cloud motion** holds the cloud
+  pattern independently of the world clock. Compare the raw cloud field
+  with its projected shadow using **Density** and **Solar transmittance**.
+- **F6 → Shadows · live** enables or disables sprite silhouettes with contact shadows.
+  Adjust pivots, height, reach, opacity and footprint per caster. Inspect solar,
+  lunar, contact and combined visibility. F4 shows pass timings where supported.
+- **F6 → Local lights · live** adjusts illumination, local occlusion and
+  bloom independently. Use **Local irradiance** and **Emission** to inspect
+  each term. The world currently has no built-in local light sources.
+- **F6 → Global illumination · experimental** defaults to **Direct only**.
+  **One bounce** adds indirect light from local emissive sources when present.
+  **Resolved** isolates the transport field. F4 shows compute timings on
+  supported devices.
+- **F7 → Water** adjusts wave amplitude, speed, frequency, direction
   and lighting, plus foam width, intensity, pulse speed and coastal wave
   reach and strength without regenerating chunks. Tune RGB absorption and
   depth range, preview normals or disable highlights. Turn off
   **Animate atlas** and enable **Pause procedural motion** to freeze the
   water for camera checks. **Reset water** restores the defaults.
+  Sun and moon drive water glints. **F6 → Lighting · live** adjusts night
+  sky radiance; **F7 → Water** adjusts glint width and intensity.
   Toggle surface waves, foam, coastal crests, the underwater floor, refraction
   and procedural caustics independently. Turn off refraction and caustics to
   compare the original floor. Inspect the wet mask, depth, shore distance and

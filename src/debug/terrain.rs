@@ -1,7 +1,5 @@
 use super::*;
-use crate::rendering::WaterSettings;
 mod preview;
-mod water;
 use crate::world::{CHUNK_LIMIT, NOISE_FREQUENCY, SEEDS, VEGETATION_DENSITY, WARP_STRENGTH};
 
 #[derive(Default)]
@@ -18,12 +16,7 @@ pub(super) fn panel(
     camera: Single<&Transform, With<crate::rendering::TerrainCamera>>,
     stream: Res<Stream>,
     mut config: ResMut<WorldConfig>,
-    (mut overlay, mut water, time, rays): (
-        ResMut<ChunkOverlay>,
-        ResMut<WaterSettings>,
-        Res<Time<Virtual>>,
-        Res<crate::rendering::reflection::Frame>,
-    ),
+    mut overlay: ResMut<ChunkOverlay>,
 ) -> Result {
     let Inspector {
         visible,
@@ -44,19 +37,16 @@ pub(super) fn panel(
             ui.label(format!("Chunk: {}, {}", chunk.x, chunk.y));
             ui.small(format!("Generator bounds: ±{CHUNK_LIMIT} chunks per axis"));
             ui.checkbox(&mut overlay.0, "Chunk boundaries");
-            ui.collapsing("Water · live", |ui| {
-                let mut next = *water;
-                water::controls(ui, &mut next, time.elapsed_secs_wrapped(), &rays);
-                water.set_if_neq(next);
-            });
-            ui.label(format!("Seed: {}", config.settings.seed));
+            ui.label(format!("Active seed: {}", config.settings.seed));
             ui.label(format!(
-                "{} loaded  ·  {} pending  ·  {} generated",
+                "{} loaded · {} pending · {} applied since startup",
                 stream.loaded.len(),
                 stream.pending_count(),
                 stream.generated
             ));
             ui.separator();
+            ui.heading("Generation settings");
+            ui.small("Applied together when you select Regenerate.");
             let settings = &mut draft.settings;
             ui.add(
                 egui::DragValue::new(&mut settings.seed)

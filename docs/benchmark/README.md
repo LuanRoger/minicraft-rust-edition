@@ -2,8 +2,14 @@
 
 - [Terrain generation and memory](generation.md): Criterion, heap and in-game memory measurements.
 - [Terrain presentation](presentation.md): historical direct and pixel-grid comparison.
+- [Rendering workloads](rendering.md): chunk image construction, GI snapshot heap cost, and Vulkan uploads.
+- [Compilation](compilation.md): warm rebuilds after generator, shader, and debug UI edits.
 - [Water rendering](water.md): stage-by-stage timings and visual comparisons.
-- [Water Stage 0](../experiments/water-baseline.md): original frame timings, capture protocol and Vulkan compatibility.
+- [Lighting Phase 0](lighting.md): current renderer, reference scenes, camera route and GPU capabilities.
+
+The original Water Stage 0 record and historical captures were removed
+in `199e855`. Retrieve the protocol with
+`git show 76c6545:docs/experiments/water-baseline.md`.
 
 The records describe the builds used at the time. For current launch commands
 and controls, see the [project README](../../README.md#run).

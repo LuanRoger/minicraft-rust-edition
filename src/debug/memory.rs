@@ -7,15 +7,15 @@ use bevy::{
     diagnostic::{DiagnosticsStore, SystemInformationDiagnosticsPlugin as System},
     ecs::system::SystemParam,
     prelude::*,
-    sprite_render::{MeshMaterial2d, TilemapChunkMaterial},
+    sprite_render::MeshMaterial2d,
 };
 use bevy_egui::egui;
 
 #[derive(SystemParam)]
 pub(super) struct MemoryAssets<'w, 's> {
-    chunks: Query<'w, 's, &'static MeshMaterial2d<TilemapChunkMaterial>>,
+    chunks: Query<'w, 's, &'static MeshMaterial2d<crate::lighting::TerrainMaterial>>,
     tileset: Res<'w, Tileset>,
-    materials: Res<'w, Assets<TilemapChunkMaterial>>,
+    materials: Res<'w, Assets<crate::lighting::TerrainMaterial>>,
     water: Res<'w, Assets<WaterMaterial>>,
     images: Res<'w, Assets<Image>>,
 }

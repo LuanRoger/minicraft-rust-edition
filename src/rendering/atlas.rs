@@ -1,32 +1,42 @@
 use super::*;
+use crate::lighting::{LightMap, TerrainMaterial};
 use bevy::{
     asset::RenderAssetUsages,
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
-    sprite_render::{MeshMaterial2d, TilemapChunkMaterial},
+    sprite_render::MeshMaterial2d,
 };
 use image::RgbaImage;
+mod relief;
 
 #[derive(Resource)]
 pub struct Tileset {
     mesh: Handle<Mesh>,
     image: Handle<Image>,
+    relief: Handle<Image>,
 }
 
 impl Tileset {
     #[cfg(feature = "debug-tools")]
     pub(crate) fn cpu_pixel_bytes(&self, images: &Assets<Image>) -> usize {
-        images
-            .get(&self.image)
-            .and_then(|image| image.data.as_ref())
-            .map_or(0, Vec::capacity)
+        [&self.image, &self.relief]
+            .into_iter()
+            .filter_map(|handle| {
+                images
+                    .get(handle)
+                    .and_then(|image| image.data.as_ref())
+                    .map(Vec::capacity)
+            })
+            .sum()
     }
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct ChunkRenderer<'w> {
     tileset: Res<'w, Tileset>,
-    materials: ResMut<'w, Assets<TilemapChunkMaterial>>,
+    materials: ResMut<'w, Assets<TerrainMaterial>>,
+    light: Res<'w, LightMap>,
+    gi: Option<Res<'w, crate::lighting::gi::Frame>>,
     water: ResMut<'w, Assets<WaterMaterial>>,
     floors: ResMut<'w, Assets<FloorMaterial>>,
     target: Res<'w, presentation::FloorTarget>,
@@ -44,9 +54,12 @@ impl ChunkRenderer<'_> {
         field: Option<Image>,
     ) -> Entity {
         let tile_data = self.images.add(tiles);
-        let material = self.materials.add(TilemapChunkMaterial {
-            alpha_mode: default(),
+        let material = self.materials.add(TerrainMaterial {
+            indirect: self.gi.as_ref().and_then(|g| g.target.clone()),
+            light: self.light.0.clone(),
+            shadow: self.reflections.shadows.target.clone(),
             tileset: self.tileset.image.clone(),
+            relief: self.tileset.relief.clone(),
             tile_data: tile_data.clone(),
         });
         let mesh = Mesh2d(self.tileset.mesh.clone());
@@ -64,6 +77,9 @@ impl ChunkRenderer<'_> {
                 sand: SAND.into(),
             });
             let water = self.water.add(WaterMaterial {
+                indirect: self.gi.as_ref().and_then(|g| g.target.clone()),
+                light: self.light.0.clone(),
+                shadow: self.reflections.shadows.target.clone(),
                 reflection: self.reflections.target.clone(),
                 field,
                 floor: self.target.image.clone(),
@@ -126,7 +142,8 @@ fn composite(sheet: &RgbaImage, ground: &RgbaImage, mark_land: bool) -> Vec<u8> 
     bytes
 }
 
-pub(super) fn build_tileset() -> Result<Image> {
+pub(super) fn build_tileset() -> Result<(Image, Image)> {
+    let mut relief = relief::Atlas::new();
     let dirt = sheet!("dirt", 16, 16);
     let water = layers(&sheet!("water", 16, 128), &dirt);
     let layer_bytes = (HALF * HALF * 4) as usize;
@@ -145,6 +162,7 @@ pub(super) fn build_tileset() -> Result<Image> {
     let sand_border = sheet!("sand_border", 24, 24);
     data.extend_from_slice(&layers(&sand_border, &dirt)[..4 * layer_bytes]);
     for sheet in [sheet!("rock", 16, 16), sheet!("rock_border", 24, 24)] {
+        relief.rock((data.len() / layer_bytes) as u16, &sheet);
         data.extend(layers(&sheet, &dirt));
     }
     // The sheet points each inside corner toward the center. Turn each
@@ -154,6 +172,7 @@ pub(super) fn build_tileset() -> Result<Image> {
         let mirror = |p| p / HALF * HALF + HALF - 1 - p % HALF;
         *rock_corners.get_pixel(mirror(x), mirror(y))
     });
+    relief.rock(ROCK_CORNER, &rock_corners);
     data.extend(layers(&rock_corners, &dirt));
     let sand = sheet!("sand", 16, 16);
     let grass = sheet!("grass", 16, 16);
@@ -170,6 +189,7 @@ pub(super) fn build_tileset() -> Result<Image> {
         (Plant::Cactus, sand, sheet!("cactus", 16, 16)),
     ] {
         debug_assert_eq!(data.len(), plant_layer(plant) as usize * layer_bytes);
+        relief.plant(plant, &sprite);
         image::imageops::overlay(&mut ground, &sprite, 0, 0);
         data.extend(layers(&ground, &dirt));
     }
@@ -186,13 +206,55 @@ pub(super) fn build_tileset() -> Result<Image> {
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::RENDER_WORLD,
     );
-    Ok(image)
+    Ok((image, relief.image()))
+}
+
+#[test]
+fn sprite_relief_matches_source_masks_and_world_axes() -> Result {
+    let (color, relief) = build_tileset()?;
+    assert_eq!(
+        color.texture_descriptor.size,
+        relief.texture_descriptor.size
+    );
+    assert_eq!(relief.texture_descriptor.format, TextureFormat::Rgba8Unorm);
+    assert_eq!(relief.asset_usage, RenderAssetUsages::RENDER_WORLD);
+    let data = relief.data.unwrap();
+    let texel = |base: u16, width: u32, x: u32, y: u32| {
+        let layer = u32::from(base) + y / 8 * (width / 8) + x / 8;
+        let i = (layer * 64 + (y % 8) * 8 + x % 8) as usize * 4;
+        &data[i..i + 4]
+    };
+    let oak = plant_layer(Plant::Oak);
+    for (base, sprite) in [
+        (oak, sheet!("oak", 16, 16)),
+        (plant_layer(Plant::Fern), sheet!("fern", 16, 16)),
+        (ROCK + 4, sheet!("rock_border", 24, 24)),
+    ] {
+        for (x, y, pixel) in sprite.enumerate_pixels() {
+            let map = texel(base, sprite.width(), x, y);
+            assert_eq!(map[3] > 0, pixel[3] > 0);
+            if map[3] > 0 {
+                let n = Vec3::new(map[0] as f32, map[1] as f32, map[2] as f32) / 127.5 - Vec3::ONE;
+                assert!((n.length() - 1.).abs() < 0.008 && n.z > 0.);
+            }
+        }
+    }
+    assert!(texel(oak, 16, 7, 7)[0] < 128 && texel(oak, 16, 8, 7)[0] > 128);
+    assert!(texel(oak, 16, 7, 7)[1] > 128 && texel(oak, 16, 7, 8)[1] < 128);
+    assert_eq!(texel(oak, 16, 7, 7)[3], 44);
+    let daisy = sheet!("oxeye_daisy", 16, 16);
+    let (x, y, _) = daisy.enumerate_pixels().find(|(_, _, p)| p[3] > 0).unwrap();
+    assert_eq!(
+        texel(plant_layer(Plant::Daisy), 16, x, y),
+        [128, 128, 255, 3]
+    );
+    Ok(())
 }
 
 #[test]
 fn oriented_sand_matches_every_authored_border_pixel() -> Result {
     use bevy::sprite_render::TileOrientation;
-    let atlas = build_tileset().unwrap();
+    let (atlas, _) = build_tileset().unwrap();
     let pixels = atlas.data.unwrap();
     let sheet = sheet!("sand_border", 24, 24);
     for (base, ground) in [
@@ -223,10 +285,11 @@ pub fn load_tileset(
     mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) -> Result {
-    let image = build_tileset()?;
+    let (image, relief) = build_tileset()?;
     commands.insert_resource(Tileset {
         mesh: meshes.add(Rectangle::new(CHUNK_SIZE, CHUNK_SIZE)),
         image: images.add(image),
+        relief: images.add(relief),
     });
     Ok(())
 }

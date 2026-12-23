@@ -1,6 +1,7 @@
 use super::*;
+use crate::lighting::TerrainMaterial;
 use bevy::asset::AssetPlugin;
-use bevy::sprite_render::{MeshMaterial2d, TilemapChunkMaterial};
+use bevy::sprite_render::MeshMaterial2d;
 use std::time::{Duration, Instant};
 
 fn update_until(app: &mut App, done: impl Fn(&World, &Stream) -> bool) {
@@ -28,12 +29,13 @@ fn streaming_app() -> (App, Entity) {
     app.add_plugins((MinimalPlugins, AssetPlugin::default()))
         .init_asset::<Image>()
         .init_asset::<Mesh>()
-        .init_asset::<TilemapChunkMaterial>()
+        .init_asset::<TerrainMaterial>()
         .init_asset::<rendering::WaterMaterial>()
         .init_asset::<rendering::FloorMaterial>()
         .init_resource::<rendering::presentation::FloorTarget>()
         .init_resource::<rendering::reflection::Frame>()
         .init_resource::<rendering::WaterSettings>()
+        .init_resource::<crate::lighting::LightMap>()
         .init_resource::<WorldConfig>()
         .init_resource::<Stream>()
         .add_systems(Startup, rendering::load_tileset)
@@ -118,11 +120,11 @@ fn crossing_zero_unloads_chunks_and_regeneration_rejects_old_results() {
             );
             let material = app
                 .world()
-                .get::<MeshMaterial2d<TilemapChunkMaterial>>(*entity)
+                .get::<MeshMaterial2d<TerrainMaterial>>(*entity)
                 .unwrap();
             let material = app
                 .world()
-                .resource::<Assets<TilemapChunkMaterial>>()
+                .resource::<Assets<TerrainMaterial>>()
                 .get(&material.0)
                 .unwrap();
             let image = app
@@ -160,14 +162,14 @@ fn assets_settled(world: &World, stream: &Stream) -> bool {
     stream.loaded.len() == CAPACITY
         && stream.pending.is_empty()
         && world.resource::<Assets<rendering::FloorMaterial>>().len() == water
-        && world.resource::<Assets<Image>>().len() == CAPACITY + 1 + water
+        && world.resource::<Assets<Image>>().len() == CAPACITY + 2 + water
         && stream
             .loaded
             .values()
             .filter(|(entity, _)| world.get::<Children>(*entity).is_some())
             .count()
             == water
-        && world.resource::<Assets<TilemapChunkMaterial>>().len() == CAPACITY
+        && world.resource::<Assets<TerrainMaterial>>().len() == CAPACITY
         && world.resource::<Assets<Mesh>>().len() == 1
 }
 
@@ -215,14 +217,15 @@ fn water_uses_the_chunk_mesh_and_is_released_on_dry_or_elevation_regeneration() 
             assert_eq!(floor.tiles, material.tiles);
             assert_eq!(floor.atlas, material.atlas);
             let ground = world
-                .get::<MeshMaterial2d<TilemapChunkMaterial>>(*entity)
+                .get::<MeshMaterial2d<TerrainMaterial>>(*entity)
                 .unwrap();
             let ground = world
-                .resource::<Assets<TilemapChunkMaterial>>()
+                .resource::<Assets<TerrainMaterial>>()
                 .get(&ground.0)
                 .unwrap();
             assert_eq!(ground.tile_data, material.tiles);
             assert_eq!(ground.tileset, material.atlas);
+            assert_eq!(ground.light, material.light);
             let image = world
                 .resource::<Assets<Image>>()
                 .get(&material.field)
@@ -255,18 +258,15 @@ fn chunk_assets_are_reclaimed_after_travel_and_regeneration() {
         .ids()
         .collect();
     assert!(!original_water.is_empty());
-    let original_materials: Vec<_> = world
-        .resource::<Assets<TilemapChunkMaterial>>()
-        .ids()
-        .collect();
-    let atlas_id = world
-        .resource::<Assets<TilemapChunkMaterial>>()
+    let original_materials: Vec<_> = world.resource::<Assets<TerrainMaterial>>().ids().collect();
+    let ground = world
+        .resource::<Assets<TerrainMaterial>>()
         .iter()
         .next()
         .unwrap()
-        .1
-        .tileset
-        .id();
+        .1;
+    let atlas_id = ground.tileset.id();
+    let relief_id = ground.relief.id();
 
     // Cross eight chunk boundaries outbound and the same eight on the way back.
     for x in (1..=8).chain((0..8).rev()) {
@@ -290,8 +290,9 @@ fn chunk_assets_are_reclaimed_after_travel_and_regeneration() {
             .get(id)
             .is_none()
     }));
-    let materials = world.resource::<Assets<TilemapChunkMaterial>>();
+    let materials = world.resource::<Assets<TerrainMaterial>>();
     assert!(images.get(atlas_id).is_some());
+    assert!(images.get(relief_id).is_some());
     assert!(
         world
             .resource::<Assets<Mesh>>()
@@ -301,7 +302,7 @@ fn chunk_assets_are_reclaimed_after_travel_and_regeneration() {
     assert!(
         original_images
             .into_iter()
-            .filter(|&id| id != atlas_id)
+            .filter(|&id| id != atlas_id && id != relief_id)
             .all(|id| images.get(id).is_none())
     );
     assert!(

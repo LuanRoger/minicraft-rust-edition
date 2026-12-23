@@ -1,0 +1,3830 @@
+{
+  ".agents/skills/caveman-compress/scripts/__init__.py": {
+    "mtime": 1797959983.336379,
+    "seen": 1798025337.2275925,
+    "ast_hash": "4bfea67395a7ba04f363df51355d1ef8",
+    "semantic_hash": "4bfea67395a7ba04f363df51355d1ef8"
+  },
+  ".agents/skills/caveman-compress/scripts/__main__.py": {
+    "mtime": 1797959983.3367777,
+    "seen": 1798025337.2276385,
+    "ast_hash": "746aff14c3a098a28fe9d01d54f174a9",
+    "semantic_hash": "746aff14c3a098a28fe9d01d54f174a9"
+  },
+  ".agents/skills/caveman-compress/scripts/benchmark.py": {
+    "mtime": 1797959983.3367777,
+    "seen": 1798025337.2276716,
+    "ast_hash": "a84586774a335e7dd894f45f5fc2aaf5",
+    "semantic_hash": "a84586774a335e7dd894f45f5fc2aaf5"
+  },
+  ".agents/skills/caveman-compress/scripts/cli.py": {
+    "mtime": 1797959983.3367777,
+    "seen": 1798025337.2276998,
+    "ast_hash": "fb290ec4f9878015fda22badf8a19dc7",
+    "semantic_hash": "fb290ec4f9878015fda22badf8a19dc7"
+  },
+  ".agents/skills/caveman-compress/scripts/compress.py": {
+    "mtime": 1797959983.3367777,
+    "seen": 1798025337.2277274,
+    "ast_hash": "bda8866d49c7e42a55566e690b1dbb21",
+    "semantic_hash": "bda8866d49c7e42a55566e690b1dbb21"
+  },
+  ".agents/skills/caveman-compress/scripts/detect.py": {
+    "mtime": 1797959983.3367777,
+    "seen": 1798025337.2277544,
+    "ast_hash": "0c26bca3dca1de98d23643ba81c7ba1f",
+    "semantic_hash": "0c26bca3dca1de98d23643ba81c7ba1f"
+  },
+  ".agents/skills/caveman-compress/scripts/validate.py": {
+    "mtime": 1797959983.3367777,
+    "seen": 1798025337.2277806,
+    "ast_hash": "612a063d27095c06515f3ab1d2c44a38",
+    "semantic_hash": "612a063d27095c06515f3ab1d2c44a38"
+  },
+  ".agents/skills/caveman-explore/package.json": {
+    "mtime": 1797959983.3375568,
+    "seen": 1798025337.2278066,
+    "ast_hash": "4de75bfacb6503245a914c8b092b661e",
+    "semantic_hash": "4de75bfacb6503245a914c8b092b661e"
+  },
+  ".agents/skills/caveman-explore/tests/skill-file.test.mjs": {
+    "mtime": 1797959983.3375568,
+    "seen": 1798025337.227831,
+    "ast_hash": "f3750eef85722d5eb49b0d861b0f7314",
+    "semantic_hash": "f3750eef85722d5eb49b0d861b0f7314"
+  },
+  ".agents/skills/caveman-learn/package.json": {
+    "mtime": 1797959983.3389506,
+    "seen": 1798025337.2278578,
+    "ast_hash": "be083b78e472f43a2da6c5759c53a313",
+    "semantic_hash": "be083b78e472f43a2da6c5759c53a313"
+  },
+  ".agents/skills/caveman-learn/tests/index.js": {
+    "mtime": 1797959983.3389506,
+    "seen": 1798025337.227882,
+    "ast_hash": "4989b939dbebf136dbbe6cce47bb1287",
+    "semantic_hash": "4989b939dbebf136dbbe6cce47bb1287"
+  },
+  ".agents/skills/caveman-learn/tests/skill-file.test.mjs": {
+    "mtime": 1797959983.3393655,
+    "seen": 1798025337.227908,
+    "ast_hash": "bc8be288bcd8b5bc171a2f7e538f137f",
+    "semantic_hash": "bc8be288bcd8b5bc171a2f7e538f137f"
+  },
+  ".agents/skills/investigate-first/agents/openai.yaml": {
+    "mtime": 1797959983.3406487,
+    "seen": 1798025337.2279334,
+    "ast_hash": "2e40d635059c35d5e15efdac38ae5e75",
+    "semantic_hash": "2e40d635059c35d5e15efdac38ae5e75"
+  },
+  ".agents/skills/lean-build/agents/openai.yaml": {
+    "mtime": 1797959983.3407707,
+    "seen": 1798025337.2279594,
+    "ast_hash": "aa929ee1d741fc29c8e743110a081f38",
+    "semantic_hash": "aa929ee1d741fc29c8e743110a081f38"
+  },
+  ".agents/skills/migration/agents/openai.yaml": {
+    "mtime": 1797959983.3410833,
+    "seen": 1798025337.2279854,
+    "ast_hash": "3f9eea1166d8e521f431614d458ae06b",
+    "semantic_hash": "3f9eea1166d8e521f431614d458ae06b"
+  },
+  ".agents/skills/safe-refactor/agents/openai.yaml": {
+    "mtime": 1797959983.34149,
+    "seen": 1798025337.228011,
+    "ast_hash": "ef7571ec17e45892f66acf5cf3820344",
+    "semantic_hash": "ef7571ec17e45892f66acf5cf3820344"
+  },
+  ".agents/skills/surgical-patch/agents/openai.yaml": {
+    "mtime": 1797959983.3416364,
+    "seen": 1798025337.2280426,
+    "ast_hash": "59a79fa5b6bcae061f2922d81a0b1016",
+    "semantic_hash": "59a79fa5b6bcae061f2922d81a0b1016"
+  },
+  ".agents/skills/verify-and-stop/agents/openai.yaml": {
+    "mtime": 1797959983.3418832,
+    "seen": 1798025337.228068,
+    "ast_hash": "0fcf3d3b783820fdd064244e95912b15",
+    "semantic_hash": "0fcf3d3b783820fdd064244e95912b15"
+  },
+  ".github/workflows/ci.yml": {
+    "mtime": 1797894246.58488,
+    "seen": 1798025337.2280934,
+    "ast_hash": "1d2d62afd0e37641bb420c8fd4be60b8",
+    "semantic_hash": "1d2d62afd0e37641bb420c8fd4be60b8"
+  },
+  "Cargo.toml": {
+    "mtime": 1798028871.2208111,
+    "seen": 1798029047.9333172,
+    "ast_hash": "06f8d922b21f46f5484f27da15a09055",
+    "semantic_hash": ""
+  },
+  "benches/generation.rs": {
+    "mtime": 1797894246.58488,
+    "seen": 1798025337.2281337,
+    "ast_hash": "d3f58fc80fe11a84a64288279ca51d55",
+    "semantic_hash": "d3f58fc80fe11a84a64288279ca51d55"
+  },
+  "benches/generation_memory.rs": {
+    "mtime": 1797894246.58488,
+    "seen": 1798025337.2281532,
+    "ast_hash": "da131dedd92f042a8b4880712015536e",
+    "semantic_hash": "da131dedd92f042a8b4880712015536e"
+  },
+  "resources/assets/localization/de-de.json": {
+    "mtime": 1797872525.6432514,
+    "seen": 1798025337.2359629,
+    "ast_hash": "2c08dfd700d710f6745bf38430985abd",
+    "semantic_hash": "2c08dfd700d710f6745bf38430985abd",
+    "ast_empty": true
+  },
+  "resources/assets/localization/en-gb.json": {
+    "mtime": 1797872525.6432514,
+    "seen": 1798025337.2359638,
+    "ast_hash": "d9fa3023dcdd3acb3e94acb19fec67fe",
+    "semantic_hash": "d9fa3023dcdd3acb3e94acb19fec67fe",
+    "ast_empty": true
+  },
+  "resources/assets/localization/en-us.json": {
+    "mtime": 1797872525.6432514,
+    "seen": 1798025337.2359648,
+    "ast_hash": "57d192b1657a3608d4cd4b6efe809940",
+    "semantic_hash": "57d192b1657a3608d4cd4b6efe809940",
+    "ast_empty": true
+  },
+  "resources/assets/localization/es-es.json": {
+    "mtime": 1797872525.6432514,
+    "seen": 1798025337.2359657,
+    "ast_hash": "385deb77bc2f70f1d65ea2ad57860a0a",
+    "semantic_hash": "385deb77bc2f70f1d65ea2ad57860a0a",
+    "ast_empty": true
+  },
+  "resources/assets/localization/fr-fr.json": {
+    "mtime": 1797872525.6432514,
+    "seen": 1798025337.2359664,
+    "ast_hash": "ad664ecbaafa21be0ea208c1d818bde3",
+    "semantic_hash": "ad664ecbaafa21be0ea208c1d818bde3",
+    "ast_empty": true
+  },
+  "resources/assets/localization/hu-hu.json": {
+    "mtime": 1797872525.6432514,
+    "seen": 1798025337.2359674,
+    "ast_hash": "502be5ce028e0a1d0270c9b369c48189",
+    "semantic_hash": "502be5ce028e0a1d0270c9b369c48189",
+    "ast_empty": true
+  },
+  "resources/assets/localization/id-id.json": {
+    "mtime": 1797872525.6432514,
+    "seen": 1798025337.2359686,
+    "ast_hash": "05467882fe9bbcec4f64a987eaa0e267",
+    "semantic_hash": "05467882fe9bbcec4f64a987eaa0e267",
+    "ast_empty": true
+  },
+  "resources/assets/localization/it-it.json": {
+    "mtime": 1797872525.6432514,
+    "seen": 1798025337.2359693,
+    "ast_hash": "2a9d06d0eeefa7765985dc2ccd1fcdec",
+    "semantic_hash": "2a9d06d0eeefa7765985dc2ccd1fcdec",
+    "ast_empty": true
+  },
+  "resources/assets/localization/nb-no.json": {
+    "mtime": 1797872525.6432514,
+    "seen": 1798025337.2359703,
+    "ast_hash": "f1600ce8be29d4c2050bb5378b379d88",
+    "semantic_hash": "f1600ce8be29d4c2050bb5378b379d88",
+    "ast_empty": true
+  },
+  "resources/assets/localization/nl-nl.json": {
+    "mtime": 1797872525.6432514,
+    "seen": 1798025337.235971,
+    "ast_hash": "feee5b49b13915829d054524d6730696",
+    "semantic_hash": "feee5b49b13915829d054524d6730696",
+    "ast_empty": true
+  },
+  "resources/assets/localization/nn-no.json": {
+    "mtime": 1797872525.6432514,
+    "seen": 1798025337.2359722,
+    "ast_hash": "a879701478ec23129b1f4079b3065175",
+    "semantic_hash": "a879701478ec23129b1f4079b3065175",
+    "ast_empty": true
+  },
+  "resources/assets/localization/pl-pl.json": {
+    "mtime": 1797872525.6432514,
+    "seen": 1798025337.235973,
+    "ast_hash": "834e27cb5188557e90112f45eddc0109",
+    "semantic_hash": "834e27cb5188557e90112f45eddc0109",
+    "ast_empty": true
+  },
+  "resources/assets/localization/pt-pt.json": {
+    "mtime": 1797872525.6432514,
+    "seen": 1798025337.2359736,
+    "ast_hash": "1907f4cb56fad9919cac52f51c358f8c",
+    "semantic_hash": "1907f4cb56fad9919cac52f51c358f8c",
+    "ast_empty": true
+  },
+  "resources/assets/localization/ru-ru.json": {
+    "mtime": 1797872525.6432514,
+    "seen": 1798025337.2359743,
+    "ast_hash": "80b51a3ea6fccbc71689f5d4e9029bc2",
+    "semantic_hash": "80b51a3ea6fccbc71689f5d4e9029bc2",
+    "ast_empty": true
+  },
+  "resources/assets/localization/tr-tr.json": {
+    "mtime": 1797872525.6432514,
+    "seen": 1798025337.2359755,
+    "ast_hash": "64c07f9d70a22ba566daefd42024fcfa",
+    "semantic_hash": "64c07f9d70a22ba566daefd42024fcfa",
+    "ast_empty": true
+  },
+  "resources/assets/localization/uk-ua.json": {
+    "mtime": 1797872525.6432514,
+    "seen": 1798025337.2359762,
+    "ast_hash": "1bbced3e32a4e694a219dbe004ea5927",
+    "semantic_hash": "1bbced3e32a4e694a219dbe004ea5927",
+    "ast_empty": true
+  },
+  "resources/assets/textures/tile/cloud.png.json": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025337.235977,
+    "ast_hash": "435a2b6a06c17108160b6e9a7d920053",
+    "semantic_hash": "435a2b6a06c17108160b6e9a7d920053",
+    "ast_empty": true
+  },
+  "resources/assets/textures/tile/exploded.png.json": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025337.235978,
+    "ast_hash": "12a922c926e4ae1413c1658090af4bf6",
+    "semantic_hash": "12a922c926e4ae1413c1658090af4bf6",
+    "ast_empty": true
+  },
+  "resources/assets/textures/tile/grass.png.json": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025337.2359788,
+    "ast_hash": "e369c422b9418980af68c7c6cff1d3a9",
+    "semantic_hash": "e369c422b9418980af68c7c6cff1d3a9",
+    "ast_empty": true
+  },
+  "resources/assets/textures/tile/hardrock.png.json": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025337.2359798,
+    "ast_hash": "c5a07ddf7babb6e0dca6c0901b8852f9",
+    "semantic_hash": "c5a07ddf7babb6e0dca6c0901b8852f9",
+    "ast_empty": true
+  },
+  "resources/assets/textures/tile/hole.png.json": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025337.2359807,
+    "ast_hash": "a9e5395dc3f1ff6e165a833d46158427",
+    "semantic_hash": "a9e5395dc3f1ff6e165a833d46158427",
+    "ast_empty": true
+  },
+  "resources/assets/textures/tile/lava.png.json": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025337.2359815,
+    "ast_hash": "c9f1344bc7adeb22a95cae9d562e0f1d",
+    "semantic_hash": "c9f1344bc7adeb22a95cae9d562e0f1d",
+    "ast_empty": true
+  },
+  "resources/assets/textures/tile/lava_hardrock.png.json": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025337.2359827,
+    "ast_hash": "c714415a4ed163e45b63ed8743aceec8",
+    "semantic_hash": "c714415a4ed163e45b63ed8743aceec8",
+    "ast_empty": true
+  },
+  "resources/assets/textures/tile/lava_stone_wall.png.json": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025337.2359836,
+    "ast_hash": "a3673a2c5173b2474e6a598bc649799f",
+    "semantic_hash": "a3673a2c5173b2474e6a598bc649799f",
+    "ast_empty": true
+  },
+  "resources/assets/textures/tile/obsidian_wall.png.json": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025337.2359843,
+    "ast_hash": "2937d5989be6b9bea5d7866b7a349a1c",
+    "semantic_hash": "2937d5989be6b9bea5d7866b7a349a1c",
+    "ast_empty": true
+  },
+  "resources/assets/textures/tile/rock.png.json": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025337.235985,
+    "ast_hash": "270d6f71faadf8cfdaaceabedd48e5db",
+    "semantic_hash": "270d6f71faadf8cfdaaceabedd48e5db",
+    "ast_empty": true
+  },
+  "resources/assets/textures/tile/sand.png.json": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025337.2359862,
+    "ast_hash": "98db63f99e698704bbe2d993a4325706",
+    "semantic_hash": "98db63f99e698704bbe2d993a4325706",
+    "ast_empty": true
+  },
+  "resources/assets/textures/tile/stone_wall.png.json": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025337.235987,
+    "ast_hash": "0c89306974aa32e6402d958a2b5bf9fe",
+    "semantic_hash": "0c89306974aa32e6402d958a2b5bf9fe",
+    "ast_empty": true
+  },
+  "resources/assets/textures/tile/water.png.json": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025337.235988,
+    "ast_hash": "75ab4d507aa8b776d9f6ec2f3f9effc9",
+    "semantic_hash": "75ab4d507aa8b776d9f6ec2f3f9effc9",
+    "ast_empty": true
+  },
+  "resources/assets/textures/tile/wood_wall.png.json": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025337.235989,
+    "ast_hash": "55878e9f687b336fdb3d090c98b2cdd5",
+    "semantic_hash": "55878e9f687b336fdb3d090c98b2cdd5",
+    "ast_empty": true
+  },
+  "resources/pack.json": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025337.2359898,
+    "ast_hash": "04e001542da8621a6aad1fb60f7c8a7a",
+    "semantic_hash": "04e001542da8621a6aad1fb60f7c8a7a",
+    "ast_empty": true
+  },
+  "resources/resources/achievements.json": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025337.2359905,
+    "ast_hash": "e6caca79f98e68edeb56f0f8d6e9fe0b",
+    "semantic_hash": "e6caca79f98e68edeb56f0f8d6e9fe0b",
+    "ast_empty": true
+  },
+  "resources/resources/quests.json": {
+    "mtime": 1797872525.662252,
+    "seen": 1798025337.2359915,
+    "ast_hash": "9e7ce505f4051f9bdc697f9120efa16d",
+    "semantic_hash": "9e7ce505f4051f9bdc697f9120efa16d",
+    "ast_empty": true
+  },
+  "resources/resources/recipes.json": {
+    "mtime": 1797872525.662252,
+    "seen": 1798025337.2359924,
+    "ast_hash": "51243c8111c69e16ce1aa6df56719866",
+    "semantic_hash": "51243c8111c69e16ce1aa6df56719866",
+    "ast_empty": true
+  },
+  "resources/resources/tutorials.json": {
+    "mtime": 1797872525.662252,
+    "seen": 1798025337.2359934,
+    "ast_hash": "d736c7c5d2c7fe3188ea6a9a9fb770be",
+    "semantic_hash": "d736c7c5d2c7fe3188ea6a9a9fb770be",
+    "ast_empty": true
+  },
+  "skills-lock.json": {
+    "mtime": 1797959983.3825583,
+    "seen": 1798025337.2359943,
+    "ast_hash": "74e64f6c47104138b620c7fc300d8b60",
+    "semantic_hash": "74e64f6c47104138b620c7fc300d8b60",
+    "ast_empty": true
+  },
+  "src/debug.rs": {
+    "mtime": 1798029221.8205974,
+    "seen": 1798029247.470266,
+    "ast_hash": "8edb6986e94c9e43143e7c4d242b0665",
+    "semantic_hash": ""
+  },
+  "src/debug/console.rs": {
+    "mtime": 1797874653.4577036,
+    "seen": 1798025337.236017,
+    "ast_hash": "c1e5d50068b405cef1ac7891f488bf7f",
+    "semantic_hash": "c1e5d50068b405cef1ac7891f488bf7f"
+  },
+  "src/debug/hardware.rs": {
+    "mtime": 1797877325.2922535,
+    "seen": 1798025337.2360554,
+    "ast_hash": "486a77ea3a1eab73a5e6e5052b0a687c",
+    "semantic_hash": "486a77ea3a1eab73a5e6e5052b0a687c"
+  },
+  "src/debug/memory.rs": {
+    "mtime": 1797961145.0394642,
+    "seen": 1798025337.2360775,
+    "ast_hash": "9f7562f2dfae8d2887fb8c3c003cbeb7",
+    "semantic_hash": "9f7562f2dfae8d2887fb8c3c003cbeb7"
+  },
+  "src/debug/performance.rs": {
+    "mtime": 1797877315.1099544,
+    "seen": 1798025337.2360992,
+    "ast_hash": "fede5432c3f83677a4c7970dbc864c1d",
+    "semantic_hash": "fede5432c3f83677a4c7970dbc864c1d"
+  },
+  "src/debug/rendering.rs": {
+    "mtime": 1798029221.8215976,
+    "seen": 1798029247.4702735,
+    "ast_hash": "515a28c3d52258e32ab81019ceadc0ce",
+    "semantic_hash": ""
+  },
+  "src/debug/terrain.rs": {
+    "mtime": 1798029214.8479974,
+    "seen": 1798029247.4702742,
+    "ast_hash": "aa24a92e9fb8638865981722b896377a",
+    "semantic_hash": ""
+  },
+  "src/debug/terrain/preview.rs": {
+    "mtime": 1797894246.5853581,
+    "seen": 1798025337.236187,
+    "ast_hash": "8eee6ebd901a48adc45bb47d3c128a0e",
+    "semantic_hash": "8eee6ebd901a48adc45bb47d3c128a0e"
+  },
+  "src/lib.rs": {
+    "mtime": 1797874805.550747,
+    "seen": 1798025337.2362354,
+    "ast_hash": "ba61209b10de287d4999520faad1978b",
+    "semantic_hash": "ba61209b10de287d4999520faad1978b"
+  },
+  "src/lighting.rs": {
+    "mtime": 1798027356.8390236,
+    "seen": 1798027362.2064729,
+    "ast_hash": "d334e0db74743bc4c33e045eadc15aca",
+    "semantic_hash": ""
+  },
+  "src/lighting/clouds.rs": {
+    "mtime": 1797966875.0303848,
+    "seen": 1798025337.2362742,
+    "ast_hash": "c5058a82f485df8899584033b01a4ce0",
+    "semantic_hash": "c5058a82f485df8899584033b01a4ce0"
+  },
+  "src/lighting/gi.rs": {
+    "mtime": 1798030492.8124352,
+    "seen": 1798030530.2466323,
+    "ast_hash": "3ac1317a80351e68db53f3f2013ea73d",
+    "semantic_hash": ""
+  },
+  "src/lighting/gi/gpu.rs": {
+    "mtime": 1798030492.7438564,
+    "seen": 1798030530.246635,
+    "ast_hash": "b85de416822d1d0bc26124ca729feb95",
+    "semantic_hash": ""
+  },
+  "src/lighting/gi/tests.rs": {
+    "mtime": 1798030492.810435,
+    "seen": 1798030530.2466376,
+    "ast_hash": "dd208d1fb939526a5cc8f04dfd2919ee",
+    "semantic_hash": ""
+  },
+  "src/lighting/local.rs": {
+    "mtime": 1798030537.5998535,
+    "seen": 1798030547.2157342,
+    "ast_hash": "34b477bdad77bbb7f471085c8d4212cb",
+    "semantic_hash": ""
+  },
+  "src/main.rs": {
+    "mtime": 1798028934.9901896,
+    "seen": 1798029047.9333816,
+    "ast_hash": "8923feb5cd7eb6a4c0b44027d068eb55",
+    "semantic_hash": ""
+  },
+  "src/rendering.rs": {
+    "mtime": 1797967316.7042558,
+    "seen": 1798025337.2364037,
+    "ast_hash": "8f8b6dd979b91cf91c2d1f2abd7c3ffc",
+    "semantic_hash": "8f8b6dd979b91cf91c2d1f2abd7c3ffc"
+  },
+  "src/rendering/atlas.rs": {
+    "mtime": 1797978108.746494,
+    "seen": 1798025337.2364225,
+    "ast_hash": "4fd0d0195ce891096e3d338e16b1b92e",
+    "semantic_hash": "4fd0d0195ce891096e3d338e16b1b92e"
+  },
+  "src/rendering/atlas/relief.rs": {
+    "mtime": 1797967323.218445,
+    "seen": 1798025337.236444,
+    "ast_hash": "042388f2f5f1c762b1e164bbb3b8e020",
+    "semantic_hash": "042388f2f5f1c762b1e164bbb3b8e020"
+  },
+  "src/rendering/presentation.rs": {
+    "mtime": 1797977924.2597406,
+    "seen": 1798025337.2364671,
+    "ast_hash": "70676b5120aba87d61faf496574d5703",
+    "semantic_hash": "70676b5120aba87d61faf496574d5703"
+  },
+  "src/rendering/reflection.rs": {
+    "mtime": 1798027315.73713,
+    "seen": 1798027334.8473125,
+    "ast_hash": "517de4a3826a5334896fc30c10dd8795",
+    "semantic_hash": ""
+  },
+  "src/rendering/reflection/gpu.rs": {
+    "mtime": 1798027279.5413427,
+    "seen": 1798027334.847314,
+    "ast_hash": "adf08a573b2e097253031d0670ceb250",
+    "semantic_hash": ""
+  },
+  "src/rendering/reflection/shadows.rs": {
+    "mtime": 1797975008.6968932,
+    "seen": 1798025337.2365332,
+    "ast_hash": "29581365521005360d90197c464ed5b8",
+    "semantic_hash": "29581365521005360d90197c464ed5b8"
+  },
+  "src/rendering/reflection/shadows/assets.rs": {
+    "mtime": 1797975008.692893,
+    "seen": 1798025337.236556,
+    "ast_hash": "a037c827e104077e0ccf11e3b9b78186",
+    "semantic_hash": "a037c827e104077e0ccf11e3b9b78186"
+  },
+  "src/rendering/reflection/shadows/gpu.rs": {
+    "mtime": 1798027315.7301297,
+    "seen": 1798027334.8473182,
+    "ast_hash": "c6041d507089e303017af49bd28964e3",
+    "semantic_hash": ""
+  },
+  "src/rendering/reflection/tests.rs": {
+    "mtime": 1797975428.795621,
+    "seen": 1798025337.2366056,
+    "ast_hash": "fcea31659a88309dd2b4743076961880",
+    "semantic_hash": "fcea31659a88309dd2b4743076961880"
+  },
+  "src/rendering/tests.rs": {
+    "mtime": 1797967193.9046862,
+    "seen": 1798025337.2366288,
+    "ast_hash": "b069bb5c9b7879eb9d9645fbeb86a102",
+    "semantic_hash": "b069bb5c9b7879eb9d9645fbeb86a102"
+  },
+  "src/rendering/transitions.rs": {
+    "mtime": 1797961145.0384643,
+    "seen": 1798025337.2366495,
+    "ast_hash": "2189389d6e7c42d518ed76b7ff0bba81",
+    "semantic_hash": "2189389d6e7c42d518ed76b7ff0bba81"
+  },
+  "src/rendering/water.rs": {
+    "mtime": 1798027261.179848,
+    "seen": 1798027334.8473241,
+    "ast_hash": "c446705d3835f2336246ade4c479f14a",
+    "semantic_hash": ""
+  },
+  "src/rendering/water/shore.rs": {
+    "mtime": 1797959983.3857348,
+    "seen": 1798025337.2366912,
+    "ast_hash": "6c55c0a763eed168ab9930dbd92fde16",
+    "semantic_hash": "6c55c0a763eed168ab9930dbd92fde16"
+  },
+  "src/streaming.rs": {
+    "mtime": 1797959983.3857348,
+    "seen": 1798025337.236714,
+    "ast_hash": "9e474f3a8739d85982e8fdb75ea10b35",
+    "semantic_hash": "9e474f3a8739d85982e8fdb75ea10b35"
+  },
+  "src/streaming/tests.rs": {
+    "mtime": 1797967231.6927853,
+    "seen": 1798025337.236733,
+    "ast_hash": "570075a487b1475a168c588364d98c11",
+    "semantic_hash": "570075a487b1475a168c588364d98c11"
+  },
+  "src/world.rs": {
+    "mtime": 1797959983.3865585,
+    "seen": 1798025337.2367537,
+    "ast_hash": "831a55181538e5b57ff9374cc271de5b",
+    "semantic_hash": "831a55181538e5b57ff9374cc271de5b"
+  },
+  "src/world/generation.rs": {
+    "mtime": 1797959983.3865585,
+    "seen": 1798025337.2367725,
+    "ast_hash": "ac3dd8d8b0961a3c0ff34e39aded33b0",
+    "semantic_hash": "ac3dd8d8b0961a3c0ff34e39aded33b0"
+  },
+  "src/world/tests.rs": {
+    "mtime": 1797894246.586358,
+    "seen": 1798025337.2367935,
+    "ast_hash": "066b9ef2be22ad53b098f4e42eeb5757",
+    "semantic_hash": "066b9ef2be22ad53b098f4e42eeb5757"
+  },
+  "src/world/vegetation.rs": {
+    "mtime": 1797877064.1004746,
+    "seen": 1798025337.2368145,
+    "ast_hash": "7af0fae7c2f1f257969b96e8969f985b",
+    "semantic_hash": "7af0fae7c2f1f257969b96e8969f985b"
+  },
+  "tests/water_ray_query.rs": {
+    "mtime": 1797959983.3865585,
+    "seen": 1798025337.236835,
+    "ast_hash": "0940dce6d9a59d8925bf79f9b9101d17",
+    "semantic_hash": "0940dce6d9a59d8925bf79f9b9101d17"
+  },
+  "resources/assets/sound/bossdeath.wav": {
+    "mtime": 1797872525.6432514,
+    "seen": 1798025337.2371643,
+    "ast_hash": "7ff0106d9a554b68ae9abf3f9306d13b",
+    "semantic_hash": "7ff0106d9a554b68ae9abf3f9306d13b"
+  },
+  "resources/assets/sound/confirm.wav": {
+    "mtime": 1797872525.6432514,
+    "seen": 1798025337.2371876,
+    "ast_hash": "0e76e8ef6db29893c7e3fafee9f717f4",
+    "semantic_hash": "0e76e8ef6db29893c7e3fafee9f717f4"
+  },
+  "resources/assets/sound/craft.wav": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025337.2372105,
+    "ast_hash": "495697b2c6d2f515f263374ea967fbbc",
+    "semantic_hash": "495697b2c6d2f515f263374ea967fbbc"
+  },
+  "resources/assets/sound/death.wav": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025337.2372332,
+    "ast_hash": "ccc28d15b561f0c25e3a535548728df4",
+    "semantic_hash": "ccc28d15b561f0c25e3a535548728df4"
+  },
+  "resources/assets/sound/explode.wav": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025337.2372556,
+    "ast_hash": "2cbb589e640734e83f4ab955022578d5",
+    "semantic_hash": "2cbb589e640734e83f4ab955022578d5"
+  },
+  "resources/assets/sound/fuse.wav": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025337.2372782,
+    "ast_hash": "b8aa8a824ac3fd04ce8e20cb93514e86",
+    "semantic_hash": "b8aa8a824ac3fd04ce8e20cb93514e86"
+  },
+  "resources/assets/sound/monsterhurt.wav": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025337.2373006,
+    "ast_hash": "4c71c1987338f8e302cbd59dd75cb3c7",
+    "semantic_hash": "4c71c1987338f8e302cbd59dd75cb3c7"
+  },
+  "resources/assets/sound/pickup.wav": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025337.2373233,
+    "ast_hash": "4e496099e77906273f2c895a824d98f1",
+    "semantic_hash": "4e496099e77906273f2c895a824d98f1"
+  },
+  "resources/assets/sound/playerhurt.wav": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025337.2373457,
+    "ast_hash": "c9b002ed3f9d373828d246a7e734000d",
+    "semantic_hash": "c9b002ed3f9d373828d246a7e734000d"
+  },
+  "resources/assets/sound/select.wav": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025337.2373686,
+    "ast_hash": "4e496099e77906273f2c895a824d98f1",
+    "semantic_hash": "4e496099e77906273f2c895a824d98f1"
+  },
+  ".agents/skills/cavecrew/README.md": {
+    "mtime": 1797959983.3352983,
+    "seen": 1798025814.9258668,
+    "ast_hash": "14eec7b6e3c9020b6302be4763dcf5fa",
+    "semantic_hash": ""
+  },
+  ".agents/skills/cavecrew/SKILL.md": {
+    "mtime": 1797959983.3354356,
+    "seen": 1798025814.9258683,
+    "ast_hash": "6d0893d44a9b9eb0b674ff792b10a615",
+    "semantic_hash": ""
+  },
+  ".agents/skills/caveman-commit/README.md": {
+    "mtime": 1797959983.3354356,
+    "seen": 1798025814.9258692,
+    "ast_hash": "15f57347c5b5449b79fdf24fdab21f31",
+    "semantic_hash": ""
+  },
+  ".agents/skills/caveman-commit/SKILL.md": {
+    "mtime": 1797959983.3359883,
+    "seen": 1798025814.9258704,
+    "ast_hash": "7461e17437fcf7629b431e94a7036afb",
+    "semantic_hash": ""
+  },
+  ".agents/skills/caveman-compress/README.md": {
+    "mtime": 1797959983.3359883,
+    "seen": 1798025814.9258711,
+    "ast_hash": "e6cc6c540a5f94f70f03c5e335a044fb",
+    "semantic_hash": ""
+  },
+  ".agents/skills/caveman-compress/SECURITY.md": {
+    "mtime": 1797959983.336379,
+    "seen": 1798025814.9258718,
+    "ast_hash": "dcac0979a2e7f70e71d952fc110f2c1d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/caveman-compress/SKILL.md": {
+    "mtime": 1797959983.336379,
+    "seen": 1798025814.9258726,
+    "ast_hash": "d03b9ee418ead4a6c94048ee9ff51296",
+    "semantic_hash": ""
+  },
+  ".agents/skills/caveman-discover/SKILL.md": {
+    "mtime": 1797959983.3367777,
+    "seen": 1798025814.9258735,
+    "ast_hash": "5490c760e05475ff8001be25790fcfd0",
+    "semantic_hash": ""
+  },
+  ".agents/skills/caveman-evidence-review/SKILL.md": {
+    "mtime": 1797959983.3367777,
+    "seen": 1798025814.9258742,
+    "ast_hash": "049aabcf5cdf61c662fddcca03d57ee1",
+    "semantic_hash": ""
+  },
+  ".agents/skills/caveman-explore/SKILL.md": {
+    "mtime": 1797959983.3375568,
+    "seen": 1798025814.925875,
+    "ast_hash": "00727a0a3afd173b3b977c13c62849a1",
+    "semantic_hash": ""
+  },
+  ".agents/skills/caveman-help/README.md": {
+    "mtime": 1797959983.3375568,
+    "seen": 1798025814.9258757,
+    "ast_hash": "9ff7bc2144f39ae708ea54001582a21d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/caveman-help/SKILL.md": {
+    "mtime": 1797959983.3388097,
+    "seen": 1798025814.9258764,
+    "ast_hash": "c5b278a8e35bbcf1e503c8670b9360f9",
+    "semantic_hash": ""
+  },
+  ".agents/skills/caveman-learn/README.md": {
+    "mtime": 1797959983.3388097,
+    "seen": 1798025814.9258773,
+    "ast_hash": "0b8b43701478f7d63071b1c6b1cd14ca",
+    "semantic_hash": ""
+  },
+  ".agents/skills/caveman-learn/SKILL.md": {
+    "mtime": 1797959983.3389506,
+    "seen": 1798025814.9258783,
+    "ast_hash": "fa770944736044d7d07176ca150826b9",
+    "semantic_hash": ""
+  },
+  ".agents/skills/caveman-manage/SKILL.md": {
+    "mtime": 1797959983.3393655,
+    "seen": 1798025814.925879,
+    "ast_hash": "8a835ec743e96d833a85be5c153bba82",
+    "semantic_hash": ""
+  },
+  ".agents/skills/caveman-optimize/SKILL.md": {
+    "mtime": 1797959983.3393655,
+    "seen": 1798025814.9258797,
+    "ast_hash": "69f2ee5e6d7edf5a9dbd40305e4c3599",
+    "semantic_hash": ""
+  },
+  ".agents/skills/caveman-review/README.md": {
+    "mtime": 1797959983.3393655,
+    "seen": 1798025814.925881,
+    "ast_hash": "ae3bdc81125037690fc50504e2917c83",
+    "semantic_hash": ""
+  },
+  ".agents/skills/caveman-review/SKILL.md": {
+    "mtime": 1797959983.3398166,
+    "seen": 1798025814.9258816,
+    "ast_hash": "627809fbc078161cc1f060dd3524f051",
+    "semantic_hash": ""
+  },
+  ".agents/skills/caveman-setup/SKILL.md": {
+    "mtime": 1797959983.3398166,
+    "seen": 1798025814.9258823,
+    "ast_hash": "d86a82f6ac1c9306c6f6ee7a7b17b412",
+    "semantic_hash": ""
+  },
+  ".agents/skills/caveman-stats/README.md": {
+    "mtime": 1797959983.3398166,
+    "seen": 1798025814.925883,
+    "ast_hash": "707c8e2bdf54dd76e0b02894a52e4abf",
+    "semantic_hash": ""
+  },
+  ".agents/skills/caveman-stats/SKILL.md": {
+    "mtime": 1797959983.3402553,
+    "seen": 1798025814.925884,
+    "ast_hash": "8b847f7d2cd7c977e9747bed781652e4",
+    "semantic_hash": ""
+  },
+  ".agents/skills/caveman/README.md": {
+    "mtime": 1797959983.3402553,
+    "seen": 1798025814.9258847,
+    "ast_hash": "c6565f2f610ce9f2bab13b09009d8c2b",
+    "semantic_hash": ""
+  },
+  ".agents/skills/caveman/SKILL.md": {
+    "mtime": 1797959983.3404515,
+    "seen": 1798025814.9258854,
+    "ast_hash": "56b2f9db32197569a4a53b69bd8e859d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/investigate-first/SKILL.md": {
+    "mtime": 1797959983.3404515,
+    "seen": 1798025814.9258862,
+    "ast_hash": "521931896078b281b65861c28cee19e6",
+    "semantic_hash": ""
+  },
+  ".agents/skills/lean-build/SKILL.md": {
+    "mtime": 1797959983.3406487,
+    "seen": 1798025814.9258873,
+    "ast_hash": "dc89b03c34bd2bcae8b0e4d6ab3bd982",
+    "semantic_hash": ""
+  },
+  ".agents/skills/megacave/README.md": {
+    "mtime": 1797959983.3407707,
+    "seen": 1798025814.925888,
+    "ast_hash": "73a7c51b5424400e63a0ef124d0aef85",
+    "semantic_hash": ""
+  },
+  ".agents/skills/megacave/SKILL.md": {
+    "mtime": 1797959983.3408935,
+    "seen": 1798025814.9258888,
+    "ast_hash": "cb6477c90966081d6ae7f484b5c8e096",
+    "semantic_hash": ""
+  },
+  ".agents/skills/migration/SKILL.md": {
+    "mtime": 1797959983.3408935,
+    "seen": 1798025814.9258897,
+    "ast_hash": "aa0ffea732f9e5e900dbf7929a6da704",
+    "semantic_hash": ""
+  },
+  ".agents/skills/safe-refactor/SKILL.md": {
+    "mtime": 1797959983.3410833,
+    "seen": 1798025814.9258904,
+    "ast_hash": "1695e48c4cba2ccbbbb4f5703f8964cd",
+    "semantic_hash": ""
+  },
+  ".agents/skills/surgical-patch/SKILL.md": {
+    "mtime": 1797959983.34149,
+    "seen": 1798025814.9258912,
+    "ast_hash": "47e717800975837013361bde6707c598",
+    "semantic_hash": ""
+  },
+  ".agents/skills/ultracave/README.md": {
+    "mtime": 1797959983.3416364,
+    "seen": 1798025814.9258919,
+    "ast_hash": "397ca609bab11eaeb1964a91ac800e1d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/ultracave/SKILL.md": {
+    "mtime": 1797959983.3417592,
+    "seen": 1798025814.9258926,
+    "ast_hash": "498d6580573e1d7b95288cf4300349e2",
+    "semantic_hash": ""
+  },
+  ".agents/skills/verify-and-stop/SKILL.md": {
+    "mtime": 1797959983.3417592,
+    "seen": 1798025814.9258933,
+    "ast_hash": "31d8303e3b11303f3aa38c7105765736",
+    "semantic_hash": ""
+  },
+  "AGENTS.md": {
+    "mtime": 1798026216.1838486,
+    "seen": 1798027334.8473866,
+    "ast_hash": "1b1a8acb314e62cf66d95ff419e8f20f",
+    "semantic_hash": ""
+  },
+  "README.md": {
+    "mtime": 1798030513.389088,
+    "seen": 1798030530.2467005,
+    "ast_hash": "5f213ab362021c5442bf0592b58b9768",
+    "semantic_hash": ""
+  },
+  "docs/benchmark/README.md": {
+    "mtime": 1798030003.2470078,
+    "seen": 1798030530.2467015,
+    "ast_hash": "46e9a863bcf6f2b225bb9643e609b346",
+    "semantic_hash": ""
+  },
+  "docs/benchmark/generation.md": {
+    "mtime": 1797959983.3422706,
+    "seen": 1798025814.9258964,
+    "ast_hash": "41aef0ae6037187cda9ad24733764423",
+    "semantic_hash": ""
+  },
+  "docs/benchmark/lighting.md": {
+    "mtime": 1797978213.1897078,
+    "seen": 1798025814.9258971,
+    "ast_hash": "3e939adbcefd9c324191466159717267",
+    "semantic_hash": ""
+  },
+  "docs/benchmark/presentation.md": {
+    "mtime": 1797959983.3422706,
+    "seen": 1798025814.925898,
+    "ast_hash": "a233059fc05dfcb7f85f10a54c3379a9",
+    "semantic_hash": ""
+  },
+  "docs/benchmark/water.md": {
+    "mtime": 1797959983.3422706,
+    "seen": 1798025814.9258988,
+    "ast_hash": "4578f006879cc2bfc5087286e0acdc6e",
+    "semantic_hash": ""
+  },
+  "docs/lighting.md": {
+    "mtime": 1798030513.389088,
+    "seen": 1798030530.2467098,
+    "ast_hash": "cfd32c8f0685ccaab18cf858b3b39834",
+    "semantic_hash": ""
+  },
+  "resources/assets/books/about.txt": {
+    "mtime": 1797872525.6422515,
+    "seen": 1798025814.9259002,
+    "ast_hash": "da7b3f5c475a29381fcd611a7662b791",
+    "semantic_hash": ""
+  },
+  "resources/assets/books/antidous.txt": {
+    "mtime": 1797872525.6422515,
+    "seen": 1798025814.9259012,
+    "ast_hash": "0b8146c6b6ec949c3e20cebab9d04557",
+    "semantic_hash": ""
+  },
+  "resources/assets/books/credits.txt": {
+    "mtime": 1797872525.6432514,
+    "seen": 1798025814.925902,
+    "ast_hash": "55ef565632590216416b0ad76bcb6cc0",
+    "semantic_hash": ""
+  },
+  "resources/assets/books/game_guide.txt": {
+    "mtime": 1797872525.6432514,
+    "seen": 1798025814.9259026,
+    "ast_hash": "3e64d518da3af0953bc5cdda5b97b3e3",
+    "semantic_hash": ""
+  },
+  "resources/assets/books/instructions.txt": {
+    "mtime": 1797872525.6432514,
+    "seen": 1798025814.9259033,
+    "ast_hash": "235decd84000cfa9b362cbf33916ccfe",
+    "semantic_hash": ""
+  },
+  "resources/gamecontrollerdb.txt": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025814.925904,
+    "ast_hash": "d408d0ddac92789c8356c74092813fe1",
+    "semantic_hash": ""
+  },
+  "resources/resources/data/chestloot/dungeonchest.txt": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025814.925905,
+    "ast_hash": "e7e859f3f08afe3e6e649b2673f86607",
+    "semantic_hash": ""
+  },
+  "resources/resources/data/chestloot/minidungeon.txt": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025814.9259057,
+    "ast_hash": "ae177c1ad47231331deba96f62441578",
+    "semantic_hash": ""
+  },
+  "resources/resources/data/chestloot/villagehouse.txt": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025814.9259064,
+    "ast_hash": "af7d6b6d09d78eac2b0bf3c74670528d",
+    "semantic_hash": ""
+  },
+  "resources/resources/data/fishing/fish_loot.txt": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025814.9259071,
+    "ast_hash": "80125233b19fc2bfbf973fef82c72135",
+    "semantic_hash": ""
+  },
+  "resources/resources/data/fishing/junk_loot.txt": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025814.9259079,
+    "ast_hash": "1e00a61553fd75ceeac41b5bc1f7f7b7",
+    "semantic_hash": ""
+  },
+  "resources/resources/data/fishing/rare_loot.txt": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025814.9259088,
+    "ast_hash": "c16fba22a89c9b63a4d7bb0bacb4ad09",
+    "semantic_hash": ""
+  },
+  "resources/resources/data/fishing/tool_loot.txt": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025814.9259098,
+    "ast_hash": "20ee3c46a354beff69e0d73b211ec82b",
+    "semantic_hash": ""
+  },
+  "resources/Minicraft_Splash_Screen_1.png": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025814.9259105,
+    "ast_hash": "83bd73f7fba211df2e087f584440bbb3",
+    "semantic_hash": ""
+  },
+  "resources/Minicraft_Splash_Screen_2.png": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025814.9259112,
+    "ast_hash": "a94230552a34576e83e2708420387c67",
+    "semantic_hash": ""
+  },
+  "resources/Minicraft_Splash_Screen_3.png": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025814.9259121,
+    "ast_hash": "cf35662e49a9f91559f3253a8be0223f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/air_wizard.png": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025814.9259129,
+    "ast_hash": "49d438fd98b7db200e7627e4479a22a8",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/anvil.png": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025814.9259136,
+    "ast_hash": "192ee7ae24d75cdb6157d1acab46d423",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/arrow.png": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025814.9259143,
+    "ast_hash": "dcb911e5b9ef0cafb5ae6b58a68e60e7",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/black_bed.png": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025814.9259152,
+    "ast_hash": "e96cbd4a88b6adeaf852c06d12593d26",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/blue_bed.png": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025814.925916,
+    "ast_hash": "404e69e8dd2ad4def61c152af0371478",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/boat.png": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025814.9259167,
+    "ast_hash": "bdc2df5ba5b7dc65eac3a36a75f3daad",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/brown_bed.png": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025814.9259174,
+    "ast_hash": "14fdae06f5ebb8da545c6775f2b82658",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/chest.png": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025814.9259198,
+    "ast_hash": "6c93663572a5803798f126c485cd8e90",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/composter.png": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025814.9259205,
+    "ast_hash": "6df0b77656e84d1201500f4409d80487",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/compostor_filled.png": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025814.9259214,
+    "ast_hash": "1a7ca294ed583255ac69bdc807c43e1b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/compostor_full.png": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025814.9259224,
+    "ast_hash": "e5b30940f5e2a5aab58a9f820deafea3",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/cow.png": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025814.925923,
+    "ast_hash": "56dde798c0284dc479a5edad4a612f5b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/creeper.png": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025814.9259238,
+    "ast_hash": "bdeae512ff6b67c1c08dd3add64b2915",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/cyan_bed.png": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025814.9259245,
+    "ast_hash": "1ab17d6966d4346ca6a10adbd86beae5",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/dungeon_chest.png": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025814.9259255,
+    "ast_hash": "faad9d4304e4c222beedd440f9fbc6a5",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/dyevat.png": {
+    "mtime": 1797872525.6442516,
+    "seen": 1798025814.9259262,
+    "ast_hash": "a732640435a5c6d1e091cb669fc38112",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/enchanter.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.925927,
+    "ast_hash": "a195dcac77e28f93f9c1b74940a907a1",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/furnace.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.9259276,
+    "ast_hash": "237c0627f9881b5aa451bd70b200e12b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/glint.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.9259284,
+    "ast_hash": "277ee7cb17daebbfa8b8c6ed56c1feec",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/gold_lantern.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.9259293,
+    "ast_hash": "68b18426d60cc0bf0cc81d8f73814163",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/gray_bed.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.92593,
+    "ast_hash": "e20c351b50bc67b12f3149189c4fadbd",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/green_bed.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.9259307,
+    "ast_hash": "139b6a3bf184d8efa49bd92b21338636",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/iron_lantern.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.9259317,
+    "ast_hash": "b2434e7dc3561a2596d62a1355d120c6",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/knight.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.9259326,
+    "ast_hash": "04a37f83a0f06c6befb5285899eabf87",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/knight_statue.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.9259334,
+    "ast_hash": "9352691ab995b91f7f6d0986ea7fb3de",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/lantern.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.925934,
+    "ast_hash": "1398e05dc3edb639f2cc9071933ad726",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/light_blue_bed.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.9259348,
+    "ast_hash": "89941aeeaa3fc114ec57a54886f50542",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/light_gray_bed.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.9259355,
+    "ast_hash": "c201bb5a0ae1c64d7db4e879c8335dba",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/lime_bed.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.9259365,
+    "ast_hash": "a77936437047c273307b959119f41b42",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/loom.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.9259372,
+    "ast_hash": "7251f434a63dea6569d9dd0e63abe485",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/magenta_bed.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.925938,
+    "ast_hash": "331323d7ca258a6f0d15590ebc80eaa1",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/missing_entity.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.9259386,
+    "ast_hash": "1eb89a4591271f4874927e4b1a6603d3",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/obsidian_knight_armored.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.9259396,
+    "ast_hash": "9524501f56053142b6d51a80d8060ab0",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/obsidian_knight_broken.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.9259403,
+    "ast_hash": "0ab21c4e5914b6edffb516880410b7ce",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/orange_bed.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.925941,
+    "ast_hash": "b96c31f5396ff54ccaf39d2be34e83d5",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/oven.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.9259417,
+    "ast_hash": "8d4c6c49d5587762751fa3c6b95d5a33",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/pig.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.9259424,
+    "ast_hash": "11c98738f08c3e0b963cacedd44e2e65",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/pink_bed.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.9259434,
+    "ast_hash": "c92dfd16eee301a649d47fb09be76353",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/purple_bed.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.925944,
+    "ast_hash": "1c4b38bc2f571f7ac2b94ce8f42fd1f3",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/red_bed.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.9259448,
+    "ast_hash": "5f6e42ea1b8a67181321059110ea97ac",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/red_chest.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.9259455,
+    "ast_hash": "0a6b48f69362e90c91903426e8b78a49",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/sand_footsteps.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.9259465,
+    "ast_hash": "b38012503d06d6b2726b6145b982fa80",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/sheep.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.9259472,
+    "ast_hash": "ec82052d324358b7cbba532a294a0c90",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/skeleton.png": {
+    "mtime": 1797872525.6452515,
+    "seen": 1798025814.925948,
+    "ast_hash": "779013f48eee4d6ff2e26cb74cd51eea",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/slime.png": {
+    "mtime": 1797872525.6462517,
+    "seen": 1798025814.9259486,
+    "ast_hash": "146b84b5a723927e0729147a661e3250",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/smash.png": {
+    "mtime": 1797872525.6462517,
+    "seen": 1798025814.9259493,
+    "ast_hash": "461209fff5fe25347e80461ebab52d1f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/snake.png": {
+    "mtime": 1797872525.6462517,
+    "seen": 1798025814.9259505,
+    "ast_hash": "87c4acbede664bfd2313149a7d2f4773",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/spark.png": {
+    "mtime": 1797872525.6462517,
+    "seen": 1798025814.9259512,
+    "ast_hash": "248a774fb230cc30e107c3fb0435f3cb",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/spawner.png": {
+    "mtime": 1797872525.6462517,
+    "seen": 1798025814.925952,
+    "ast_hash": "43ff1ea8d3cf8bf25ceb562248c30796",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/splash_0.png": {
+    "mtime": 1797872525.6462517,
+    "seen": 1798025814.9259527,
+    "ast_hash": "193a5a34fcc0778dd5c0dbf048b60ed9",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/splash_1.png": {
+    "mtime": 1797872525.6462517,
+    "seen": 1798025814.9259536,
+    "ast_hash": "d6e3b709a096913f59d1c70362b074c5",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/splash_2.png": {
+    "mtime": 1797872525.6462517,
+    "seen": 1798025814.9259543,
+    "ast_hash": "1f9f4bda40ed0022d4b315f086c0cd0a",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/splash_3.png": {
+    "mtime": 1797872525.6462517,
+    "seen": 1798025814.925955,
+    "ast_hash": "881084e239fb060b61f3c020ef85f6c5",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/tnt.png": {
+    "mtime": 1797872525.6462517,
+    "seen": 1798025814.9259558,
+    "ast_hash": "63ed22f8bfa2c81be7979e73355ce698",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/white_bed.png": {
+    "mtime": 1797872525.6462517,
+    "seen": 1798025814.9259567,
+    "ast_hash": "c016c23ea4822b81e4d02c1b71d7efe9",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/white_chest.png": {
+    "mtime": 1797872525.6462517,
+    "seen": 1798025814.9259574,
+    "ast_hash": "7ef5f431cb9f147e1cc70b1553a09292",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/workbench.png": {
+    "mtime": 1797872525.6462517,
+    "seen": 1798025814.925958,
+    "ast_hash": "68d367ba9c7ba9069a46f3ab91079555",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/yellow_bed.png": {
+    "mtime": 1797872525.6462517,
+    "seen": 1798025814.9259586,
+    "ast_hash": "5ae676688801211aca522b82418b5ce7",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/entity/zombie.png": {
+    "mtime": 1797872525.6462517,
+    "seen": 1798025814.9259593,
+    "ast_hash": "5c503abf540949160e6e2cda1825b83b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/gui/font.png": {
+    "mtime": 1797872525.6462517,
+    "seen": 1798025814.9259603,
+    "ast_hash": "86a983ab9dffbb218a7111faa988da68",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/gui/hud.png": {
+    "mtime": 1797872525.6462517,
+    "seen": 1798025814.925961,
+    "ast_hash": "b5e1fe60cb28c6b0ffa70a0030e4aa6f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/gui/inventory_counter.png": {
+    "mtime": 1797872525.6462517,
+    "seen": 1798025814.9259617,
+    "ast_hash": "e25e35646031dab7ce04b8c0a363e992",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/gui/osk.png": {
+    "mtime": 1797872525.6462517,
+    "seen": 1798025814.9259624,
+    "ast_hash": "07d4429066de895fdd88d047e8c38fd4",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/gui/title.png": {
+    "mtime": 1797872525.6462517,
+    "seen": 1798025814.9259632,
+    "ast_hash": "486b263b0dc425e22654353401855bf1",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/acorn.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.925964,
+    "ast_hash": "cb78d446f8976caf5a1d4f9319559eff",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/air_totem.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.9259648,
+    "ast_hash": "00df8ed38dfdbb7f91df9265e741ad91",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/air_wizard_spawner.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.9259655,
+    "ast_hash": "64a07d77fefbeea1ee5b4b5f794d1ea6",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/allium.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.9259663,
+    "ast_hash": "4f9cb94e9b241119c69902fd89a6976b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/antidious_book.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.9259672,
+    "ast_hash": "eb683aa518481bc700402a980bf24fb8",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/anvil.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.925968,
+    "ast_hash": "0ef553c6f18854c65550d617a699fb98",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/apple.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.9259686,
+    "ast_hash": "853066b3dbc932237a31b527d012f56f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/arcane_fertilizer.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.9259694,
+    "ast_hash": "949eb613df0c00ca1c771b502aa2bb1b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/arrow.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.92597,
+    "ast_hash": "aec7749f6c0b23b7badbfa58b0307bbc",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/baked_potato.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.925971,
+    "ast_hash": "ba25ac8079e783754039bae81f65272c",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/beef.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.9259717,
+    "ast_hash": "56541859ab7ebe8db87511503bd5f3da",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/black_bed.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.9259725,
+    "ast_hash": "34eb82a17dd123d8853801f049b0914e",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/black_clothes.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.9259732,
+    "ast_hash": "ef11b0385f5630102df40478da83b7d0",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/black_dye.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.9259741,
+    "ast_hash": "7c98e6e6e25971dbdd3a9ed605adb3c6",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/black_wool.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.9259748,
+    "ast_hash": "53a0e24a16607856f31eb253afd8400e",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/blue_bed.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.9259756,
+    "ast_hash": "4639a3129b22cf8e6fb1cd68a5e4c93b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/blue_clothes.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.9259763,
+    "ast_hash": "f576e0f8d7bb2eb627409139640603f5",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/blue_dye.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.925977,
+    "ast_hash": "0b30476074e468f2a0d76fd39b7f6a53",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/blue_orchid.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.925978,
+    "ast_hash": "c52df5fdda6243938e5811a6693e89f0",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/blue_wool.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.9259787,
+    "ast_hash": "c52ce47eb29e62ab27912248a61f411c",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/boat.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.9259794,
+    "ast_hash": "c14f5754040a1ecb89413efff13907c9",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/bone.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.92598,
+    "ast_hash": "c0737742caa28e73a3659839717a0071",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/bone_meal.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.925981,
+    "ast_hash": "b5a1a202df13f2e53400367845470176",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/book.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.9259818,
+    "ast_hash": "5eae2966e98b4b3d1cfd0f76f7666f96",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/bread.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.9259825,
+    "ast_hash": "caf0f632e83d8d1694fbb08c2566ff28",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/brown_bed.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.9259832,
+    "ast_hash": "b836aa0f02e9363a211b5393a6135955",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/brown_dye.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.9259841,
+    "ast_hash": "66c2c45fb8687a36a4b7daea16e1f055",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/brown_wool.png": {
+    "mtime": 1797872525.6472516,
+    "seen": 1798025814.925985,
+    "ast_hash": "40b8c1605aacd72ab4fd18312da3517b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/bucket.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.9259856,
+    "ast_hash": "35139fd7b2b28b58785567f37134318d",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/cactus.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.9259863,
+    "ast_hash": "581c5bf211fecd57a5343944e4f0a1be",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/carrot.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.925987,
+    "ast_hash": "43a5349635ecedec5b543c69cebe4212",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/chest.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.925988,
+    "ast_hash": "451c6771cadc375e9814a5d170bbbd39",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/cloth.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.9259887,
+    "ast_hash": "d149a07f520fffcd79a303362a3bdcb8",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/cloud.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.9259894,
+    "ast_hash": "43f45ce910fe074e0d4882d1c14b9010",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/cloud_ore.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.92599,
+    "ast_hash": "5ba3aaba59a646774e8e42c60da49760",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/coal.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.9259908,
+    "ast_hash": "162e158421a971c33198a7807a1bbecd",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/composter.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.9259918,
+    "ast_hash": "c241e23d0dfc14e963ca840094080ec5",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/cooked_beef.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.9259925,
+    "ast_hash": "21b549bb5bc36b8538fa52e02a9b44a8",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/cooked_fish.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.9259932,
+    "ast_hash": "533425b338a0bafecb5a940c5a64a7f5",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/cooked_pork.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.9259942,
+    "ast_hash": "8c665ecd2ccd5a4fc7e05a1ac9bf6d67",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/cornflower.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.925995,
+    "ast_hash": "d6323fc83aec0721f66a766cba23a046",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/cow_spawner.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.9259958,
+    "ast_hash": "7f451a0e20ade069f055532ff1c59225",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/creeper_spawner.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.9259965,
+    "ast_hash": "44f3dc5934566a397255189af7af6029",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/cyan_bed.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.9259973,
+    "ast_hash": "7463da2e3a59a339dafc472baa9d23e5",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/cyan_clothes.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.925998,
+    "ast_hash": "4a7dd319eb01b68051557d58e55ba2ea",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/cyan_dye.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.925999,
+    "ast_hash": "aa94d1964312a3cd2a751157e2f6e730",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/cyan_wool.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.9259996,
+    "ast_hash": "e0c11c3f03e2b869f70e56fee3c86a33",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/dandelion.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.9260004,
+    "ast_hash": "db2088da782e648f1c3673598df1bfbe",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/dirt.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.926001,
+    "ast_hash": "60d4594efe535dea481356e1967bf524",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/dungeon_chest.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.926002,
+    "ast_hash": "64563ab7e97947f27ba7c5fffbf0b42c",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/dyevat.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.9260027,
+    "ast_hash": "f599241614ab4f4179edb427632abaff",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/enchanter.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.9260035,
+    "ast_hash": "3134aae4ed9c722da38a279f2ef16818",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/fertilizer.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.9260042,
+    "ast_hash": "1977c587a4c4eb10322406bfc297285f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/fish.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.926005,
+    "ast_hash": "ca0e94baa2ec3c5b8789bf719fad0172",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/furnace.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.9260058,
+    "ast_hash": "78dbb76bec1c6f8c6c6bed52673a57a6",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gem.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.9260066,
+    "ast_hash": "37bc842c30f11eefd724b4811f3e578a",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gem_armor.png": {
+    "mtime": 1797872525.6482515,
+    "seen": 1798025814.9260075,
+    "ast_hash": "9221ca0ec09749239014b9e8f4099f9c",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gem_axe.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.926008,
+    "ast_hash": "eeefac6235679f94035713c5d51079da",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gem_bow.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.926009,
+    "ast_hash": "48c1c50f5ad7e7a7393e0cb66222ef51",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gem_claymore.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.9260097,
+    "ast_hash": "cdd3a7c3c6624220bedb7441a10f1fb1",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gem_fishing_rod.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.9260106,
+    "ast_hash": "6987104972fcd47907ba2220eb5790fc",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gem_hoe.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.9260113,
+    "ast_hash": "2ead95fe42d2a131409b6ff6fb7bee4e",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gem_pickaxe.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.9260123,
+    "ast_hash": "7013c200b5f381d523a5290479c2be64",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gem_shovel.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.926013,
+    "ast_hash": "6ed58ee94e447b8340d42f85f95b7243",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gem_sword.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.9260137,
+    "ast_hash": "6ad2b19563827009afb67d85838af39c",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/glass.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.9260144,
+    "ast_hash": "2db96d3864cab588a3816d466aed0eb8",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/glass_bottle.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.9260151,
+    "ast_hash": "f675c6fe49808ed2ae6445f8fd700f30",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gold_armor.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.926016,
+    "ast_hash": "d1f4db32ffd1fda0f0c5574a29622219",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gold_axe.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.9260168,
+    "ast_hash": "4f2b2ee03d6567c40295498a575b36fe",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gold_bow.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.9260175,
+    "ast_hash": "7c0b1dc66cda70069bd42980e3aeff53",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gold_claymore.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.9260182,
+    "ast_hash": "4e31af35caa70dc8cf493d38bea5c39a",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gold_fishing_rod.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.926019,
+    "ast_hash": "7cece3c396a3a2342e09ad33d3f60780",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gold_hoe.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.92602,
+    "ast_hash": "788adc88469cb93c063a0620b24fd9eb",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gold_ingot.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.9260206,
+    "ast_hash": "7a1989cc63164d7268ddd252dcb1d4b0",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gold_lantern.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.9260213,
+    "ast_hash": "d7ecffd496d298a6360c5acf959ec662",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gold_ore.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.926022,
+    "ast_hash": "5953afcfa6e665b698fbdc02f4877753",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gold_pickaxe.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.926023,
+    "ast_hash": "e8a961683b95ec866345fcd81d8d4f10",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gold_shovel.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.9260237,
+    "ast_hash": "b27e2464fa16ea96f2878fc28a29e55f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gold_sword.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.9260244,
+    "ast_hash": "4be3cedaf14984903474009a0b5827a9",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/golden_apple.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.9260252,
+    "ast_hash": "e5a8a54066ecf588de3bdd94d234d749",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gray_bed.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.9260335,
+    "ast_hash": "d79a16b7952e624f33fcd906da5e0459",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gray_dye.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.9260345,
+    "ast_hash": "da0b3c209f3213298dfccd535dea9511",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gray_wool.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.9260352,
+    "ast_hash": "5bc3c3b7d25f3782cfcdf78b4d7db6b6",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/green_bed.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.926036,
+    "ast_hash": "05d77e43dafe6596dd35a3b6b0078639",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/green_clothes.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.9260368,
+    "ast_hash": "b5d50d506c1ee9cf429395521408567b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/green_dye.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.9260375,
+    "ast_hash": "b824209f0e05a479bc40672982200796",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/green_wool.png": {
+    "mtime": 1797872525.6492517,
+    "seen": 1798025814.9260385,
+    "ast_hash": "dbcaf48ffe1cb576c0be0e2e8c6bcb47",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/gunpowder.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260392,
+    "ast_hash": "80b6d5c1737a8301559d3ce869967f78",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/heavenly_berries.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260402,
+    "ast_hash": "2a14861c5af2dbd0318f73efafb98824",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/hellish_berries.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.926041,
+    "ast_hash": "6c33a9b7b0398e35bd96782c56b350e2",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/hydrangea.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260416,
+    "ast_hash": "b4d0e99d99446d3f4c89dc6721cff1de",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/iris.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260423,
+    "ast_hash": "250a7e1f97740495043b4f42f686e232",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/iron_armor.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260435,
+    "ast_hash": "7d5578626939fe3ed817e8a1f709d1e3",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/iron_axe.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260442,
+    "ast_hash": "60a61ad9aae17c334aa884674afdc61f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/iron_bow.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.926045,
+    "ast_hash": "7e43b7c57fa355c4257f7e217aba3718",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/iron_claymore.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260457,
+    "ast_hash": "30b95bd6aef26a83b9145571ec06d6f9",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/iron_fishing_rod.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260464,
+    "ast_hash": "e8e2968e82a92f9192a04f88152f6495",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/iron_hoe.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260473,
+    "ast_hash": "991653b5ad7309ab3d339756bda15a76",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/iron_ingot.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.926048,
+    "ast_hash": "6993521fe45e58c3134745eca0f4718a",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/iron_lantern.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260488,
+    "ast_hash": "7c9a807df8099568ab977abffb3a33e3",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/iron_ore.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260495,
+    "ast_hash": "d1f3a77b6953c0048213729e3286972c",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/iron_pickaxe.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260502,
+    "ast_hash": "d37b40431aecb4656b1bb8df29c51def",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/iron_shovel.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260511,
+    "ast_hash": "045ac8667ad3b69a6686caee809ea68c",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/iron_sword.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260519,
+    "ast_hash": "49711a7fcb88c0f64e5d837b34172b2c",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/key.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260526,
+    "ast_hash": "eb0eb43427393ec7a4e6584c9048e156",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/knight_spawner.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260533,
+    "ast_hash": "64a07d77fefbeea1ee5b4b5f794d1ea6",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/knight_statue.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260542,
+    "ast_hash": "fd5b03497f35af4d6e2ce4059f62077c",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/lantern.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260552,
+    "ast_hash": "b661ac5609200e6a42a35cb198e5af3d",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/lapis.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.926056,
+    "ast_hash": "b3a81c0daa968902664f488dd3d99861",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/lava_bucket.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260566,
+    "ast_hash": "75f81e124fdd2ff23cfff5f24107d9c9",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/leather.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.926057,
+    "ast_hash": "16fe5a99dc9e1eb2d67de31c0ac1654d",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/leather_armor.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260583,
+    "ast_hash": "1fa09a2c1ca7ed435855af59a18a9d90",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/light_blue_bed.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.926059,
+    "ast_hash": "379f51e93d1b5b59617fdbc0991873f3",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/light_blue_dye.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260595,
+    "ast_hash": "150e9c91d6376caa184a58d72fcd1038",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/light_blue_wool.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260623,
+    "ast_hash": "3bc6b7249022d03ac793e23ac9b85f54",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/light_gray_bed.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.926063,
+    "ast_hash": "c93ec2b9be8ad5a95920c63ebc4d504f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/light_gray_dye.png": {
+    "mtime": 1797872525.6502516,
+    "seen": 1798025814.9260638,
+    "ast_hash": "9ca2e9bd3e639a6899c5b374bfae481c",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/light_gray_wool.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260647,
+    "ast_hash": "b4ff020967b1d9a3f22c3ac86fca0a7e",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/lime_bed.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260654,
+    "ast_hash": "87324a891d63552a0bd2d2c45c205a8a",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/lime_dye.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260662,
+    "ast_hash": "b03fcae921ce4f9b2219c000c8f40b85",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/lime_wool.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260669,
+    "ast_hash": "feed7172d30960cbfa0c0f6208dc6210",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/loom.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260678,
+    "ast_hash": "7de1b2ae9363ddc9c01983565176ec7f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/magenta_bed.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260685,
+    "ast_hash": "06b42984e8893fa6a1079ca735db3d4b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/magenta_dye.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260693,
+    "ast_hash": "0c611fea2c0f2b601158c4ae19e4c6ce",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/magenta_wool.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.92607,
+    "ast_hash": "20b342db6afc856686395774ab6df6dc",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/missing_item.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260707,
+    "ast_hash": "3ebd1c5b0871ee79381707e8a9e7a7f3",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/obsidian.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260716,
+    "ast_hash": "93d5c62ed54eba646f5bf3847e668ce8",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/obsidian_brick.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260724,
+    "ast_hash": "9db3bcff10d5ddfeb6229783df9cc367",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/obsidian_door.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.926073,
+    "ast_hash": "da50f5ffed9210c02fbb750376bc5ff8",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/obsidian_fence.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260738,
+    "ast_hash": "b90fb429b58ebcd845ae889ade2b777f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/obsidian_heart.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260745,
+    "ast_hash": "f736b55fe37f7754e3c0b9430b632f25",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/obsidian_wall.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260755,
+    "ast_hash": "1e6f18ec97a9dc89fd85c9722935ae57",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/orange_bed.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260762,
+    "ast_hash": "500da0ed7be38279d8a7a4ab10eb295b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/orange_clothes.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.926077,
+    "ast_hash": "ceb1a37f9f3a832c630abcb299940682",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/orange_dye.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260776,
+    "ast_hash": "de58e79eea04292e630dd1906d80e978",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/orange_tulip.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260786,
+    "ast_hash": "404b2fef1cee7054f7c7e358fdc1525b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/orange_wool.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260793,
+    "ast_hash": "8e2bfaff3e0477d5853aeaf47a1bfdf4",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/oven.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.92608,
+    "ast_hash": "6009aaa9d6f960f84ef2d50e62158e70",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/oxeye_daisy.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260807,
+    "ast_hash": "83ce4f96212a28072de38f605655ff55",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/peony.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260814,
+    "ast_hash": "02959644e8b6bc3f95d2306cb53e7990",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/periwinkle.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260824,
+    "ast_hash": "c57e1d4af62590db445e1fe300073982",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/pig_spawner.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.926083,
+    "ast_hash": "35b67b6df2dd031b39a3b0b48d071330",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/pink_bed.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260838,
+    "ast_hash": "c1e34abf64fc7129e4e3ef84830b22e5",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/pink_dye.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260845,
+    "ast_hash": "b13b9312d6c14e9ea3b48acfa1ecb10a",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/pink_lily.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260855,
+    "ast_hash": "b2b83dc3c4b6a942d5286a98d38691de",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/pink_tulip.png": {
+    "mtime": 1797872525.6512518,
+    "seen": 1798025814.9260862,
+    "ast_hash": "8120a8806815a85ee0cac5cb9a89c046",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/pink_wool.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.926087,
+    "ast_hash": "d7ce0f8c76970578f9f111a1c272c19d",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/plank.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.9260876,
+    "ast_hash": "3cb999768bb13ad5384a1cc3a3ccdadf",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/plank_wall.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.9260883,
+    "ast_hash": "fbb1e12e6d9c516ec8a8e0b1920e9829",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/poppy.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.9260893,
+    "ast_hash": "069b5e38be094f4ce6af755b766e0f45",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/pork.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.9260898,
+    "ast_hash": "f94f2f2d0890ecddf803593bdf4941ef",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/potato.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.9260905,
+    "ast_hash": "06d244e0fb5551d67a7c2503376daa58",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/potion.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.9260912,
+    "ast_hash": "f2032666af731ff7913c1fe8b28b1f98",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/purple_bed.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.9260921,
+    "ast_hash": "9cade7ef5ff62b818c5fc9341c5eee24",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/purple_clothes.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.9260929,
+    "ast_hash": "0006f0b908cd0eb2bf5239dd5bcb460e",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/purple_dye.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.9260936,
+    "ast_hash": "6edd07dfd2d47691a301987515fe15e2",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/purple_wool.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.9260943,
+    "ast_hash": "47ec400efdb25e1ee8cd5c3da4f90d40",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/red_bed.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.926095,
+    "ast_hash": "86ddbf58a2aed02fb9afd373c1fdcbea",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/red_clothes.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.926096,
+    "ast_hash": "64501435ea6fefd96d7d285692be6817",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/red_dye.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.9260967,
+    "ast_hash": "82c8c61f4980e7ead96fccb7e5523a16",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/red_tulip.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.9260974,
+    "ast_hash": "ce20528b4b6b076007b423d710f9510a",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/red_wool.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.926098,
+    "ast_hash": "c5b6574d70364cd4002e2457b70a2bff",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/reg_clothes.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.926099,
+    "ast_hash": "bc2c3d975921fea40b09a54b0ea4aaef",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/rose.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.9260998,
+    "ast_hash": "2187ea0059f891b35edc741ea006737f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/sand.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.9261005,
+    "ast_hash": "980cf4e914a4ca6ee9a457abf8a1958d",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/scale.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.9261014,
+    "ast_hash": "069144e1d8a36a70cce6f73244fa99fb",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/seed.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.9261022,
+    "ast_hash": "1803335ce6cdb72ee7b324ccaacb8c2b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/shard.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.926103,
+    "ast_hash": "cf70c2a709019d3ad0170f7256450c3e",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/shears.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.9261038,
+    "ast_hash": "35b7f336a3cb24a5cace992aa23df5a5",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/sheep_spawner.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.9261045,
+    "ast_hash": "c905223da19deb8ce98641235726c6c4",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/sign.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.9261053,
+    "ast_hash": "aa48abcd1892b353d327dff608f2ffb8",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/skeleton_spawner.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.9261062,
+    "ast_hash": "da3b4b33e85483b04441791297e52095",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/slime.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.926107,
+    "ast_hash": "9c1fbe1ba48278f820655ee48904ac6b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/slime_spawner.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.9261076,
+    "ast_hash": "849dbace8cd3076bed9a79e80f2742dc",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/snake.png": {
+    "mtime": 1797872525.6522517,
+    "seen": 1798025814.9261084,
+    "ast_hash": "aaf6cecfb541367969a9d44cb38081c2",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/snake_armor.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.926109,
+    "ast_hash": "222695f904dc565cf33da6d9095f47f7",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/snake_spawner.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.92611,
+    "ast_hash": "2f08fb33531a60e4b94b224bc5ee781e",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/spawner.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.9261107,
+    "ast_hash": "e5756a2c859426f214943b6d953a2342",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/stone.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.9261115,
+    "ast_hash": "21be8658496bfa9a2b79006c8582ca90",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/stone_axe.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.9261122,
+    "ast_hash": "d406a4e6141a596a4edd98eddd19223b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/stone_bow.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.9261131,
+    "ast_hash": "51934242f0e649e0230160470725e339",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/stone_brick.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.9261138,
+    "ast_hash": "bf12201d04d9f2168563240dac65667d",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/stone_claymore.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.9261146,
+    "ast_hash": "5d8c275bb1097efa9a2de460044b965b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/stone_door.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.9261153,
+    "ast_hash": "464d1fb55ffcda77f12f38874a70dc4f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/stone_fence.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.926116,
+    "ast_hash": "21e2d599774cd923ed8859bb76642e12",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/stone_hoe.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.926117,
+    "ast_hash": "99553c5cfaddf31274b2a0c214be8d42",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/stone_pickaxe.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.9261177,
+    "ast_hash": "c49a2e251809236033fb1667979d910f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/stone_shovel.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.9261184,
+    "ast_hash": "9e934bcda4f6ec700359ce17ef500033",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/stone_sword.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.926119,
+    "ast_hash": "68598ebe5b4fdf8b92a47bc3cea472bb",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/stone_wall.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.92612,
+    "ast_hash": "2cd947e3c0d039d42a7fc695082658c6",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/string.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.9261208,
+    "ast_hash": "48bf4ad00239c4e8dbb520440397e7a7",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/sunflower.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.9261215,
+    "ast_hash": "dbf2647832fcda5677ac5edbbbfa435b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/temp1.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.9261222,
+    "ast_hash": "1f99fe460e1d767b5dcf3e416a5de4ac",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/temp2.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.926123,
+    "ast_hash": "f0a5e956ccc896ea656d6d6999cf3703",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/temp3.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.9261239,
+    "ast_hash": "5ac25889407dc9ab208cee24d4e5e62c",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/temp4.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.9261246,
+    "ast_hash": "83800117bf88d4c3ef94f425e6612a9b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/tnt.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.9261253,
+    "ast_hash": "2d62b838ed8a58e429e84ff439f064f0",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/tomato.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.926126,
+    "ast_hash": "96787fba54c085f8cb5e8834eb0848e7",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/torch.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.926127,
+    "ast_hash": "735849eb267f44ea1e2cedd9db423489",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/violet.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.9261277,
+    "ast_hash": "7825a257546e06ece803b2f7429cf9eb",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/water_bucket.png": {
+    "mtime": 1797872525.6532516,
+    "seen": 1798025814.9261284,
+    "ast_hash": "188148a5332f146276964c7c22b21b38",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/watering_can.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.926129,
+    "ast_hash": "6571e6965fcca7c7fc0507f044ed9bd1",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/watering_can_filled.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.9261298,
+    "ast_hash": "c8bb5a7ce27ceda07da516c82416c176",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/wheat.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.9261308,
+    "ast_hash": "539d11cd76b7e5db976e2bb891f75b54",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/white_bed.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.9261317,
+    "ast_hash": "46b3783520180abca4141feea1ccedc9",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/white_dye.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.9261324,
+    "ast_hash": "d8988abe55c92747e39516760f43bb30",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/white_lily.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.9261332,
+    "ast_hash": "8fcaf713f783e56032b9f904d478a184",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/white_tulip.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.926134,
+    "ast_hash": "cbf5da68a17bc933a1e905ed612c9f82",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/white_wool.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.9261348,
+    "ast_hash": "36ecccba75061c30de03ba3b102bf5f1",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/wood.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.9261355,
+    "ast_hash": "ae7a0b325787d4d16d98033ce8afec5f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/wood_door.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.9261389,
+    "ast_hash": "2793fbcdfb55e762968f8dcdb7804282",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/wood_fence.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.9261398,
+    "ast_hash": "3ed3492f8ea31927094bb08b79c01aae",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/wooden_axe.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.9261408,
+    "ast_hash": "5fd09e1c42ab12a05154c2c6686f83f6",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/wooden_bow.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.9261415,
+    "ast_hash": "6214092b112b2c2534cc9490127e1b5a",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/wooden_claymore.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.9261422,
+    "ast_hash": "a2ee14968e200b5073b29e603aa99af7",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/wooden_fishing_rod.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.926143,
+    "ast_hash": "8537e2561883f7ccfd1aa55bce18b580",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/wooden_hoe.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.9261436,
+    "ast_hash": "7fcdcc3109ce35df5c0105fb4e07a489",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/wooden_pickaxe.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.9261446,
+    "ast_hash": "f12918bd59ed87f9f6039fc6a058a357",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/wooden_shovel.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.9261453,
+    "ast_hash": "8b3c2855fe70f143bd62dd363043eea6",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/wooden_sword.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.926146,
+    "ast_hash": "2e50915115595cd7b8b9eaf0bf27b7be",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/workbench.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.9261467,
+    "ast_hash": "5a8d06f8e8e6c3146531b04e9cb64455",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/yellow_bed.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.9261477,
+    "ast_hash": "a995ce988086aa0916e876ef319b725f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/yellow_clothes.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.9261484,
+    "ast_hash": "7da5ec28156eccb40e4ef3aa2f914109",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/yellow_dye.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.9261491,
+    "ast_hash": "ad59a6a83ee9f1ddd3f624ac67841176",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/yellow_wool.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.9261498,
+    "ast_hash": "760d9cf8a85db9d6f3a4fba81dfd8d1d",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/item/zombie_spawner.png": {
+    "mtime": 1797872525.6542518,
+    "seen": 1798025814.9261506,
+    "ast_hash": "732e35b5faf1c0d3cb67ddead1474a93",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/allium.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261515,
+    "ast_hash": "fa4e7977edbabf0b9c8465838a567a5a",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/ash.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261522,
+    "ast_hash": "93cb5caa75fbfd060b8a61b0d677bcc9",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/ash_full.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.926153,
+    "ast_hash": "7aee689f0e30d02e9c8da34aeb798ddb",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/ashed_dirt.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261537,
+    "ast_hash": "844f7d820f7b4bb529e4dbef70d76b2b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/aspen.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261546,
+    "ast_hash": "9de7b7b3515b9e78ba29ab700140d8a7",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/aspen_full.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261553,
+    "ast_hash": "df93536bb86ec87fc45da6199de45c53",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/birch.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.926156,
+    "ast_hash": "fd14c8f7c80d077d834cf3257339e4ec",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/birch_full.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261568,
+    "ast_hash": "fe150ced754ec493b9bef64ff2baba73",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/black_wool.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261575,
+    "ast_hash": "90fd341dffa6c4c6e0752dc1f0c98cdd",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/blue_orchid.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261584,
+    "ast_hash": "9246137afee0e292bd08c3c6e4e2e257",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/blue_wool.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261591,
+    "ast_hash": "a4f395367a773e048720127a85af66db",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/brown_wool.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261599,
+    "ast_hash": "03dadc0303539c87053ab44c252dc102",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/cactus.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261606,
+    "ast_hash": "ab6981fe3a7bc69f80df6b74e6fdf9ee",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/carrot_stage0.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261613,
+    "ast_hash": "b5c36a1859f90aa19878ac9608c60d3f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/carrot_stage1.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261622,
+    "ast_hash": "289f4c06c691ca05566f74e1d47ee31e",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/carrot_stage2.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.926163,
+    "ast_hash": "e1ac9ea2752ea9ec2ad11880299dff4e",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/carrot_stage3.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261637,
+    "ast_hash": "ca34f3b13cc8eaeb9e940950f9e4a50e",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/cloud.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261644,
+    "ast_hash": "e6a83d7c43ae41250576cf1f985f516f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/cloud_background.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261653,
+    "ast_hash": "fedb5e3c204fad487a43a03a0bf77c2d",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/cloud_border.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.926166,
+    "ast_hash": "0e40426049bc5d73a6d71cd0cd0340d0",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/cloud_corner.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261668,
+    "ast_hash": "f8eaf4063aced03661eafb00e52c6c5f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/cloud_ore.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261675,
+    "ast_hash": "532dd8c2785c18d62d2e14cb305890db",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/cornflower.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261682,
+    "ast_hash": "7942071bc42c689346c7a3d3534384ba",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/cyan_wool.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261692,
+    "ast_hash": "9690652dd139561a836a26feb39f1230",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/dandelion.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261699,
+    "ast_hash": "2fd0e9af5a4de48aed2cb4fa280b1566",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/dirt.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261706,
+    "ast_hash": "2d8a8e7d2697e26276459ea585f4a290",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/exploded.png": {
+    "mtime": 1797872525.6552517,
+    "seen": 1798025814.9261713,
+    "ast_hash": "c541a1a7e8b3e70c6ccd2e9501a7eb03",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/exploded_border.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.9261723,
+    "ast_hash": "b5d4a72abf2086444e7cc677ab0798ca",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/farmland.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.926173,
+    "ast_hash": "6705560030eb4bb3d9256f63b79ee018",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/farmland_moist.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.9261737,
+    "ast_hash": "014b420e179d69c72f8302259b09f7b0",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/fern.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.9261744,
+    "ast_hash": "01280f853c9a89f452e2b3b6e763575b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/fir.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.926175,
+    "ast_hash": "8ca21e7347ee66f51c657ccb517f9175",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/fir_full.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.926176,
+    "ast_hash": "c4823344e2a7511d475c47bf61fca5ca",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/flower_shape0.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.926177,
+    "ast_hash": "e45ca125ea8ffd4e74da7e4ef622e68a",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/flower_shape1.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.9261777,
+    "ast_hash": "9a1ca29ba72224dc283e8c46a40f2720",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/gem_ore.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.9261785,
+    "ast_hash": "7baa38cf5c63df0feaca241569ee119b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/gold_ore.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.9261794,
+    "ast_hash": "d5779c0da1b958e68499a884dc685471",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/grass.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.9261801,
+    "ast_hash": "7e6501657cb57c6adbd0d46f29c0b511",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/grass_border.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.9261806,
+    "ast_hash": "a5e6dc50f6c45b781a05986df526158f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/gray_dirt.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.9261813,
+    "ast_hash": "29524e68df70684ba49d0f6e31be9479",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/gray_wool.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.926182,
+    "ast_hash": "e9bea3addd7c51b0d959b2a435aae3a9",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/green_wool.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.926183,
+    "ast_hash": "1182615a867d455553973beb9730ddb9",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/hardrock.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.926184,
+    "ast_hash": "2225268da00a153fdf3e449cdf81864c",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/hardrock_border.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.9261844,
+    "ast_hash": "61b0afb238f34a7628326cebb53ac221",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/hardrock_corner.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.9261851,
+    "ast_hash": "94b9e90835180ae9e9758a4d3b41e163",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/heavenly_berries_stage0.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.9261863,
+    "ast_hash": "0d8b772f7f7864b9156f7079392cb4ba",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/heavenly_berries_stage1.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.926187,
+    "ast_hash": "cb1d662c1a8216ef3e10d81fe11a5ef4",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/heavenly_berries_stage2.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.9261878,
+    "ast_hash": "ed088e16c1e09416f8faa9fa3068f1d9",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/heavenly_berries_stage3.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.9261885,
+    "ast_hash": "2d93b9fcd469310cd3c736c7248dd986",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/hellish_berries_stage0.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.9261894,
+    "ast_hash": "175e1870e961f74b220eb6ef6e7441cd",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/hellish_berries_stage1.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.9261904,
+    "ast_hash": "7e789e0c959673f2c2d2fd16d26b570a",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/hellish_berries_stage2.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.926191,
+    "ast_hash": "fec37c571cb34b2114606693a2b35be8",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/hellish_berries_stage3.png": {
+    "mtime": 1797872525.656252,
+    "seen": 1798025814.9261918,
+    "ast_hash": "fc208ea275c38ffc75f5adf83b01a4e3",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/hole.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.9261925,
+    "ast_hash": "c4385b072041f10872483eccee5466ae",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/hole_border.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.9261935,
+    "ast_hash": "fbd9f984060c7fbe71db9699a9c3eb74",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/hydrangea.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.9261942,
+    "ast_hash": "9c9061ca1687172b87038457caf3138f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/iris.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.926195,
+    "ast_hash": "d36ca1e85c4f4e294246985b53776926",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/iron_ore.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.9261956,
+    "ast_hash": "d5b7f2c87d968581fcc9bedefff53ebd",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/lapis_ore.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.9261966,
+    "ast_hash": "14a0f7ece862e26b0cf2bedaae461900",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/large_fern.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.9261973,
+    "ast_hash": "621e548e1b032246e4f4338c5d92ca25",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/lava.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.926198,
+    "ast_hash": "54fc6bbac1261970463ca9119de38416",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/lava_border.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.9261987,
+    "ast_hash": "95fd6e86e0c2ee1c08fe9548daee531a",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/lava_hardrock.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.9261994,
+    "ast_hash": "be7e8c96f76a8f477d11ce0e455e01b5",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/lava_hardrock_border.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.9262004,
+    "ast_hash": "367009725a599c34e0456e5ce4de033a",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/lava_hardrock_corner.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.926201,
+    "ast_hash": "d25087206dfe2608a88283a147f40c6a",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/lava_stone.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.9262018,
+    "ast_hash": "77d822d0af97ff407a6f15f4f7429b1d",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/lava_stone_wall.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.9262025,
+    "ast_hash": "7e3fa10f0c6a9db0516708fa9122ebfb",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/lava_stone_wall_border.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.9262035,
+    "ast_hash": "cc38537dd885dbf556df9ec4f17e9e17",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/lava_wall.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.9262044,
+    "ast_hash": "709f5b1033c460c91d798bd780d879bd",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/lava_wall_border.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.926205,
+    "ast_hash": "63bb8330d0c94872e6f60d6a923eae37",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/lavabrick_floor.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.9262056,
+    "ast_hash": "fd219b97908dcd5d1905a46acb96d842",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/light_blue_wool.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.9262064,
+    "ast_hash": "9cf9a3727ec3642fc6552ed4fe24ae17",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/light_gray_wool.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.9262073,
+    "ast_hash": "36b0b9e1f81bd2496855cc6c801f9340",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/lime_wool.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.9262083,
+    "ast_hash": "3ce527dd206c1088a44d8e90ff4ee850",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/magenta_wool.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.926209,
+    "ast_hash": "c7d6641d04bdaf5c8254a08a04199902",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/missing_tile.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.9262097,
+    "ast_hash": "1eb89a4591271f4874927e4b1a6603d3",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/oak.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.9262106,
+    "ast_hash": "6fd5ba737eea08ce1bd6545bbaf5cc8b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/oak_full.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.9262114,
+    "ast_hash": "9171943e9efb963e91c40c4b174eefe1",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/obsidian.png": {
+    "mtime": 1797872525.6572518,
+    "seen": 1798025814.926212,
+    "ast_hash": "16b75d4796735f5393401f20d6633783",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/obsidian_door.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.9262128,
+    "ast_hash": "8e3bec6e916537f370187dbab32b0bba",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/obsidian_door_opened.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.9262137,
+    "ast_hash": "f62311e9df5763d3406ea65dfe8e57a8",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/obsidian_fence.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.9262145,
+    "ast_hash": "1b2ed207ded934f4b6151e34c36c0ff3",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/obsidian_fence_bottom.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.9262152,
+    "ast_hash": "9a8e6662d9375a46df343532370d8bbc",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/obsidian_fence_left.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.926216,
+    "ast_hash": "e89b81954efc809d2d03b62a2da5ae7d",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/obsidian_fence_right.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.9262164,
+    "ast_hash": "bdf80abb4b82ad3bf1c2052dace6447a",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/obsidian_fence_top.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.9262173,
+    "ast_hash": "af7dcd79efc65aa9a735920e00f5966c",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/obsidian_floor.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.926218,
+    "ast_hash": "61b83a8d672ce252460bef78575b5a9b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/obsidian_wall.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.9262187,
+    "ast_hash": "24c7f77f8f5a2eb6fcff73aa6b8dd994",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/obsidian_wall_border.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.9262195,
+    "ast_hash": "5d30c735895c5c11d6cc283784761cc8",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/orange_tulip.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.9262202,
+    "ast_hash": "bb5e687dd5ca444b4513e6c4e15f0db5",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/orange_wool.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.9262211,
+    "ast_hash": "5c7ef86dd32cf184e650aee7076a9624",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/ornate_lava.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.9262218,
+    "ast_hash": "f2b631b44108a930b201478146a8a1df",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/ornate_obsidian.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.9262226,
+    "ast_hash": "ecc854aa919e1d10bdec7abbfed01680",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/ornate_stone.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.9262233,
+    "ast_hash": "7c761431ab93cd2c592a318936983d49",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/ornate_wood.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.9262242,
+    "ast_hash": "d38c83fec5688f41b50f20a54a856e4b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/oxeye_daisy.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.926225,
+    "ast_hash": "bac328d87e7192dee4c17512656e3860",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/path.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.926226,
+    "ast_hash": "b86287c4a617086ec7682e7e05796e69",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/peony.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.9262266,
+    "ast_hash": "6bd4401e9912c93b33d9315481f6ac54",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/periwinkle.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.9262276,
+    "ast_hash": "bcc1722b6a7c3ca9ae75bcc95b05664e",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/pink_lily.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.9262283,
+    "ast_hash": "c0297934469e0cfa3c94fa1cf6680c58",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/pink_tulip.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.926229,
+    "ast_hash": "856b2a7cf574f94c9f6e29eae558d402",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/pink_wool.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.9262297,
+    "ast_hash": "2a71bdc1a9e6fa33cca52d221a84e7d3",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/poppy.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.9262304,
+    "ast_hash": "c474617af978e0efeada567bd862967a",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/potato_stage0.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.9262314,
+    "ast_hash": "bb3d6d1d88bd89f58ee9b451cd4d8872",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/potato_stage1.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.926232,
+    "ast_hash": "2d537b6e0dd57b11b02cc7860d48d82c",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/potato_stage2.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.926233,
+    "ast_hash": "beecabba32f95b1902e08d17cf10f398",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/potato_stage3.png": {
+    "mtime": 1797872525.6582518,
+    "seen": 1798025814.9262338,
+    "ast_hash": "8edf4dc65d6cc534dbd7cb79410b3951",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/potato_stage4.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.9262347,
+    "ast_hash": "df3a92e67023d2fbd7f05e0d88b54405",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/potato_stage5.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.9262354,
+    "ast_hash": "54cf442566c4e56ce2b37df77c97e9bc",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/purple_dirt.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.9262362,
+    "ast_hash": "3f1086aa0b9301df593e0e73dcca097f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/purple_wool.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.9262369,
+    "ast_hash": "5f78a38d34c04b486b21f76f16831e5d",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/red_tulip.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.926238,
+    "ast_hash": "a9301a1f1cde19eb97ba6648ee5faedc",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/red_wool.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.9262385,
+    "ast_hash": "4a6f3023e1ebb1cf7acf3846a74c7830",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/rock.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.9262395,
+    "ast_hash": "4ac862e83a149bf3fddc0784dca27bd5",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/rock_border.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.9262402,
+    "ast_hash": "84e94c514b382041541c08d538940ffa",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/rock_corner.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.926241,
+    "ast_hash": "24a8bb34e8c13a0804f9fdc3f81ea96e",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/rose.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.9262419,
+    "ast_hash": "a9b4b87836d00bf7ad0cc95148523fc3",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/sand.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.9262426,
+    "ast_hash": "bb37b21eedc67e4a2cc727f72be8382b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/sand_border.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.9262433,
+    "ast_hash": "d5ca0a036aa26766ad7deb9ec2be613b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/sapling.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.926244,
+    "ast_hash": "55aebabc3038599e788a8e8d283bdd0b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/sign.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.926245,
+    "ast_hash": "1d57053592407bbfc5fbd2cc077ac09d",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/spruce.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.9262457,
+    "ast_hash": "5d6cea13d503bb98923606843bdccec1",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/spruce_full.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.9262464,
+    "ast_hash": "88ae7317697449395ee52a81dd1ce57e",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/stairs_down.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.9262471,
+    "ast_hash": "d866b37432cde9418875b9176f57a8b5",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/stairs_up.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.9262478,
+    "ast_hash": "63ee41bdb499b01c8be173a326942768",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/stone.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.926249,
+    "ast_hash": "f51b44e02e50c4f26f0e556d24a91c1d",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/stone_door.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.9262497,
+    "ast_hash": "04753a4a95076da94380970840f8c518",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/stone_door_opened.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.9262505,
+    "ast_hash": "dfaff82b92a63f7e330521cd3917ae56",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/stone_fence.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.9262512,
+    "ast_hash": "c321a79b89325cbbc393fef28d8f58ec",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/stone_fence_bottom.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.9262521,
+    "ast_hash": "eca41d6f7437a615d17a475b7a0c7140",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/stone_fence_left.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.9262528,
+    "ast_hash": "bce132ea031831d025955c7572755b1f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/stone_fence_right.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.9262536,
+    "ast_hash": "a9642ceb9a46abc38f4468dbd1f55504",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/stone_fence_top.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.9262545,
+    "ast_hash": "3044c5634dd4a4e6b518d23d66fbd94a",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/stone_floor.png": {
+    "mtime": 1797872525.659252,
+    "seen": 1798025814.9262555,
+    "ast_hash": "1baf22d8d92605e1b51d84808502a21b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/stone_wall.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.9262562,
+    "ast_hash": "04c446ca978f92c3199cf9ecb4bed984",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/stone_wall_border.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.926257,
+    "ast_hash": "755a1ecb0fd713230ba295f5362453aa",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/sunflower.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.9262576,
+    "ast_hash": "536ebd68d89c63a5333a599ac8fe5853",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/tomato_stage0.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.9262583,
+    "ast_hash": "7b9c09d05c294c6c1851ad30bdab3bda",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/tomato_stage1.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.9262593,
+    "ast_hash": "4223239a251df45b89334cd2d3c0064a",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/tomato_stage2.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.92626,
+    "ast_hash": "9262d753d1f668d1fbf638a6f0f85096",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/tomato_stage3.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.9262607,
+    "ast_hash": "1fd46394db7467e4078321fc15c2eb65",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/torch.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.9262614,
+    "ast_hash": "79640669744905a7f75ec0ab118cb81b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/violet.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.9262624,
+    "ast_hash": "42f5f8b13e6edb5eed1e411c5ceb0a3a",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/water.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.926263,
+    "ast_hash": "e439f2b9614506411eccf868566a476e",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/water_border.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.926264,
+    "ast_hash": "ec8457e7062611c9a511327241aa1bb1",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/wheat_stage0.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.9262648,
+    "ast_hash": "1e5e3ffcd5d29da2152a692da4db244a",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/wheat_stage1.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.9262657,
+    "ast_hash": "39181cda71f3fd4d01486509a965f8f4",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/wheat_stage2.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.9262664,
+    "ast_hash": "2c7b89baacee73c6d5fdf3d534731f63",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/wheat_stage3.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.9262671,
+    "ast_hash": "bed56a198314cdd9be6fc1fac725b2a6",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/wheat_stage4.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.9262679,
+    "ast_hash": "4bfa26ef1a453f2d15522c57f6137a1f",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/wheat_stage5.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.9262686,
+    "ast_hash": "02fce6ec124c3a15b91ab15f100db98e",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/white_lily.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.9262693,
+    "ast_hash": "012bf25ac4f6eb6d68bbc2c4f22f9c3a",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/white_tulip.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.9262702,
+    "ast_hash": "e2598d404b1d8acd2458a1e1ee970eca",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/white_wool.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.926271,
+    "ast_hash": "6b9380138a133250e18dff967abdcedc",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/willow.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.9262717,
+    "ast_hash": "1b8f991c4deaba60a63fd10be05fe23b",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/willow_full.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.9262726,
+    "ast_hash": "58699ec15829252793f9c94be7228778",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/wood_door.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.9262733,
+    "ast_hash": "3311329b8c9dace3d03d617c49b5abe3",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/wood_door_opened.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.926274,
+    "ast_hash": "7003b27d134319b720e5921d3f6cfad1",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/wood_fence.png": {
+    "mtime": 1797872525.6602519,
+    "seen": 1798025814.9262748,
+    "ast_hash": "ee8d4f68ee7cdf70fe1df3f161c40971",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/wood_fence_bottom.png": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025814.9262757,
+    "ast_hash": "c99cd5b9bf64da2f184d60a551699a48",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/wood_fence_left.png": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025814.9262767,
+    "ast_hash": "cd277ef25a33d4e51d80c2a0c0cdd88a",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/wood_fence_right.png": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025814.9262774,
+    "ast_hash": "cc161174ab3efa5a85265fc184a390f3",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/wood_fence_top.png": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025814.926278,
+    "ast_hash": "7885ca117fef8aacb910279a6c98489c",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/wood_floor.png": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025814.9262788,
+    "ast_hash": "5a3384f3e176ce6406aa8f383680e655",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/wood_wall.png": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025814.9262798,
+    "ast_hash": "384816b2f2e78cace63b2632ab697152",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/wood_wall_border.png": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025814.9262807,
+    "ast_hash": "d2e9ad9b8fa35202917adbfb33a28bf1",
+    "semantic_hash": ""
+  },
+  "resources/assets/textures/tile/yellow_wool.png": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025814.9262815,
+    "ast_hash": "e728cdbbff3165817f8fbfca75181758",
+    "semantic_hash": ""
+  },
+  "resources/pack.png": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025814.9262822,
+    "ast_hash": "486b263b0dc425e22654353401855bf1",
+    "semantic_hash": ""
+  },
+  "resources/resources/default_pack.png": {
+    "mtime": 1797872525.661252,
+    "seen": 1798025814.9262831,
+    "ast_hash": "e8996c7491e82470a50f4228697bee55",
+    "semantic_hash": ""
+  },
+  "resources/resources/logo.png": {
+    "mtime": 1797872525.662252,
+    "seen": 1798025814.9262838,
+    "ast_hash": "5c5a3eabfa1e2109ffd9e45d47907c42",
+    "semantic_hash": ""
+  },
+  "resources/resources/textures/skins.png": {
+    "mtime": 1797872525.662252,
+    "seen": 1798025814.9262846,
+    "ast_hash": "f45e628d3938e94b6d14031da01df7c3",
+    "semantic_hash": ""
+  },
+  "src/lighting/gi/scene.rs": {
+    "mtime": 1798030492.7429605,
+    "seen": 1798030530.2466364,
+    "ast_hash": "c5ae53e7d4b90112d2f32a0448434c5e",
+    "semantic_hash": ""
+  },
+  "src/shaders/mod.rs": {
+    "mtime": 1798027315.74313,
+    "seen": 1798027334.8473272,
+    "ast_hash": "6ec93295506b90123b99cd6df38aba95",
+    "semantic_hash": ""
+  },
+  "benches/rendering_memory.rs": {
+    "mtime": 1798028963.6608095,
+    "seen": 1798029047.9333215,
+    "ast_hash": "66ab86e79812c3f984cb5058cddba5fc",
+    "semantic_hash": ""
+  },
+  "src/lighting/gi/benchmark.rs": {
+    "mtime": 1798028942.724357,
+    "seen": 1798029047.9333763,
+    "ast_hash": "5d798e549a7eafac34474e89117d8d89",
+    "semantic_hash": ""
+  },
+  "src/rendering_benchmarks.rs": {
+    "mtime": 1798028963.6608095,
+    "seen": 1798029047.9333973,
+    "ast_hash": "4b3705497ebba2e7b268dc777609fd86",
+    "semantic_hash": ""
+  },
+  "docs/benchmark/rendering.md": {
+    "mtime": 1798029239.3766537,
+    "seen": 1798029247.4703493,
+    "ast_hash": "dc2a7a00a19f6d39ff8bd2637483341d",
+    "semantic_hash": ""
+  },
+  "src/debug/lighting.rs": {
+    "mtime": 1798030492.7436976,
+    "seen": 1798030530.2466207,
+    "ast_hash": "f22c3655d7aa7ce5deeea551b787e3e1",
+    "semantic_hash": ""
+  },
+  "src/debug/water.rs": {
+    "mtime": 1798029234.3883555,
+    "seen": 1798029247.4702764,
+    "ast_hash": "ce032945f0173562f14dd16a439cc2cf",
+    "semantic_hash": ""
+  },
+  "docs/benchmark/compilation.md": {
+    "mtime": 1798030112.2018554,
+    "seen": 1798030530.2467031,
+    "ast_hash": "2ae42d442f22d52d19544f64f175252f",
+    "semantic_hash": ""
+  }
+}

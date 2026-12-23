@@ -1,8 +1,32 @@
+use super::{EguiContexts, egui, toggle};
 use crate::rendering::{
     WaterSettings, WaterView,
     reflection::{Frame, Mode, Options},
 };
-use bevy_egui::egui;
+use bevy::prelude::*;
+
+pub(super) fn panel(
+    mut contexts: EguiContexts,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut open: Local<bool>,
+    mut water: ResMut<WaterSettings>,
+    time: Res<Time<Virtual>>,
+    rays: Res<Frame>,
+) -> Result {
+    if !toggle(&keys, KeyCode::F7, &mut open) {
+        return Ok(());
+    }
+    egui::Window::new("Water (F7)")
+        .open(&mut open)
+        .default_height(520.)
+        .vscroll(true)
+        .show(contexts.ctx_mut()?, |ui| {
+            let mut next = *water;
+            controls(ui, &mut next, time.elapsed_secs_wrapped(), &rays);
+            water.set_if_neq(next);
+        });
+    Ok(())
+}
 
 fn reflection_controls(ui: &mut egui::Ui, options: &mut Options, frame: &Frame) {
     ui.horizontal_wrapped(|ui| {
@@ -92,9 +116,8 @@ pub(super) fn controls(ui: &mut egui::Ui, water: &mut WaterSettings, now: f32, f
     ui.add(egui::Slider::new(&mut water.frequency, 0.25..=2.0).text("Frequency ×"));
     ui.add(egui::Slider::new(&mut water.direction, 0.0..=360.0).text("Direction °"));
     ui.checkbox(&mut water.highlights, "Specular highlights");
-    ui.add(egui::Slider::new(&mut water.light_direction, 0.0..=360.0).text("Light direction °"));
     ui.add(egui::Slider::new(&mut water.intensity, 0.0..=1.0).text("Intensity"));
-    ui.add(egui::Slider::new(&mut water.roughness, 0.0..=1.0).text("Glint roughness"));
+    ui.add(egui::Slider::new(&mut water.roughness, 0.0..=1.0).text("Glint width"));
     ui.label("Shoreline");
     ui.checkbox(&mut water.foam, "Foam");
     ui.add(egui::Slider::new(&mut water.foam_width, 0.5..=4.0).text("Foam width (px)"));

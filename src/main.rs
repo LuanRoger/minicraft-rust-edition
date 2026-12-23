@@ -1,6 +1,10 @@
 #[cfg(feature = "debug-tools")]
 mod debug;
+mod lighting;
 mod rendering;
+#[cfg(test)]
+mod rendering_benchmarks;
+mod shaders;
 mod streaming;
 
 use bevy::prelude::*;
@@ -22,7 +26,7 @@ fn main() {
     let plugins = plugins.set(debug::log_plugin());
 
     app.add_plugins(plugins)
-        .add_plugins(rendering::WaterPlugin)
+        .add_plugins((lighting::LightingPlugin, rendering::WaterPlugin))
         .init_resource::<WorldConfig>()
         .init_resource::<Stream>()
         .add_systems(Startup, rendering::presentation::setup)

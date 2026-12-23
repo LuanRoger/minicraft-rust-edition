@@ -1,4 +1,4 @@
-use super::{Frame, Kind, Params, Scene};
+use super::{Frame, Kind, Params, Scene, shadows};
 use bevy::{
     prelude::*,
     render::{
@@ -16,43 +16,71 @@ pub(super) fn dispatch(
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
     images: Res<RenderAssets<GpuImage>>,
-    mut tracer: Local<Option<Tracer>>,
+    mut state: Local<(Option<Tracer>, Option<shadows::gpu::Pass>)>,
     diagnostics: Option<Res<DiagnosticsRecorder>>,
 ) {
-    let Some(target) = &frame.target else {
+    let (tracer, shadow_pass) = &mut *state;
+    let reflection = frame.target.as_ref().and_then(|target| images.get(target));
+    let shadow = frame
+        .shadows
+        .target
+        .as_ref()
+        .and_then(|target| images.get(target));
+    if reflection.is_none() {
         *tracer = None;
+    }
+    if shadow.is_none() {
+        *shadow_pass = None;
+    }
+    if reflection.is_none() && shadow.is_none() {
         return;
-    };
-    let Some(image) = images.get(target) else {
-        return;
-    };
+    }
     let diagnostics = diagnostics.as_deref();
     let mut encoder = device.wgpu_device().create_command_encoder(&default());
-    let tracer = tracer.get_or_insert_with(|| {
-        let span = diagnostics.time_span(&mut encoder, "water_blas");
-        let tracer = Tracer::new(&device, &mut encoder);
-        span.end(&mut encoder);
-        tracer
+    let mut tracer = reflection.is_some().then(|| {
+        tracer.get_or_insert_with(|| {
+            let span = diagnostics.time_span(&mut encoder, "water_blas");
+            let tracer = Tracer::new(&device, &mut encoder);
+            span.end(&mut encoder);
+            tracer
+        })
     });
-    if !tracer
-        .current
-        .as_ref()
-        .is_some_and(|scene| Arc::ptr_eq(&scene.source, &frame.scene))
+    if let Some(tracer) = tracer.as_deref_mut()
+        && !tracer
+            .current
+            .as_ref()
+            .is_some_and(|scene| Arc::ptr_eq(&scene.source, &frame.scene))
     {
         let span = diagnostics.time_span(&mut encoder, "water_tlas");
         tracer.prepare(&device, &mut encoder, &frame.scene);
         span.end(&mut encoder);
     }
-    let span = diagnostics.time_span(&mut encoder, "water_trace");
-    tracer.trace(
-        &device,
-        &queue,
-        &mut encoder,
-        &frame.params,
-        &image.texture_view,
-        frame.size,
-    );
-    span.end(&mut encoder);
+    if let (Some(image), Some(tracer)) = (reflection, tracer.as_deref()) {
+        let span = diagnostics.time_span(&mut encoder, "water_trace");
+        tracer.trace(
+            &device,
+            &queue,
+            &mut encoder,
+            &frame.params,
+            &image.texture_view,
+            frame.size,
+        );
+        span.end(&mut encoder);
+    }
+    if let Some(image) = shadow {
+        let span = diagnostics.time_span(&mut encoder, "object_shadows");
+        shadow_pass
+            .get_or_insert_with(|| shadows::gpu::Pass::new(&device, &queue))
+            .draw(
+                &device,
+                &queue,
+                &mut encoder,
+                &frame.shadows,
+                &image.texture_view,
+                &frame.scene,
+            );
+        span.end(&mut encoder);
+    }
     // Submit the trace before the terrain camera samples the reflection image.
     queue.submit([encoder.finish()]);
 }
@@ -86,7 +114,7 @@ struct PreparedScene {
 }
 
 pub(super) struct Tracer {
-    shapes: [Blas; 2],
+    shapes: Vec<Blas>,
     pipeline: ComputePipeline,
     params: Buffer,
     current: Option<PreparedScene>,
@@ -95,58 +123,53 @@ pub(super) struct Tracer {
 impl Tracer {
     pub(super) fn new(device: &RenderDevice, encoder: &mut CommandEncoder) -> Self {
         let raw = device.wgpu_device();
-        let shapes = [false, true].map(|tree| {
-            let data = vertices(tree);
-            let buffer = device.create_buffer_with_data(&BufferInitDescriptor {
-                label: Some("shore vertices"),
-                contents: &data,
-                usage: BufferUsages::BLAS_INPUT,
-            });
-            let size = BlasTriangleGeometrySizeDescriptor {
-                vertex_format: VertexFormat::Float32x3,
-                vertex_count: data.len() as u32 / 12,
-                index_format: None,
-                index_count: None,
-                flags: AccelerationStructureGeometryFlags::OPAQUE,
-            };
-            let blas = raw.create_blas(
-                &CreateBlasDescriptor {
-                    label: Some("shore BLAS"),
-                    flags: AccelerationStructureFlags::empty(),
-                    update_mode: AccelerationStructureUpdateMode::Build,
-                },
-                BlasGeometrySizeDescriptors::Triangles {
-                    descriptors: vec![size.clone()],
-                },
-            );
-            encoder.build_acceleration_structures(
-                [&BlasBuildEntry {
-                    blas: &blas,
-                    geometry: BlasGeometries::TriangleGeometries(vec![BlasTriangleGeometry {
-                        size: &size,
-                        vertex_buffer: &buffer,
-                        first_vertex: 0,
-                        vertex_stride: 12,
-                        index_buffer: None,
-                        first_index: None,
-                        transform_buffer: None,
-                        transform_buffer_offset: None,
-                    }]),
-                }],
-                [],
-            );
-            blas
-        });
+        let shapes = [vertices(false), vertices(true)]
+            .into_iter()
+            .map(|data| {
+                let buffer = device.create_buffer_with_data(&BufferInitDescriptor {
+                    label: Some("shore vertices"),
+                    contents: &data,
+                    usage: BufferUsages::BLAS_INPUT,
+                });
+                let size = BlasTriangleGeometrySizeDescriptor {
+                    vertex_format: VertexFormat::Float32x3,
+                    vertex_count: data.len() as u32 / 12,
+                    index_format: None,
+                    index_count: None,
+                    flags: AccelerationStructureGeometryFlags::OPAQUE,
+                };
+                let blas = raw.create_blas(
+                    &CreateBlasDescriptor {
+                        label: Some("shore BLAS"),
+                        flags: AccelerationStructureFlags::empty(),
+                        update_mode: AccelerationStructureUpdateMode::Build,
+                    },
+                    BlasGeometrySizeDescriptors::Triangles {
+                        descriptors: vec![size.clone()],
+                    },
+                );
+                encoder.build_acceleration_structures(
+                    [&BlasBuildEntry {
+                        blas: &blas,
+                        geometry: BlasGeometries::TriangleGeometries(vec![BlasTriangleGeometry {
+                            size: &size,
+                            vertex_buffer: &buffer,
+                            first_vertex: 0,
+                            vertex_stride: 12,
+                            index_buffer: None,
+                            first_index: None,
+                            transform_buffer: None,
+                            transform_buffer_offset: None,
+                        }]),
+                    }],
+                    [],
+                );
+                blas
+            })
+            .collect();
         let shader = raw.create_shader_module(ShaderModuleDescriptor {
             label: Some("water ray query"),
-            source: ShaderSource::Wgsl(
-                concat!(
-                    "enable wgpu_ray_query;\n",
-                    include_str!("../waves.wesl"),
-                    include_str!("../reflection.wgsl")
-                )
-                .into(),
-            ),
+            source: ShaderSource::Wgsl(crate::shaders::REFLECTION.into()),
         });
         let pipeline = raw
             .create_compute_pipeline(&RawComputePipelineDescriptor {
@@ -184,24 +207,26 @@ impl Tracer {
             flags: AccelerationStructureFlags::empty(),
             update_mode: AccelerationStructureUpdateMode::Build,
         });
-        for (index, proxy) in scene.objects.iter().enumerate() {
+        let mut index = 0;
+        for proxy in &scene.objects {
             let [x, y] = (proxy.tile.as_vec2() * 16. + 8.).to_array();
-            let (width, height) = match proxy.kind {
-                Kind::Tree => (10., 44.),
-                Kind::Rock => (9., 19.),
-                Kind::Bank => (8., 4.),
+            let (width, height, material) = match proxy.kind {
+                Kind::Rock | Kind::Ridge => (9., crate::rendering::ROCK_HEIGHT, 2u32),
+                Kind::Bank => (8., 4., 3),
+                _ => (10., crate::rendering::TREE_HEIGHT, 1),
             };
-            // 24-bit custom index: material and two signed tile residues.
-            let tile = proxy.tile;
-            let id = ((proxy.kind as u32) << 20)
-                | ((tile.x as u32 & 1023) << 10)
-                | (tile.y as u32 & 1023);
+            let kind = proxy.kind as usize;
+            let id = (material << 20) | kind as u32;
+            if proxy.kind == Kind::Fern {
+                continue;
+            }
             tlas[index] = Some(TlasInstance::new(
-                &self.shapes[usize::from(proxy.kind == Kind::Tree)],
+                &self.shapes[usize::from(material == 1)],
                 [width, 0., 0., x, 0., width, 0., y, 0., 0., height, 0.],
                 id,
-                255,
+                1,
             ));
+            index += 1;
         }
         encoder.build_acceleration_structures([], [&tlas]);
         let mask = device.create_buffer_with_data(&BufferInitDescriptor {

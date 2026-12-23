@@ -1,0 +1,20 @@
+struct Shape {
+    pivot_height: vec4<f32>, // top-left UV pivot, height and reach
+    footprint: vec4<f32>, // contact radii, contact strength and opacity
+}
+struct Params {
+    sun: vec4<f32>,
+    moon: vec4<f32>,
+    origin_size: vec4<i32>,
+    settings: vec4<f32>, // cell size, distance cap, edge softness
+    options: vec4<f32>, // width, cutoff, ray bias, diagnostic
+    shapes: array<Shape,7>,
+}
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(3) var masks: texture_2d_array<f32>;
+
+fn silhouette(uv: vec2<f32>, kind: u32) -> f32 {
+    if any(uv < vec2<f32>(0.0)) || any(uv >= vec2<f32>(1.0)) { return 0.0; }
+    let pixel = vec2<i32>(floor(uv * 16.0));
+    return step(params.options.y, textureLoad(masks, pixel, kind, 0).r);
+}
