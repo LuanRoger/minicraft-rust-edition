@@ -423,11 +423,10 @@ day/night comparison, chunk crossing and unsupported-device fallback.
 
 ### Phase 7 — Local lights and emissive effects
 
-The seed 42 reference scene places amber and cyan lights on the starting
-shore and a higher rose light among the trees. See **F6 → Local lights · live**.
-The scene is enabled by default and remains fixed in world space across
-seed changes. Disable the demo for other worlds. Local occlusion starts
-off. The light, emission and bloom controls operate independently.
+The earlier shoreline demo lights have been removed. The world currently
+has no built-in local sources; future entities can provide them. See
+**F6 → Local lights · live**. Local occlusion starts off. The light,
+emission and bloom controls operate independently.
 
 `lighting::local::LocalLight` uses `GlobalTransform` XY and explicit height,
 radius and core radius in world pixels. RGB is linear. Intensity is peak
@@ -469,8 +468,8 @@ presentation cameras, including egui, stay outside the bloom pass.
 **Implemented:** [Reference comparison and performance](benchmark/lighting.md#phase-8--planar-radiance-cascades).
 F6 exposes direct only (default), emitted preview and one bounce. Compute
 limits gate the experiment. Direct mode releases the scene and GPU targets.
-The 128 × 128 reference uses two emitters, a split absorbing wall and
-green and red reflectors. In the world, rock faces and plant stems use
+The 128 × 128 test-only reference uses two emitters, a split absorbing wall
+and green and red reflectors; it is not an in-game mode. In the world, rock faces and plant stems use
 opaque footprints with bounded reflectance. Open ground and water receive
 light without blocking rays. The sources are emissive cores; celestial
 energy injection remains optional and disabled.
@@ -1820,7 +1819,7 @@ to individual channels.
 GI `prepare` runs after local light gathering. `domain_size` determines the
 extent; `Targets::resize` rebinds both material types only on extent changes.
 `prepare` decides when to replace the shared scene snapshot. `gi/scene.rs`
-builds its contents from the reference fixture or world proxies. Blocker kind
+builds its contents from world proxies. Blocker kind
 selects diffuse reflectance independently of direct shadow radius.
 
 ## 8. Validation and benchmarking

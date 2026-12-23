@@ -4,6 +4,23 @@ use bevy::render::{
     settings::{Backends, RenderResources, WgpuSettings},
 };
 
+fn reference_scene() -> Vec<[f32; 4]> {
+    let mut scene = vec![[0.; 4]; 128 * 128];
+    for y in 0..128 {
+        for x in 0..128 {
+            scene[y * 128 + x] = match (x, y) {
+                (38..=44, 59..=65) => [4., 0.65, 0.16, 2.],
+                (79..=85, 82..=88) => [0.1, 1.4, 4., 2.],
+                (53..=55, 42..=63 | 68..=88) => [0., 0., 0., 1.],
+                (30..=58, 72..=74) => [0.08, 0.82, 0.18, 1.],
+                (70..=94, 68..=70) => [0.75, 0.18, 0.1, 1.],
+                _ => [0.; 4],
+            };
+        }
+    }
+    scene
+}
+
 // Independent full-range DDA, with no probe interpolation or cascade splits.
 fn integrate(scene: &[[f32; 4]], q: IVec2, directions: usize, range: f32) -> Vec4 {
     let mut sum = Vec4::ZERO;
@@ -99,7 +116,6 @@ fn compare_cascades_to_reference() {
                 settings: Settings {
                     directions,
                     mode,
-                    reference: true,
                     ..default()
                 },
                 ..default()
@@ -179,6 +195,4 @@ fn domain_respects_support_margin_alignment_and_cap() {
     settings.mode = 2;
     assert_eq!(domain_size(&settings, false, viewport), UVec2::ZERO);
     assert_eq!(domain_size(&settings, true, viewport), UVec2::new(320, 768));
-    settings.reference = true;
-    assert_eq!(domain_size(&settings, true, viewport), UVec2::splat(128));
 }

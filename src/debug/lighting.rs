@@ -66,7 +66,6 @@ pub(super) fn panel(
                         ui.selectable_value(&mut local.view, view, label);
                     }
                 });
-                ui.checkbox(&mut local.reference, "Shoreline demo at (0, 0)");
                 ui.checkbox(&mut local.enabled, "Local illumination");
                 ui.checkbox(&mut local.shadows, "Local occlusion");
                 ui.add(egui::Slider::new(&mut local.radius, 0.5..=2.).text("Radius ×"));
@@ -101,12 +100,6 @@ pub(super) fn panel(
                 });
                 if gi.mode == 0 {
                     return;
-                }
-                if ui
-                    .checkbox(&mut gi.reference, "Isolated reference scene")
-                    .changed()
-                {
-                    gi.cell = if gi.reference { 2 } else { 4 };
                 }
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Pixels per texel");

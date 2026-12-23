@@ -19,13 +19,9 @@ pub(crate) struct LocalLight {
     pub core: f32,
 }
 
-#[derive(Component)]
-pub(super) struct Reference;
-
 #[derive(Resource)]
 pub(crate) struct Settings {
     pub enabled: bool,
-    pub reference: bool,
     pub shadows: bool,
     pub radius: f32,
     pub intensity: f32,
@@ -40,7 +36,6 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             enabled: true,
-            reference: true,
             shadows: false,
             radius: 1.,
             intensity: 1.,
@@ -83,7 +78,6 @@ impl Field {
 pub(super) fn install(app: &mut App) {
     app.init_resource::<Settings>()
         .init_resource::<Field>()
-        .add_systems(Startup, reference)
         .add_systems(
             PostUpdate,
             (gather, bloom)
@@ -92,39 +86,13 @@ pub(super) fn install(app: &mut App) {
         );
 }
 
-fn reference(mut commands: Commands) {
-    // Seed 42: north bank, eastern inlet and grove at the starting camera.
-    for (x, y, height, rgb) in [
-        (-56., 8., 24., [1., 0.30, 0.055]),
-        (72., -24., 24., [0.08, 0.70, 1.]),
-        (88., 72., 52., [0.86, 0.15, 0.52]),
-    ] {
-        commands.spawn((
-            Reference,
-            Transform::from_xyz(x, y, 0.),
-            LocalLight {
-                height,
-                color: LinearRgba::rgb(rgb[0], rgb[1], rgb[2]),
-                intensity: 1.8,
-                radius: 86.,
-                enabled: true,
-                casts_shadows: true,
-                core: 4.,
-            },
-        ));
-    }
-}
-
 fn bloom(
     mut commands: Commands,
     (settings, gi): (Res<Settings>, Res<super::gi::Settings>),
     camera: Single<(Entity, Option<&Bloom>), With<TerrainCamera>>,
 ) {
     let (entity, current) = *camera;
-    if !settings.bloom
-        || settings.view != 0
-        || (gi.mode != 0 && (gi.mode == 1 || gi.view != 0 || gi.reference))
-    {
+    if !settings.bloom || settings.view != 0 || (gi.mode != 0 && (gi.mode == 1 || gi.view != 0)) {
         if current.is_some() {
             commands.entity(entity).remove::<Bloom>();
         }
@@ -142,7 +110,7 @@ fn bloom(
 }
 
 pub(super) fn gather(
-    lights: Query<(Entity, &GlobalTransform, &LocalLight, Has<Reference>)>,
+    lights: Query<(Entity, &GlobalTransform, &LocalLight)>,
     shores: Query<&Shore>,
     camera: Single<&Transform, With<TerrainCamera>>,
     floor: Res<FloorTarget>,
@@ -164,8 +132,8 @@ pub(super) fn gather(
         0.
     };
     let mut candidates = Vec::with_capacity(LIMIT + 1);
-    for (entity, transform, light, demo) in &lights {
-        if !light.enabled || (demo && !settings.reference) {
+    for (entity, transform, light) in &lights {
+        if !light.enabled {
             continue;
         }
         let xy = transform.translation().truncate();
@@ -174,7 +142,6 @@ pub(super) fn gather(
         let mut margin = radius + reach;
         if let Some(gi) = gi.as_deref()
             && gi.mode != 0
-            && !gi.reference
             && light.core > 0.
         {
             margin = margin.max(((gi.range * 2 + 8) * gi.cell) as f32 + light.core);
@@ -232,6 +199,16 @@ pub(super) fn gather(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_does_not_spawn_demo_lights() {
+        let mut app = App::new();
+        app.init_schedule(Startup);
+        install(&mut app);
+        app.world_mut().run_schedule(Startup);
+        let world = app.world_mut();
+        assert_eq!(world.query::<&LocalLight>().iter(world).count(), 0);
+    }
 
     #[test]
     fn field_tracks_motion_edges_and_capacity_without_using_render_depth() {

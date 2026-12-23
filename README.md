@@ -48,15 +48,13 @@ cargo run --locked --features debug-tools
 - **F6 → Shadows · live** enables or disables sprite silhouettes with contact shadows.
   Adjust pivots, height, reach, opacity and footprint per caster. Inspect solar,
   lunar, contact and combined visibility. F4 shows pass timings where supported.
-- **F6 → Local lights · live** controls the three emissive diamonds around
-  the starting shoreline (seed 42). Set the clock to midnight to see the
-  colors clearly. Toggle the demo, illumination, local occlusion and bloom
-  separately. Use **Local irradiance** and **Emission** to inspect each term.
+- **F6 → Local lights · live** adjusts illumination, local occlusion and
+  bloom independently. Use **Local irradiance** and **Emission** to inspect
+  each term. The world currently has no built-in local light sources.
 - **F6 → Global illumination · experimental** defaults to **Direct only**.
-  Select **Emitted preview**, enable **Isolated reference scene**, then
-  switch to **One bounce** to see light reflected by the colored walls.
-  Disable the reference scene to apply the bounce to the world. **Resolved**
-  isolates the transport field. F4 shows compute timings on supported devices.
+  **One bounce** adds indirect light from local emissive sources when present.
+  **Resolved** isolates the transport field. F4 shows compute timings on
+  supported devices.
 - **F7 → Water** adjusts wave amplitude, speed, frequency, direction
   and lighting, plus foam width, intensity, pulse speed and coastal wave
   reach and strength without regenerating chunks. Tune RGB absorption and

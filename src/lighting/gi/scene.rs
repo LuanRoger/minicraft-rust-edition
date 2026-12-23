@@ -3,23 +3,6 @@ use bevy::prelude::*;
 
 // RGB is emitted radiance (tag 2) or bounded diffuse reflectance (tag 1).
 // Tag 0 is open space, including the ground and water receiving the result.
-pub(super) fn reference_scene() -> Vec<[f32; 4]> {
-    let mut scene = vec![[0.; 4]; 128 * 128];
-    for y in 0..128 {
-        for x in 0..128 {
-            scene[y * 128 + x] = match (x, y) {
-                (38..=44, 59..=65) => [4., 0.65, 0.16, 2.],
-                (79..=85, 82..=88) => [0.1, 1.4, 4., 2.],
-                (53..=55, 42..=63 | 68..=88) => [0., 0., 0., 1.],
-                (30..=58, 72..=74) => [0.08, 0.82, 0.18, 1.],
-                (70..=94, 68..=70) => [0.75, 0.18, 0.1, 1.],
-                _ => [0.; 4],
-            };
-        }
-    }
-    scene
-}
-
 pub(super) fn world_scene(
     size: UVec2,
     origin: IVec2,

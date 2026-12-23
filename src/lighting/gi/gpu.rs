@@ -135,7 +135,7 @@ impl Cascades {
                     level,
                     bounce,
                     s.view,
-                    u32::from(s.reference),
+                    0,
                 ];
                 queue.write_buffer(params, 0, data.map(u32::to_ne_bytes).as_flattened());
                 let bindings = device

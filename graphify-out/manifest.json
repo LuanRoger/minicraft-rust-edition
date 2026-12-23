@@ -450,27 +450,27 @@
     "semantic_hash": "c5058a82f485df8899584033b01a4ce0"
   },
   "src/lighting/gi.rs": {
-    "mtime": 1798028934.9851894,
-    "seen": 1798029047.933375,
-    "ast_hash": "24143cb1d9388f7bea0153d4a1f6904d",
+    "mtime": 1798030492.8124352,
+    "seen": 1798030530.2466323,
+    "ast_hash": "3ac1317a80351e68db53f3f2013ea73d",
     "semantic_hash": ""
   },
   "src/lighting/gi/gpu.rs": {
-    "mtime": 1798028928.3390458,
-    "seen": 1798029047.9333775,
-    "ast_hash": "0be5c3e7afd8835038cc4acc69e5b9e9",
+    "mtime": 1798030492.7438564,
+    "seen": 1798030530.246635,
+    "ast_hash": "b85de416822d1d0bc26124ca729feb95",
     "semantic_hash": ""
   },
   "src/lighting/gi/tests.rs": {
-    "mtime": 1798027315.7131295,
-    "seen": 1798027334.8473015,
-    "ast_hash": "ed69942eac6e7ff4b2796c820dc41c45",
+    "mtime": 1798030492.810435,
+    "seen": 1798030530.2466376,
+    "ast_hash": "dd208d1fb939526a5cc8f04dfd2919ee",
     "semantic_hash": ""
   },
   "src/lighting/local.rs": {
-    "mtime": 1798027182.766236,
-    "seen": 1798027334.847303,
-    "ast_hash": "b1d3adec32a513a5e332923c6f1ed6bd",
+    "mtime": 1798030537.5998535,
+    "seen": 1798030547.2157342,
+    "ast_hash": "34b477bdad77bbb7f471085c8d4212cb",
     "semantic_hash": ""
   },
   "src/main.rs": {
@@ -870,15 +870,15 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1798029234.3249562,
-    "seen": 1798029247.4703448,
-    "ast_hash": "ea951663222a3f9fe188f4c1b3346b16",
+    "mtime": 1798030513.389088,
+    "seen": 1798030530.2467005,
+    "ast_hash": "5f213ab362021c5442bf0592b58b9768",
     "semantic_hash": ""
   },
   "docs/benchmark/README.md": {
-    "mtime": 1798029040.6934626,
-    "seen": 1798029047.9334402,
-    "ast_hash": "a2b724bc6723bf8aa862271505a6cfb9",
+    "mtime": 1798030003.2470078,
+    "seen": 1798030530.2467015,
+    "ast_hash": "46e9a863bcf6f2b225bb9643e609b346",
     "semantic_hash": ""
   },
   "docs/benchmark/generation.md": {
@@ -906,9 +906,9 @@
     "semantic_hash": ""
   },
   "docs/lighting.md": {
-    "mtime": 1798029234.3259711,
-    "seen": 1798029247.4703512,
-    "ast_hash": "4b90be64eb1a57c13dc1327b26ba1624",
+    "mtime": 1798030513.389088,
+    "seen": 1798030530.2467098,
+    "ast_hash": "cfd32c8f0685ccaab18cf858b3b39834",
     "semantic_hash": ""
   },
   "resources/assets/books/about.txt": {
@@ -3774,9 +3774,9 @@
     "semantic_hash": ""
   },
   "src/lighting/gi/scene.rs": {
-    "mtime": 1798027315.7121294,
-    "seen": 1798027334.8472996,
-    "ast_hash": "5908eecd12199e297778d1f0cfa493bc",
+    "mtime": 1798030492.7429605,
+    "seen": 1798030530.2466364,
+    "ast_hash": "c5ae53e7d4b90112d2f32a0448434c5e",
     "semantic_hash": ""
   },
   "src/shaders/mod.rs": {
@@ -3810,15 +3810,21 @@
     "semantic_hash": ""
   },
   "src/debug/lighting.rs": {
-    "mtime": 1798029807.6245258,
-    "seen": 1798029813.6067288,
-    "ast_hash": "a12d6a9d89a79c99720ff86ebe7c9171",
+    "mtime": 1798030492.7436976,
+    "seen": 1798030530.2466207,
+    "ast_hash": "f22c3655d7aa7ce5deeea551b787e3e1",
     "semantic_hash": ""
   },
   "src/debug/water.rs": {
     "mtime": 1798029234.3883555,
     "seen": 1798029247.4702764,
     "ast_hash": "ce032945f0173562f14dd16a439cc2cf",
+    "semantic_hash": ""
+  },
+  "docs/benchmark/compilation.md": {
+    "mtime": 1798030112.2018554,
+    "seen": 1798030530.2467031,
+    "ast_hash": "2ae42d442f22d52d19544f64f175252f",
     "semantic_hash": ""
   }
 }

@@ -16,7 +16,7 @@ fn light_texel(index: i32) -> vec4<f32> {
 fn gi_preview() -> bool {
     let mode = light_texel(GI_MAPPING).w;
     let options = light_texel(GI_MAPPING + 1);
-    return mode == 1.0 || options.y != 0.0 || options.z != 0.0;
+    return mode == 1.0 || options.y != 0.0;
 }
 
 fn indirect_light(world: vec2<f32>) -> vec3<f32> {

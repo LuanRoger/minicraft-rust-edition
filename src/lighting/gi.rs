@@ -1,5 +1,5 @@
 mod scene;
-use scene::{reference_scene, world_scene};
+use scene::world_scene;
 #[cfg(test)]
 pub(crate) mod benchmark;
 mod gpu;
@@ -21,7 +21,6 @@ use std::sync::Arc;
 pub(crate) struct Settings {
     // 0 direct, 1 emitted transport preview, 2 one diffuse bounce.
     pub mode: u32,
-    pub reference: bool,
     pub cell: u32,
     pub directions: u32,
     pub range: u32,
@@ -33,7 +32,6 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             mode: 0,
-            reference: false,
             cell: 4,
             directions: 8,
             range: 32,
@@ -113,8 +111,6 @@ impl Targets<'_> {
 fn domain_size(settings: &Settings, supported: bool, viewport: UVec2) -> UVec2 {
     if settings.mode == 0 || !supported {
         UVec2::ZERO
-    } else if settings.reference {
-        UVec2::splat(128)
     } else {
         // Two transport iterations plus interpolation and snap margin.
         let margin = 2 * settings.range + 12;
@@ -144,11 +140,7 @@ fn prepare(
     let cell = settings.cell as i32;
     let center = camera.translation.truncate().as_ivec2();
     let snap = IVec2::splat(cell * 8);
-    let origin = if settings.reference {
-        center - IVec2::splat(64 * cell)
-    } else {
-        center.div_euclid(snap) * snap - size.as_ivec2() / 2 * cell
-    };
+    let origin = center.div_euclid(snap) * snap - size.as_ivec2() / 2 * cell;
     let mapping = Vec4::new(
         origin.x as f32,
         origin.y as f32,
@@ -156,32 +148,21 @@ fn prepare(
         settings.mode as f32,
     );
     let rebuild = resized
-        || frame.settings.reference != settings.reference
-        || (!settings.reference
-            && (frame.mapping[0].truncate() != mapping.truncate()
-                || field.is_changed()
-                || !sources
-                    .iter()
-                    .copied()
-                    .eq(shores.iter().map(|(entity, _)| entity))
-                || shores.iter().any(|(_, s)| s.is_changed())));
+        || frame.mapping[0].truncate() != mapping.truncate()
+        || field.is_changed()
+        || !sources
+            .iter()
+            .copied()
+            .eq(shores.iter().map(|(entity, _)| entity))
+        || shores.iter().any(|(_, s)| s.is_changed());
     if rebuild {
         sources.clear();
         sources.extend(shores.iter().map(|(entity, _)| entity));
-        frame.scene = Arc::new(if settings.reference {
-            reference_scene()
-        } else {
-            world_scene(size, origin, cell as f32, &field, &shores)
-        });
+        frame.scene = Arc::new(world_scene(size, origin, cell as f32, &field, &shores));
     }
     frame.settings = *settings;
     frame.mapping = [
         mapping,
-        Vec4::new(
-            settings.strength,
-            settings.view as f32,
-            f32::from(settings.reference),
-            0.,
-        ),
+        Vec4::new(settings.strength, settings.view as f32, 0., 0.),
     ];
 }

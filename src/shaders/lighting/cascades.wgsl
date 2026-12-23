@@ -5,7 +5,7 @@ struct Params {
     level: u32,
     bounce: u32,
     view: u32,
-    reference: u32,
+    _padding: u32,
 }
 @group(0) @binding(0) var<uniform> p: Params;
 @group(0) @binding(1) var<storage, read> scene: array<vec4<f32>>;
@@ -100,8 +100,5 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     if p.view == 3u { value = select(vec3<f32>(0.),material.rgb,material.w == 1.); }
     if p.view == 4u { value = reflected[i].rgb; }
     if p.view == 5u { value = vec3<f32>(mean.a); }
-    if p.reference == 1u && p.view == 0u && material.w > 0. {
-        value = select(material.rgb*0.12 + reflected[i].rgb,material.rgb,material.w==2.);
-    }
     textureStore(output_image,vec2<u32>(i%p.size.x,i/p.size.x),vec4<f32>(value,mean.a));
 }
