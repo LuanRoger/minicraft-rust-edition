@@ -218,14 +218,55 @@ drift before retirement. Visibility culling alone never resets state.
 
 ## 7. Phase 5 — Pixel-perfect presentation and depth
 
-- [ ] **Reuse the logical world render target.** Render particle silhouettes at the same virtual resolution as terrain and sprites. Preserve integer-scale presentation and nearest-neighbor sampling. Keep debug UI outside this target.
-- [ ] **Quantize only presentation.** Project continuous world position and physical height using the existing camera mapping, then optionally snap the rendered center to logical pixel centers. Avoid snapping simulation state or individual rotated vertices independently. Compare native low-resolution rasterization with explicit center snapping.
-- [ ] **Compare rotation strategies.** For small leaves, compare continuous rotation at logical resolution with 8 or 16 discrete orientations and authored flipbook frames. Choose the mode that preserves recognizable silhouettes without excessive flicker. Use a stable particle phase for animation.
-- [ ] **Support optional stepped animation.** Compare continuous presentation with 12/24 Hz sampling of visual state; keep simulation at its own fixed frequency. Do not introduce camera-relative animation phases.
-- [ ] **Integrate object occlusion.** Reuse existing sprite ordering, object masks or height/occlusion information. Ground-level particles should be hidden behind appropriate foreground objects; higher particles may pass above a canopy. Define a consistent receiver height and projected depth convention. A flat screen-space mask alone cannot distinguish particles above and below a tree; document this limitation or add height-aware tests.
-- [ ] **Handle water layering.** Airborne particles and rain render above the water surface, while submerged or ground-contact effects use their designated passes. Do not unintentionally include all particles in refraction source textures or reflection proxies.
+- [x] **Reuse the logical world render target.** Render particle silhouettes at the same virtual resolution as terrain and sprites. Preserve integer-scale presentation and nearest-neighbor sampling. Keep debug UI outside this target.
+- [x] **Quantize only presentation.** Project continuous world position and physical height using the existing camera mapping, then optionally snap the rendered center to logical pixel centers. Avoid snapping simulation state or individual rotated vertices independently. Compare native low-resolution rasterization with explicit center snapping.
+- [x] **Compare rotation strategies.** The default samples eight orientations for cutouts; native continuous rotation is available for comparison. Authored flipbooks remain an option once the final leaf sprites exist.
+- [x] **Support optional stepped animation.** Compare continuous rotation timing with 12/24 Hz sampling of visual orientation; simulation and movement remain independent of the visual rate.
+- [x] **Integrate object occlusion.** Reuse the terrain relief atlas and packed tile orientation. Hide particles behind foreground sprite pixels below the receiver height; let higher particles pass above.
+- [x] **Handle water layering.** The current airborne batches draw after water. Submerged and contact effects will need their own passes when introduced. Particles do not contribute to refraction inputs or reflection proxies.
 
 Acceptance: leaves retain crisp edges, particles pass coherently around objects, and camera motion does not introduce swimming or inconsistent pixel sizes.
+
+```sh
+cargo run --release --locked -- --particles
+cargo run --release --locked -- --particles --particle-smooth
+cargo run --release --locked -- --particles --particle-visual-hz=12
+cargo run --release --locked -- --particles --particle-visual-hz=24
+```
+
+The default snaps the projected center and rotates UVs inside a fixed quad.
+Eight orientations bound silhouette changes to an angle transition, like a
+generated flipbook reusing one mask. Continuous native rasterization rotates
+the mesh and retains subpixel centers; even at a fixed angle, movement can
+then change coverage on the logical grid. The 12/24 Hz options sample the
+angle using particle age and a seed-derived phase; they do not hold or
+quantize position. Stay with eight orientations and the default visual
+cadence for the placeholder cutouts. Revisit authored flipbooks with Phase 7
+art.
+
+The particle pass reads a compact 1.56 MiB table of signed, tagged chunk
+pages containing the same quadrant IDs and orientation flags as the terrain.
+It reuses the relief texture without copying the atlas or changing terrain
+materials. The lookup uses the projected fragment pixel; the ground-plane Y
+of the particle is compared to the sprite's tile-center foot (south is in
+front, with half-tile tolerance). Physical particle height must be below
+the relief texel's height for that pixel to occlude it. This is a
+height-aware flat-sprite approximation, not a volumetric canopy test.
+Missing chunks contribute no occlusion; no synchronous readback is used.
+The particle path requires fragment-stage storage support for the table.
+The Phase 0 marker spike has its original compatibility checks.
+
+On RTX 5060/Vulkan, paused cutout pixels matched exactly in the overlapping
+area after an 88 px camera move across X=0, in both the default mode and
+continuous rasterization with 12 Hz orientation sampling. The 24 Hz option
+was exercised with fixed draw in the debug build. The comparison isolates
+particle silhouettes; it does not compare the animated water and lighting
+pixels. The native GPU test covers foreground order, relief height,
+mirrored silhouettes, and missing pages at signed coordinates:
+
+```sh
+cargo test --locked gpu_occlusion_uses_signed_pages_silhouettes_and_height -- --ignored
+```
 
 ## 8. Phase 6 — Lighting and emission integration
 

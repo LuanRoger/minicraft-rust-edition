@@ -3,11 +3,13 @@ use bevy::{
     core_pipeline::{Core2d, Core2dSystems, core_2d::CORE_2D_DEPTH_FORMAT},
     prelude::*,
     render::{
-        RenderApp, RenderStartup,
+        Extract, ExtractSchedule, RenderApp, RenderStartup,
         camera::ExtractedCamera,
         diagnostic::RecordDiagnostics,
+        render_asset::RenderAssets,
         render_resource::*,
         renderer::{RenderAdapter, RenderContext, RenderDevice, RenderQueue, ViewQuery},
+        texture::GpuImage,
         view::{ViewDepthStencilTexture, ViewTarget, ViewUniformOffset, ViewUniforms},
     },
 };
@@ -22,9 +24,30 @@ const QUAD_VERTICES: u32 = 6;
 #[derive(Resource)]
 struct ForceDirect(bool);
 
-pub(super) fn install(app: &mut App, direct: bool) {
+#[derive(Resource, Default)]
+pub(super) struct Presentation {
+    pub smooth: bool,
+    pub animation_hz: u32,
+}
+
+#[derive(Resource, Default)]
+struct ReliefAtlas(Handle<Image>);
+
+fn extract_relief(
+    tileset: Extract<Option<Res<crate::rendering::atlas::Tileset>>>,
+    mut atlas: ResMut<ReliefAtlas>,
+) {
+    if let Some(tileset) = &*tileset {
+        atlas.0 = tileset.relief.clone();
+    }
+}
+
+pub(super) fn install(app: &mut App, direct: bool, presentation: Presentation) {
     app.sub_app_mut(RenderApp)
         .insert_resource(ForceDirect(direct))
+        .insert_resource(presentation)
+        .init_resource::<ReliefAtlas>()
+        .add_systems(ExtractSchedule, extract_relief)
         .add_systems(RenderStartup, setup.after(super::setup))
         .add_systems(
             Core2d,
@@ -36,6 +59,7 @@ pub(super) fn install(app: &mut App, direct: bool) {
 #[derive(Resource)]
 struct Drawing {
     view_layout: BindGroupLayout,
+    relief_layout: BindGroupLayout,
     sprites: BindGroup,
     batches: [RenderPipeline; BATCHES],
     direct_instances: [u32; BATCHES],
@@ -49,10 +73,27 @@ fn setup(
     adapter: Res<RenderAdapter>,
     simulation: Option<Res<GpuSimulation>>,
     direct: Res<ForceDirect>,
+    presentation: Res<Presentation>,
 ) {
     let Some(simulation) = simulation else { return };
     let shader = shader(&device);
     let view_layout = view_layout(&device);
+    let relief_layout = device.create_bind_group_layout(
+        "particle relief",
+        &[
+            storage(0, ShaderStages::FRAGMENT, true),
+            BindGroupLayoutEntry {
+                binding: 1,
+                visibility: ShaderStages::FRAGMENT,
+                ty: BindingType::Texture {
+                    sample_type: TextureSampleType::Float { filterable: false },
+                    view_dimension: TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+                count: None,
+            },
+        ],
+    );
     let count = simulation.capacity.get();
     let half = count / 2;
     let limits = device.limits();
@@ -77,9 +118,10 @@ fn setup(
         &device,
         &queue,
         &shader,
-        &view_layout,
+        (&view_layout, &relief_layout),
         &simulation.state,
         visibility.as_ref(),
+        &presentation,
     );
     let mode = if use_indirect {
         "compacted indirect"
@@ -89,6 +131,7 @@ fn setup(
     info!("Particles effective mode: compute + {mode} draw ({count} slots)");
     commands.insert_resource(Drawing {
         view_layout,
+        relief_layout,
         sprites,
         batches,
         direct_instances: [half, half.div_ceil(2), half / 2],
@@ -104,6 +147,8 @@ fn shader(device: &RenderDevice) -> ShaderModule {
             source: ShaderSource::Wgsl(
                 concat!(
                     include_str!("../../shaders/particle_state.wgsl"),
+                    "\n",
+                    include_str!("../../shaders/particle_occlusion.wgsl"),
                     "\n",
                     include_str!("../../shaders/particle_draw.wgsl"),
                 )
@@ -145,9 +190,10 @@ fn prepare_sprites(
     device: &RenderDevice,
     queue: &RenderQueue,
     shader: &ShaderModule,
-    view_layout: &BindGroupLayout,
+    (view_layout, relief_layout): (&BindGroupLayout, &BindGroupLayout),
     state: &Buffer,
     visibility: Option<&Visibility>,
+    presentation: &Presentation,
 ) -> (BindGroup, [RenderPipeline; BATCHES]) {
     let sheet = atlas(device, queue);
     let sampler = device.create_sampler(&SamplerDescriptor {
@@ -199,7 +245,7 @@ fn prepare_sprites(
     let sprites = device.create_bind_group("particle sprites", &layout, &bindings);
     let pipeline_layout = device.create_pipeline_layout(&PipelineLayoutDescriptor {
         label: Some("particle sprites"),
-        bind_group_layouts: &[Some(view_layout), Some(&layout)],
+        bind_group_layouts: &[Some(view_layout), Some(&layout), Some(relief_layout)],
         immediate_size: 0,
     });
     let additive = BlendState {
@@ -216,7 +262,11 @@ fn prepare_sprites(
     };
     let batches = std::array::from_fn(|style| {
         let compilation_options = PipelineCompilationOptions {
-            constants: &[("STYLE", style as f64)],
+            constants: &[
+                ("STYLE", style as f64),
+                ("SMOOTH", if presentation.smooth { 1. } else { 0. }),
+                ("ANIMATION_HZ", f64::from(presentation.animation_hz)),
+            ],
             ..default()
         };
         device.create_render_pipeline(&RawRenderPipelineDescriptor {
@@ -235,13 +285,16 @@ fn prepare_sprites(
                 } else {
                     "vertex_direct"
                 }),
-                compilation_options: compilation_options.clone(),
+                compilation_options,
                 buffers: &[],
             },
             fragment: Some(RawFragmentState {
                 module: shader,
                 entry_point: Some("fragment_particle"),
-                compilation_options,
+                compilation_options: PipelineCompilationOptions {
+                    constants: &[("STYLE", style as f64)],
+                    ..default()
+                },
                 targets: &[Some(ColorTargetState {
                     format: HDR,
                     blend: [None, Some(BlendState::ALPHA_BLENDING), Some(additive)][style],
@@ -422,7 +475,7 @@ fn draw(
     drawing: Option<Res<Drawing>>,
     simulation: Option<Res<GpuSimulation>>,
     device: Res<RenderDevice>,
-    views: Res<ViewUniforms>,
+    assets: DrawAssets,
     view: ViewQuery<
         (
             &ViewTarget,
@@ -433,24 +486,55 @@ fn draw(
         With<ParticleView>,
     >,
     mut context: RenderContext,
-    mut cached: Local<Option<(BufferId, BindGroup)>>,
+    mut cached: Local<Bindings>,
 ) {
     let (target, offset, depth, camera) = view.into_inner();
     let (Some(drawing), Some(simulation), Some(buffer), Some(uniform)) = (
         drawing,
         simulation,
-        views.uniforms.buffer(),
-        views.uniforms.binding(),
+        assets.views.uniforms.buffer(),
+        assets.views.uniforms.binding(),
     ) else {
         return;
     };
     if target.main_texture_format() != HDR {
         return;
     }
-    if cached.as_ref().is_some_and(|(id, _)| *id != buffer.id()) {
-        *cached = None;
+    let Some(relief) = assets.images.get(&assets.atlas.0) else {
+        return;
+    };
+    if cached
+        .view
+        .as_ref()
+        .is_some_and(|(id, _)| *id != buffer.id())
+    {
+        cached.view = None;
     }
-    let (_, bindings) = cached.get_or_insert_with(|| {
+    if cached
+        .relief
+        .as_ref()
+        .is_some_and(|(id, _)| *id != relief.texture_view.id())
+    {
+        cached.relief = None;
+    }
+    let Bindings {
+        view,
+        relief: relief_cache,
+    } = &mut *cached;
+    let (_, relief_binding) = relief_cache.get_or_insert_with(|| {
+        (
+            relief.texture_view.id(),
+            device.create_bind_group(
+                "particle relief",
+                &drawing.relief_layout,
+                &BindGroupEntries::sequential((
+                    simulation.sites.occluders.as_entire_binding(),
+                    &relief.texture_view,
+                )),
+            ),
+        )
+    });
+    let (_, bindings) = view.get_or_insert_with(|| {
         (
             buffer.id(),
             device.create_bind_group(
@@ -484,6 +568,7 @@ fn draw(
     }
     pass.set_bind_group(0, bindings, &[offset.offset]);
     pass.set_bind_group(1, &drawing.sprites, &[]);
+    pass.set_bind_group(2, relief_binding, &[]);
     for (style, pipeline) in drawing.batches.iter().enumerate() {
         pass.set_render_pipeline(pipeline);
         if let Some(visibility) = &drawing.visibility {
@@ -493,4 +578,17 @@ fn draw(
         }
     }
     span.end(&mut pass);
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+struct DrawAssets<'w> {
+    views: Res<'w, ViewUniforms>,
+    images: Res<'w, RenderAssets<GpuImage>>,
+    atlas: Res<'w, ReliefAtlas>,
+}
+
+#[derive(Default)]
+struct Bindings {
+    view: Option<(BufferId, BindGroup)>,
+    relief: Option<(TextureViewId, BindGroup)>,
 }

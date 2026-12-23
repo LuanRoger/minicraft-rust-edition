@@ -13,7 +13,7 @@ mod relief;
 pub struct Tileset {
     mesh: Handle<Mesh>,
     image: Handle<Image>,
-    relief: Handle<Image>,
+    pub(super) relief: Handle<Image>,
 }
 
 impl Tileset {

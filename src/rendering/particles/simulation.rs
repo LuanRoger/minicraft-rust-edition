@@ -62,13 +62,14 @@ impl Capacity {
 
     pub(super) fn supported(self, device: &RenderDevice, adapter: &RenderAdapter) -> bool {
         let limits = device.limits();
-        adapter
-            .get_downlevel_capabilities()
-            .flags
-            .contains(DownlevelFlags::COMPUTE_SHADERS | DownlevelFlags::VERTEX_STORAGE)
-            && limits.max_storage_buffers_per_shader_stage >= 3
-            && limits.max_storage_buffer_binding_size >= self.bytes().max(Table::BYTES)
-            && limits.max_buffer_size >= self.bytes().max(Table::BYTES)
+        adapter.get_downlevel_capabilities().flags.contains(
+            DownlevelFlags::COMPUTE_SHADERS
+                | DownlevelFlags::VERTEX_STORAGE
+                | DownlevelFlags::FRAGMENT_STORAGE,
+        ) && limits.max_storage_buffers_per_shader_stage >= 3
+            && limits.max_storage_buffer_binding_size
+                >= self.bytes().max(Table::BYTES).max(Table::OCCLUDER_BYTES)
+            && limits.max_buffer_size >= self.bytes().max(Table::BYTES).max(Table::OCCLUDER_BYTES)
             && limits.max_uniform_buffer_binding_size >= Input::SHADER_SIZE.get()
             && limits.max_compute_workgroups_per_dimension >= self.groups()
             && limits.max_compute_invocations_per_workgroup >= WORKGROUP
@@ -320,7 +321,7 @@ pub(super) struct GpuSimulation {
     uniform: UniformBuffer<Input>,
     bindings: Option<BindGroup>,
     world: Option<(u32, u32)>,
-    sites: Table,
+    pub(super) sites: Table,
     last_frame: Option<u64>,
 }
 

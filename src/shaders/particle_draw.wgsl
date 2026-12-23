@@ -20,6 +20,8 @@ const TRANSLUCENT = 1u;
 const ADDITIVE = 2u;
 const STYLE_COUNT = 3u;
 override STYLE: u32 = CUTOUT;
+override SMOOTH: bool = false;
+override ANIMATION_HZ: u32 = 0u;
 const OPACITY = array(1.0, 0.45, 0.35);
 
 fn style_of(slot: u32, count: u32) -> u32 {
@@ -30,16 +32,23 @@ fn style_of(slot: u32, count: u32) -> u32 {
     return TRANSLUCENT + (slot - half_pool) % 2u;
 }
 
+fn projected_center(particle: Particle) -> vec2<f32> {
+    let center = particle.position + vec2(0.0, max(0.0, particle.height));
+    // Anchor the sample grid to the world; the comparison keeps the
+    // continuous center and rotates the geometry itself.
+    return select(round(center), center, SMOOTH);
+}
+
 fn particle_clip_center(particle: Particle) -> vec4<f32> {
-    let center = round(particle.position + vec2(0.0, max(0.0, particle.height)));
-    // Bevy render layer above the flat terrain/water mesh. Physical height is
-    // independent of this value; sprite height/occlusion is a later phase.
+    // Cull from the continuous center and account for at most half a pixel
+    // of snapping in each axis. This pass doesn't depend on presentation mode.
+    let center = particle.position + vec2(0.0, max(0.0, particle.height));
     return view_clip_from_world * vec4(center, 1.0, 1.0);
 }
 
 fn in_view(clip: vec4<f32>, size: f32) -> bool {
     // Circumscribed radius covers all rotations without reading the angle.
-    let radius = size * 0.7071068;
+    let radius = size * 0.7071068 + 0.7071068;
     let projected_x = vec2(view_clip_from_world[0].x, view_clip_from_world[1].x);
     let projected_y = vec2(view_clip_from_world[0].y, view_clip_from_world[1].y);
     let margin = radius * vec2(length(projected_x), length(projected_y));
@@ -79,6 +88,8 @@ struct VertexOut {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) color: vec4<f32>,
+    @location(2) projected: vec2<f32>,
+    @location(3) @interpolate(flat) receiver: vec2<f32>,
 }
 
 const CORNERS = array(
@@ -86,25 +97,43 @@ const CORNERS = array(
     vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0),
 );
 
-fn sprite_vertex(vertex: u32, particle: Particle, center: vec4<f32>) -> VertexOut {
+fn sprite_vertex(vertex: u32, particle: Particle) -> VertexOut {
     let corner = CORNERS[vertex];
-    let c = cos(particle.rotation);
-    let s = sin(particle.rotation);
-    let world_offset = mat2x2(vec2(c, s), vec2(-s, c)) * corner * (particle.size * 0.5);
-    let clip = center + view_clip_from_world * vec4(world_offset, 0.0, 0.0);
-    return VertexOut(clip, corner * vec2(0.5, -0.5) + 0.5, particle.color);
+    var angle = particle.rotation;
+    if ANIMATION_HZ > 0u {
+        let rate = f32(ANIMATION_HZ);
+        let phase = f32(particle.seed & 255u) / 256.0;
+        let lag = min(particle.age, fract(particle.age * rate + phase) / rate);
+        angle -= particle.angular_velocity * lag;
+    }
+    if !SMOOTH && STYLE == CUTOUT {
+        let increment = 6.283185307 / 8.0;
+        angle = round(angle / increment) * increment;
+    }
+    let c = cos(angle);
+    let s = sin(angle);
+    let rotation = mat2x2(vec2(c, s), vec2(-s, c));
+    let radius = particle.size * 0.5;
+    // Keep the raster square fixed on the pixel grid in snapped mode.
+    // Rotate the lookup inside it, using transparent padding outside the mask.
+    let offset = select(corner * 1.41421356, rotation * corner, SMOOTH);
+    let sample = select(transpose(rotation) * offset, corner, SMOOTH);
+    let projected = projected_center(particle) + offset * radius;
+    let clip = view_clip_from_world * vec4(projected, 1.0, 1.0);
+    return VertexOut(clip, sample * vec2(0.5, -0.5) + 0.5, particle.color,
+        projected, vec2(particle.position.y, max(0.0, particle.height)));
 }
 
 @vertex
 fn vertex_indirect(@builtin(vertex_index) vertex: u32, @builtin(instance_index) index: u32) -> VertexOut {
     let limit = arrayLength(&visible_indices) / STYLE_COUNT;
     let particle = particles[visible_indices[STYLE * limit + index]];
-    return sprite_vertex(vertex, particle, particle_clip_center(particle));
+    return sprite_vertex(vertex, particle);
 }
 
 @vertex
 fn vertex_direct(@builtin(vertex_index) vertex: u32, @builtin(instance_index) index: u32) -> VertexOut {
-    let clipped = VertexOut(vec4(2.0, 2.0, 0.0, 1.0), vec2(0.0), vec4(0.0));
+    let clipped = VertexOut(vec4(2.0, 2.0, 0.0, 1.0), vec2(0.0), vec4(0.0), vec2(0.0), vec2(0.0));
     var slot = index;
     if STYLE != CUTOUT {
         slot = arrayLength(&particles) / 2u + 2u * index + STYLE - TRANSLUCENT;
@@ -117,13 +146,14 @@ fn vertex_direct(@builtin(vertex_index) vertex: u32, @builtin(instance_index) in
     if !in_view(center, particle.size) {
         return clipped;
     }
-    return sprite_vertex(vertex, particle, center);
+    return sprite_vertex(vertex, particle);
 }
 
 @fragment
 fn fragment_particle(vertex: VertexOut) -> @location(0) vec4<f32> {
     let coverage = textureSample(atlas, atlas_sampler, vertex.uv, i32(STYLE)).r;
-    if STYLE == CUTOUT && coverage < 0.5 {
+    if coverage < 0.5 || any(vertex.uv < vec2(0.0)) || any(vertex.uv >= vec2(1.0))
+        || sprite_occludes(vertex.projected, vertex.receiver.x, vertex.receiver.y) {
         discard;
     }
     return vec4(vertex.color.rgb, coverage * vertex.color.a * OPACITY[STYLE]);

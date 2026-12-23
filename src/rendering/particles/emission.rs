@@ -21,6 +21,8 @@ const PAGE: usize = STYLES * (CELLS * CELLS) as usize;
 const PERIOD: u32 = 180;
 const GUARD: f32 = 256.; // 48 px/s * 3.5 s + canopy, altitude and sprite extent.
 const HYSTERESIS: f32 = 64.;
+// The packed page layout is also read by particle_occlusion.wgsl.
+const _: () = assert!(crate::rendering::GRID == 128 && TILE_SIZE == 16 && 2 * RADIUS + 1 == 5);
 
 #[derive(Resource, Default)]
 pub(crate) struct ParticleEmission {
@@ -62,6 +64,7 @@ pub(crate) struct Sites {
     page: usize,
     revision: u32,
     records: Arc<[Site]>,
+    occluders: Arc<[u8]>,
 }
 
 impl Sites {
@@ -117,7 +120,26 @@ impl Sites {
             page,
             revision,
             records: records.into(),
+            occluders: Arc::default(),
         }
+    }
+
+    pub(crate) fn with_occluders(mut self, position: IVec2, tiles: &Image) -> Self {
+        let data = tiles
+            .data
+            .as_ref()
+            .expect("packed chunk pixels are still on the worker");
+        let mut page = Vec::with_capacity(Table::OCCLUDER_STRIDE);
+        page.extend(position.x.to_le_bytes());
+        page.extend(position.y.to_le_bytes());
+        for tile in data.as_chunks::<8>().0 {
+            // Keep the atlas quadrant and orientation, omitting packed color/slope.
+            page.extend_from_slice(&tile[..2]);
+            page.extend_from_slice(&tile[6..]);
+        }
+        debug_assert_eq!(page.len(), Table::OCCLUDER_STRIDE);
+        self.occluders = page.into();
+        self
     }
 }
 
@@ -133,13 +155,17 @@ impl Site {
 }
 
 #[derive(Default, Clone)]
-pub(super) struct Pages([Option<Arc<[Site]>>; CAPACITY]);
+pub(super) struct Pages(
+    [Option<Arc<[Site]>>; CAPACITY],
+    [Option<Arc<[u8]>>; CAPACITY],
+);
 
 impl Pages {
     pub(super) fn collect<'a>(chunks: impl Iterator<Item = &'a Sites>, revision: u32) -> Self {
         let mut pages = Self::default();
         for chunk in chunks.filter(|c| c.revision == revision) {
             pages.0[chunk.page] = Some(chunk.records.clone());
+            pages.1[chunk.page] = Some(chunk.occluders.clone());
         }
         pages
     }
@@ -175,12 +201,15 @@ impl Pages {
 
 pub(super) struct Table {
     pub buffer: Buffer,
+    pub occluders: Buffer,
     uploaded: Pages,
 }
 
 impl Table {
     const STRIDE: usize = 24;
     pub const BYTES: u64 = (PAGE * CAPACITY * Self::STRIDE) as u64;
+    const OCCLUDER_STRIDE: usize = (2 + (crate::rendering::GRID as usize).pow(2)) * 4;
+    pub const OCCLUDER_BYTES: u64 = (CAPACITY * Self::OCCLUDER_STRIDE) as u64;
 
     pub fn new(device: &RenderDevice) -> Self {
         Self {
@@ -190,11 +219,29 @@ impl Table {
                 usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
+            occluders: device.create_buffer(&BufferDescriptor {
+                label: Some("particle occluder pages"),
+                size: Self::OCCLUDER_BYTES,
+                usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
             uploaded: Pages::default(),
         }
     }
 
     pub fn sync(&mut self, queue: &RenderQueue, pages: &Pages) {
+        for (page, (old, next)) in self.uploaded.1.iter_mut().zip(&pages.1).enumerate() {
+            let offset = (page * Self::OCCLUDER_STRIDE) as u64;
+            if let Some(data) = next {
+                if !old.as_ref().is_some_and(|prev| Arc::ptr_eq(prev, data)) {
+                    queue.write_buffer(&self.occluders, offset, data);
+                }
+            } else if old.is_some() {
+                // Invalidate the signed chunk tag without uploading the payload.
+                queue.write_buffer(&self.occluders, offset, &i32::MAX.to_le_bytes());
+            }
+            old.clone_from(next);
+        }
         for (page, (old, next)) in self.uploaded.0.iter_mut().zip(&pages.0).enumerate() {
             // Unloaded pages immediately become unreachable: requests only
             // reference this frame's resident pages. Live particles own copies.

@@ -9,6 +9,146 @@ use bevy::{
 
 #[test]
 #[ignore = "requires native Vulkan compute; uses test-only GPU readback"]
+fn gpu_occlusion_uses_signed_pages_silhouettes_and_height() {
+    use super::super::emission::Table;
+    let RenderResources(device, queue, _, _, _) = block_on(initialize_renderer(
+        Backends::VULKAN,
+        None,
+        &WgpuSettings::default(),
+    ));
+    let table = Table::new(&device);
+    let stride = (2 + 128 * 128) * 4;
+    // Last quadrant of chunk (-1,0), first row. A mirrored sprite means
+    // x=-1 samples atlas column zero, x=-2 samples column one (transparent).
+    let mut page = vec![0u8; stride];
+    page[..4].copy_from_slice(&(-1i32).to_le_bytes());
+    let quadrant = (2 + 127) * 4;
+    page[quadrant..quadrant + 4].copy_from_slice(&(9u32 << 16).to_le_bytes());
+    queue.write_buffer(&table.occluders, (4 * stride) as u64, &page);
+    let mut relief = [0u8; 8 * 8];
+    relief[7 * 8] = 44;
+    // Use the production shader with an RGBA view so alpha carries height.
+    let rgba: Vec<_> = relief
+        .into_iter()
+        .flat_map(|height| [0, 0, 0, height])
+        .collect();
+    let atlas = device.create_texture_with_data(
+        &queue,
+        &TextureDescriptor {
+            label: Some("test relief"),
+            size: Extent3d {
+                width: 8,
+                height: 8,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: TextureFormat::Rgba8Unorm,
+            usage: TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        },
+        TextureDataOrder::LayerMajor,
+        &rgba,
+    );
+    let view = atlas.create_view(&TextureViewDescriptor {
+        dimension: Some(TextureViewDimension::D2Array),
+        ..default()
+    });
+    let shader = device
+        .wgpu_device()
+        .create_shader_module(ShaderModuleDescriptor {
+            label: Some("occlusion test"),
+            source: ShaderSource::Wgsl(
+                concat!(
+                    include_str!("../../../shaders/particle_occlusion.wgsl"),
+                    r#"
+@group(2) @binding(2) var<storage, read_write> output: array<u32, 6>;
+@compute @workgroup_size(1)
+fn probe() {
+    output[0] = u32(sprite_occludes(vec2(-0.5, 0.5), 3.0, 0.0));
+    output[1] = u32(sprite_occludes(vec2(-0.5, 0.5), 3.0, 44.0));
+    output[2] = u32(sprite_occludes(vec2(-0.5, 0.5), -16.0, 0.0));
+    output[3] = u32(sprite_occludes(vec2(-1.5, 0.5), 3.0, 0.0));
+    output[4] = u32(sprite_occludes(vec2(0.5, 0.5), 3.0, 0.0));
+    output[5] = u32(sprite_occludes(vec2(4096.5, 0.5), 3.0, 0.0));
+}
+"#,
+                )
+                .into(),
+            ),
+        });
+    let pipeline = device.create_compute_pipeline(&RawComputePipelineDescriptor {
+        label: Some("occlusion test"),
+        layout: None,
+        module: &shader,
+        entry_point: Some("probe"),
+        compilation_options: default(),
+        cache: None,
+    });
+    let buffer = |usage| {
+        device.create_buffer(&BufferDescriptor {
+            label: None,
+            size: 24,
+            usage,
+            mapped_at_creation: false,
+        })
+    };
+    let output = buffer(BufferUsages::STORAGE | BufferUsages::COPY_SRC);
+    let readback = buffer(BufferUsages::MAP_READ | BufferUsages::COPY_DST);
+    let bindings = device.create_bind_group(
+        "test relief",
+        &pipeline.get_bind_group_layout(2).into(),
+        &BindGroupEntries::sequential((
+            table.occluders.as_entire_binding(),
+            &view,
+            output.as_entire_binding(),
+        )),
+    );
+    let empty: [_; 2] = std::array::from_fn(|index| {
+        device.create_bind_group(
+            "unused groups",
+            &pipeline.get_bind_group_layout(index as u32).into(),
+            &[],
+        )
+    });
+    let mut encoder = device.wgpu_device().create_command_encoder(&default());
+    {
+        let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor::default());
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &*empty[0], &[]);
+        pass.set_bind_group(1, &*empty[1], &[]);
+        pass.set_bind_group(2, &*bindings, &[]);
+        pass.dispatch_workgroups(1, 1, 1);
+    }
+    encoder.copy_buffer_to_buffer(&output, 0, &readback, 0, 24);
+    let submission = queue.submit([encoder.finish()]);
+    let slice = readback.slice(..);
+    let (tx, rx) = std::sync::mpsc::channel();
+    slice.map_async(MapMode::Read, move |result| tx.send(result).unwrap());
+    let timeout = std::time::Duration::from_secs(10);
+    device
+        .poll(PollType::Wait {
+            submission_index: Some(submission),
+            timeout: Some(timeout),
+        })
+        .unwrap();
+    rx.recv_timeout(timeout).unwrap().unwrap();
+    let mapped = slice.get_mapped_range().unwrap();
+    assert_eq!(
+        mapped
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(u32::from_le_bytes)
+            .collect::<Vec<_>>(),
+        [1, 0, 0, 0, 0, 0]
+    );
+}
+
+#[test]
+#[ignore = "requires native Vulkan compute; uses test-only GPU readback"]
 fn gpu_compacts_finalizes_and_resets_per_view() {
     let RenderResources(device, queue, _, _, _) = block_on(initialize_renderer(
         Backends::VULKAN,

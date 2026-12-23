@@ -66,6 +66,7 @@ fn prepare(
     Ok(PreparedChunk {
         sites: revision.map(|revision| {
             rendering::Sites::new(&chunk, position, config.settings.seed, revision)
+                .with_occluders(position, &tiles)
         }),
         shore: rendering::reflection::Shore::new(&chunk, position),
         chunk,

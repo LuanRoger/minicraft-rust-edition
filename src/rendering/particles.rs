@@ -34,12 +34,25 @@ pub(crate) fn install(app: &mut App) {
     let mut mode = None;
     let mut direct = false;
     let mut wind_field = false;
+    let mut presentation = drawing::Presentation::default();
     for arg in std::env::args().skip(1) {
         let requested = match arg.as_str() {
             "--particle-spike" => Mode::Spike,
             "--particles" => Mode::Simulation(simulation::Capacity::DEFAULT),
             "--particle-direct" => {
                 direct = true;
+                continue;
+            }
+            "--particle-smooth" => {
+                presentation.smooth = true;
+                continue;
+            }
+            "--particle-visual-hz=12" => {
+                presentation.animation_hz = 12;
+                continue;
+            }
+            "--particle-visual-hz=24" => {
+                presentation.animation_hz = 24;
                 continue;
             }
             "--particle-wind-field" => {
@@ -63,15 +76,16 @@ pub(crate) fn install(app: &mut App) {
         );
     }
     assert!(
-        !(direct || wind_field) || matches!(mode, Some(Mode::Simulation(_))),
-        "--particle-direct and --particle-wind-field require --particles"
+        !(direct || wind_field || presentation.smooth || presentation.animation_hz != 0)
+            || matches!(mode, Some(Mode::Simulation(_))),
+        "particle rendering options require --particles"
     );
     let Some(mode) = mode else { return };
     if let Mode::Simulation(capacity) = mode {
         simulation::install(app, capacity);
         app.sub_app_mut(RenderApp)
             .insert_resource(wind::UseField(wind_field));
-        drawing::install(app, direct);
+        drawing::install(app, direct, presentation);
     }
     app.add_plugins(ExtractComponentPlugin::<ParticleView>::default())
         .add_systems(PostStartup, mark_view);
