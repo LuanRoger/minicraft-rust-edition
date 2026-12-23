@@ -4,7 +4,7 @@ use super::*;
 fn capacity_and_shader_layout() {
     assert_eq!(Particle::SHADER_SIZE.get(), 64);
     assert_eq!(Spawn::SHADER_SIZE.get(), 16);
-    assert_eq!(Input::SHADER_SIZE.get(), 144);
+    assert_eq!(Input::SHADER_SIZE.get(), 192);
     Input::assert_uniform_compat();
     assert_eq!(Capacity::DEFAULT.bytes(), 4 * 1024 * 1024);
     assert_eq!(Capacity::DEFAULT.groups(), 1024);
@@ -30,6 +30,20 @@ fn timestep_pause_and_cap_preserve_fractional_remainder() {
 }
 
 #[test]
+fn ground_wind_uses_cloud_direction_without_cloud_displacement_or_clock() {
+    let mut clouds = Clouds::default();
+    clouds.wind_angle = 90.0;
+    clouds.wind_speed = 10.0;
+    let settings = WindSettings::default();
+    let ground = settings.sample(&clouds).ground;
+    assert!(ground.abs_diff_eq(Vec2::new(0., 6.5), 0.0001));
+    clouds.paused = !clouds.paused;
+    assert_eq!(settings.sample(&clouds).ground, ground);
+    clouds.wind_speed = 0.0;
+    assert_eq!(settings.sample(&clouds).ground, Vec2::ZERO);
+}
+
+#[test]
 fn emission_depends_on_ticks_not_frame_grouping_and_restarts_on_new_seed() {
     let run = |frame_ms: u64| {
         let mut sim = Simulation {
@@ -41,6 +55,7 @@ fn emission_depends_on_ticks_not_frame_grouping_and_restarts_on_new_seed() {
         let mut requests = Vec::new();
         for _ in 0..1000 / frame_ms {
             let input = sim.advance(42, Duration::from_millis(frame_ms), false);
+            assert_eq!(input.first_tick + input.step_count, sim.clock.tick);
             for step in &input.steps[..input.step_count as usize] {
                 requests.extend(step.emitters.iter().enumerate().filter_map(|(id, req)| {
                     (req.count != 0).then_some((id, req.cursor, req.sequence_low))
@@ -48,6 +63,7 @@ fn emission_depends_on_ticks_not_frame_grouping_and_restarts_on_new_seed() {
             }
         }
         assert_eq!(sim.clock.dropped_ticks, 0);
+        assert_eq!(sim.clock.tick, 60);
         assert_eq!(sim.emitters[0].sequence, 24);
         assert_eq!(sim.emitters[1].sequence, 12);
         assert!(requests.contains(&(0, 0, 3)));
@@ -59,6 +75,7 @@ fn emission_depends_on_ticks_not_frame_grouping_and_restarts_on_new_seed() {
         }
         assert_eq!(sim.emitters[0].sequence, 1);
         assert_eq!(sim.emitters[1].sequence, 0);
+        assert_eq!(sim.clock.tick, 3);
         requests
     };
     assert_eq!(run(10), run(40));
@@ -82,8 +99,7 @@ fn gpu_spawns_moves_pauses_expires_and_reuses_slots() {
     ));
     let capacity = Capacity(6);
     assert!(capacity.supported(&device, &adapter));
-    let shader = shader(&device);
-    let mut gpu = GpuSimulation::new(&device, &shader, capacity, BufferUsages::COPY_SRC);
+    let mut gpu = GpuSimulation::new(&device, capacity, BufferUsages::COPY_SRC, false);
     let bytes = capacity.bytes() + gpu.dropped.size();
     let readback = device.create_buffer(&BufferDescriptor {
         label: Some("test particle readback"),
@@ -184,4 +200,145 @@ fn gpu_spawns_moves_pauses_expires_and_reuses_slots() {
         true,
     );
     assert!(reset.iter().all(|&word| word == 0));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires native Vulkan compute; uses test-only GPU readback"]
+fn gpu_wind_is_coherent_bounded_and_stable_across_frame_grouping() {
+    use bevy::{
+        render::{
+            renderer::initialize_renderer,
+            settings::{Backends, RenderResources, WgpuSettings},
+        },
+        tasks::block_on,
+    };
+    let RenderResources(device, queue, _, adapter, _) = block_on(initialize_renderer(
+        Backends::VULKAN,
+        None,
+        &WgpuSettings::default(),
+    ));
+    assert!(Field::supported(&device, &adapter));
+    let capacity = Capacity(8);
+    let readback = device.create_buffer(&BufferDescriptor {
+        label: Some("test particle wind readback"),
+        size: capacity.bytes(),
+        usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let clouds = Clouds::default();
+    let run = |use_field, step_count, wind| {
+        let mut gpu = GpuSimulation::new(&device, capacity, BufferUsages::COPY_SRC, use_field);
+        let mut reset = device.wgpu_device().create_command_encoder(&default());
+        gpu.encode(
+            &device,
+            &queue,
+            &mut reset,
+            Input {
+                seed: 42,
+                ..default()
+            },
+            None,
+        );
+        queue.submit([reset.finish()]);
+        // Adjacent pairs across a signed coordinate boundary and the field edge.
+        let particles: Vec<_> = [
+            Vec2::new(-0.05, 19.0),
+            Vec2::new(0.05, 19.0),
+            Vec2::new(247.9, -31.0),
+            Vec2::new(248.1, -31.0),
+        ]
+        .into_iter()
+        .flat_map(|position| {
+            let mut words = [0_f32; 16];
+            words[0] = position.x;
+            words[1] = position.y;
+            words[7] = 10.0;
+            words.into_iter().flat_map(f32::to_le_bytes)
+        })
+        .collect();
+        queue.write_buffer(&gpu.state, 0, &particles);
+        let mut last = None;
+        for first_tick in (118..130).step_by(step_count as usize) {
+            let mut encoder = device.wgpu_device().create_command_encoder(&default());
+            gpu.encode(
+                &device,
+                &queue,
+                &mut encoder,
+                Input {
+                    seed: 42,
+                    first_tick,
+                    step_count,
+                    wind,
+                    ..default()
+                },
+                None,
+            );
+            if first_tick + step_count == 130 {
+                encoder.copy_buffer_to_buffer(&gpu.state, 0, &readback, 0, capacity.bytes());
+            }
+            last = Some(queue.submit([encoder.finish()]));
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let slice = readback.slice(..);
+        slice.map_async(MapMode::Read, move |result| tx.send(result).unwrap());
+        let timeout = Duration::from_secs(10);
+        device
+            .poll(PollType::Wait {
+                submission_index: last,
+                timeout: Some(timeout),
+            })
+            .unwrap();
+        rx.recv_timeout(timeout).unwrap().unwrap();
+        let velocities: Vec<_> = slice.get_mapped_range().unwrap().as_chunks::<64>().0[..4]
+            .iter()
+            .map(|p| {
+                (
+                    Vec2::new(
+                        f32::from_le_bytes(p[8..12].try_into().unwrap()),
+                        f32::from_le_bytes(p[12..16].try_into().unwrap()),
+                    ),
+                    f32::from_le_bytes(p[20..24].try_into().unwrap()),
+                )
+            })
+            .collect();
+        readback.unmap();
+        velocities
+    };
+    let wind = WindSettings::default().sample(&clouds);
+    let direct = run(false, 1, wind);
+    let field = run(true, 1, wind);
+    for (mode, reference) in [(false, &direct), (true, &field)] {
+        let grouped = run(mode, 4, wind);
+        assert!(reference[0].0.distance(reference[1].0) < 0.1);
+        assert!(reference[2].0.distance(reference[3].0) < 0.1);
+        assert!(reference[0].0.distance(reference[2].0) > 0.1);
+        for (&(v, _), (grouped, _)) in reference.iter().zip(grouped) {
+            assert!(v.abs_diff_eq(grouped, 0.0001));
+        }
+    }
+    for (&(a, _), &(b, _)) in direct.iter().zip(&field) {
+        assert!(a.distance(b) < 0.6);
+    }
+    let mut settings = WindSettings {
+        ground_scale: 1.0,
+        altitude_gain: 1.5,
+        gust: 1.0,
+        ..default()
+    };
+    settings.effects[0] = super::super::wind::EffectWind {
+        drag: 6.0,
+        turbulence: 32.0,
+        gravity: 32.0,
+        terminal_speed: 2.0,
+    };
+    for (horizontal, vertical) in run(true, 4, settings.sample(&clouds)) {
+        assert!(horizontal.length() <= 48.0);
+        assert!(vertical.abs() <= 2.0);
+    }
+    let calm = run(false, 4, Wind::default());
+    assert!(
+        calm.iter()
+            .all(|&(horizontal, vertical)| horizontal == Vec2::ZERO && vertical == 0.0)
+    );
 }

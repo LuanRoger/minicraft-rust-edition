@@ -1,48 +1,45 @@
 # Graph Report - minicraft-rust-edition  (2026-12-23)
 
 ## Corpus Check
-- 108 files · ~117,370 words
+- 109 files · ~118,795 words
 - Verdict: corpus is large enough that graph structure adds value.
-- Unclassified: 20 file(s) not represented in the graph (top: .wgsl 9, .wesl 6, (none) 4)
+- Unclassified: 22 file(s) not represented in the graph (top: .wgsl 11, .wesl 6, (none) 4)
 
 ## Summary
-- 1264 nodes · 2377 edges · 83 communities (65 shown, 18 thin omitted)
-- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 77 edges (avg confidence: 0.74)
+- 1299 nodes · 2441 edges · 70 communities (57 shown, 13 thin omitted)
+- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 78 edges (avg confidence: 0.73)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `ce70298a`
+- Built from commit: `1c0e063b`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
-- update
+- wind.rs
 - preview.rs
 - particle_baseline.rs
 - debug/lighting.rs
-- streaming.rs
+- panel
 - rendering/water.rs
-- snapshot_fixture
+- Frame
 - generation_memory.rs
-- Sky
+- WaterView
 - src/lighting.rs
 - WorldClock
-- Params
 - world.rs
 - Terrain
 - drawing.rs
 - world/generation.rs
 - reflection.rs
-- ChunkRenderer
+- atlas.rs
 - Plant
 - SpriteView
-- mod.rs
 - local.rs
 - validate.py
 - Clouds
 - particles.rs
 - TerrainMaterial
-- shadows/gpu.rs
 - presentation.rs
 - gather
 - generate
@@ -55,27 +52,17 @@
 - memory.rs
 - WaterSettings
 - rendering_benchmarks.rs
-- .stamp
 - gi.rs
-- panel
-- atlas.rs
 - compress.py
 - console.rs
 - panel
-- rendering/tests.rs
 - reflection/gpu.rs
-- TerrainCamera
 - steps
 - move_camera
 - shadows.rs
 - WaterPlugin
 - dispatch
-- Kind
-- gi/tests.rs
-- read_patch
-- DebugPlugin
-- Field
-- install
+- world_scene
 - debug.rs
 - cli.py
 - detect.py
@@ -104,103 +91,98 @@
 4. `update()` - 23 edges
 5. `_compress_file_locked()` - 21 edges
 6. `Chunk` - 21 edges
-7. `WaterSettings` - 20 edges
-8. `prepare()` - 20 edges
-9. `draw()` - 18 edges
-10. `TerrainCamera` - 18 edges
+7. `Clouds` - 20 edges
+8. `WaterSettings` - 20 edges
+9. `prepare()` - 20 edges
+10. `draw()` - 18 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `generation()` --calls--> `generate()`  [INFERRED]
   benches/generation.rs → src/world/generation.rs
 - `main()` --calls--> `generate()`  [INFERRED]
   benches/generation_memory.rs → src/world/generation.rs
-- `only_water_border_layers_mark_land_cutouts()` --calls--> `build_tileset()`  [INFERRED]
-  src/rendering/tests.rs → src/rendering/atlas.rs
-- `rock_inside_corners_face_outward_and_join_border_shading()` --calls--> `build_tileset()`  [INFERRED]
-  src/rendering/tests.rs → src/rendering/atlas.rs
 - `rendering_heap_baseline()` --calls--> `snapshot_fixture()`  [INFERRED]
   benches/rendering_memory.rs → src/lighting/gi/benchmark.rs
+- `rendering_heap_baseline()` --calls--> `scene_bytes()`  [INFERRED]
+  benches/rendering_memory.rs → src/lighting/gi/gpu.rs
+- `panel()` --calls--> `toggle()`  [INFERRED]
+  src/debug/lighting.rs → src/debug.rs
 
 ## Import Cycles
-- 2-file cycle: `src/lighting.rs -> src/lighting/clouds.rs -> src/lighting.rs`
-- 2-file cycle: `src/world.rs -> src/world/generation.rs -> src/world.rs`
-- 2-file cycle: `src/rendering.rs -> src/rendering/atlas.rs -> src/rendering.rs`
-- 2-file cycle: `src/rendering.rs -> src/rendering/water.rs -> src/rendering.rs`
-- 2-file cycle: `src/rendering.rs -> src/rendering/transitions.rs -> src/rendering.rs`
-- 2-file cycle: `src/rendering/reflection/shadows.rs -> src/rendering/reflection/shadows/assets.rs -> src/rendering/reflection/shadows.rs`
 - 2-file cycle: `src/debug.rs -> src/streaming.rs -> src/debug.rs`
 - 2-file cycle: `src/debug.rs -> src/debug/console.rs -> src/debug.rs`
+- 2-file cycle: `src/rendering.rs -> src/rendering/atlas.rs -> src/rendering.rs`
+- 2-file cycle: `src/rendering.rs -> src/rendering/transitions.rs -> src/rendering.rs`
+- 2-file cycle: `src/rendering.rs -> src/rendering/water.rs -> src/rendering.rs`
+- 2-file cycle: `src/world.rs -> src/world/generation.rs -> src/world.rs`
+- 2-file cycle: `src/rendering/reflection/shadows.rs -> src/rendering/reflection/shadows/assets.rs -> src/rendering/reflection/shadows.rs`
 - 3-file cycle: `src/world.rs -> src/world/generation.rs -> src/world/vegetation.rs -> src/world.rs`
 
-## Communities (83 total, 18 thin omitted)
+## Communities (70 total, 13 thin omitted)
 
-### Community 0 - "update"
-Cohesion: 0.18
-Nodes (5): Proxy, Region, Scene, Shore, update()
+### Community 0 - "wind.rs"
+Cohesion: 0.10
+Nodes (7): EffectWind, Field, FIELD_USAGE, FORMAT, SIZE, Wind, WindSettings
 
 ### Community 1 - "preview.rs"
-Cohesion: 0.21
+Cohesion: 0.19
 Nodes (7): Inspector, draw(), position(), Preview, preview_tracks_only_visible_chunks_and_flips_world_y(), WIDTH, SIDE
 
 ### Community 2 - "particle_baseline.rs"
-Cohesion: 0.13
-Nodes (7): capture(), CHUNKS, percentiles(), Sample, SAMPLE, Site, WARMUP
+Cohesion: 0.09
+Nodes (11): main(), capture(), CHUNKS, install(), percentiles(), Sample, SAMPLE, Scene (+3 more)
 
 ### Community 3 - "debug/lighting.rs"
-Cohesion: 0.25
-Nodes (6): cloud_controls(), controls(), LiveSettings, panel(), shadow_controls(), Lighting
+Cohesion: 0.20
+Nodes (7): cloud_controls(), controls(), LiveSettings, panel(), particle_wind_controls(), shadow_controls(), Lighting
 
-### Community 4 - "streaming.rs"
-Cohesion: 0.15
-Nodes (6): CHUNK_SIZE, CAMERA_LIMIT, CAPACITY, MAX_PENDING, RADIUS, WorldConfig
+### Community 4 - "panel"
+Cohesion: 0.20
+Nodes (3): controls(), panel(), reflection_controls()
 
 ### Community 5 - "rendering/water.rs"
-Cohesion: 0.17
-Nodes (12): HDR, TILE_SIZE, depth_is_clamped_and_independent_of_the_mask(), DEPTH_RANGE, dry_chunks_need_no_image(), FloorMaterial, mask_matches_packed_visibility_and_water_fields_match_across_zero(), pixel() (+4 more)
-
-### Community 6 - "snapshot_fixture"
-Cohesion: 0.21
-Nodes (9): measure(), rendering_heap_baseline(), DOMAINS, snapshot_fixture(), scene_bytes(), chunk_fixture(), rendering_cpu_baseline(), rendering_upload_baseline() (+1 more)
+Cohesion: 0.16
+Nodes (10): TILE_SIZE, depth_is_clamped_and_independent_of_the_mask(), DEPTH_RANGE, dry_chunks_need_no_image(), FloorMaterial, mask_matches_packed_visibility_and_water_fields_match_across_zero(), pixel(), sample() (+2 more)
 
 ### Community 7 - "generation_memory.rs"
 Cohesion: 0.15
 Nodes (8): generation(), ALLOCATOR, main(), measure(), REGION_CHUNKS, region_coordinates(), REGION_SIDE, ALLOCATOR
 
+### Community 8 - "WaterView"
+Cohesion: 0.33
+Nodes (6): WaterView, Composite, Depth, Mask, Normals, Shore
+
 ### Community 9 - "src/lighting.rs"
 Cohesion: 0.14
-Nodes (7): GI_MAPPING, light_data(), LIGHT_TEXELS, LOCAL_HEADER, ShadowMapping, smoothstep(), upload()
+Nodes (10): CelestialLight, extract_sky(), GI_MAPPING, light_data(), LIGHT_TEXELS, LOCAL_HEADER, ShadowMapping, Sky (+2 more)
 
 ### Community 10 - "WorldClock"
-Cohesion: 0.20
+Cohesion: 0.22
 Nodes (7): diffuse_terms_switch_independently_and_preserve_noon(), invalid_clock_edits_and_delta_do_not_advance_time(), light_curves_are_finite_and_continuous_with_normalized_directions(), update_sky(), virtual_time_updates_the_shared_sky_through_midnight_and_pause(), WorldClock, wrap_day()
 
-### Community 11 - "Params"
-Cohesion: 0.18
-Nodes (4): BlockerKind, Rock, Vegetation, Params
-
 ### Community 12 - "world.rs"
-Cohesion: 0.29
-Nodes (6): CHUNK_LIMIT, NOISE_FREQUENCY, SEEDS, STRIDE, VEGETATION_DENSITY, WARP_STRENGTH
+Cohesion: 0.23
+Nodes (7): CHUNK_LIMIT, NOISE_FREQUENCY, SEEDS, STRIDE, Tile, VEGETATION_DENSITY, WARP_STRENGTH
 
 ### Community 13 - "Terrain"
 Cohesion: 0.20
 Nodes (16): bounded_transform_matches_dry_squares_including_the_outer_halo(), fill(), HALO, index(), neighbor_bits_preserve_channels_diagonals_and_concave_banks(), RADIUS, squared(), transform() (+8 more)
 
 ### Community 14 - "drawing.rs"
-Cohesion: 0.09
-Nodes (15): ARG_BYTES, atlas(), BATCHES, draw(), Drawing, ForceDirect, install(), prepare_sprites() (+7 more)
+Cohesion: 0.08
+Nodes (16): ARG_BYTES, atlas(), BATCHES, draw(), Drawing, ForceDirect, install(), prepare_sprites() (+8 more)
 
 ### Community 15 - "world/generation.rs"
 Cohesion: 0.23
 Nodes (6): classify(), generate_with_neighbors(), Ground, populate(), OCTAVES, thresholds_are_lower_inclusive()
 
 ### Community 16 - "reflection.rs"
-Cohesion: 0.11
-Nodes (8): CELL_SIZE, configure(), extract(), Frame, install(), SceneInputs, SPAN, WORDS
+Cohesion: 0.05
+Nodes (21): BlockerKind, Rock, Vegetation, CELL_SIZE, configure(), extract(), Frame, install() (+13 more)
 
-### Community 17 - "ChunkRenderer"
-Cohesion: 0.21
-Nodes (3): ChunkRenderer, load_tileset(), Tileset
+### Community 17 - "atlas.rs"
+Cohesion: 0.09
+Nodes (17): build_tileset(), ChunkRenderer, composite(), load_tileset(), sheet!, oriented_sand_matches_every_authored_border_pixel(), Atlas, layers() (+9 more)
 
 ### Community 18 - "Plant"
 Cohesion: 0.21
@@ -210,12 +192,8 @@ Nodes (10): Plant, Birch, Cactus, Daisy, Fern, Oak, Poppy, Spruce (+2 more)
 Cohesion: 0.40
 Nodes (5): SpriteView, Albedo, Height, Lit, Normals
 
-### Community 20 - "mod.rs"
-Cohesion: 0.20
-Nodes (8): CASCADES, floor(), install_lighting(), install_water(), REFLECTION, SHADOWS, terrain(), water()
-
 ### Community 21 - "local.rs"
-Cohesion: 0.15
+Cohesion: 0.14
 Nodes (7): BLOCKERS, install(), LIMIT, LocalLight, startup_does_not_spawn_demo_lights(), STRIDE, TEXELS
 
 ### Community 22 - "validate.py"
@@ -223,16 +201,16 @@ Cohesion: 0.08
 Nodes (24): benchmark_pair(), count_tokens(), main(), print_table(), count_bullets(), extract_code_blocks(), extract_fenced_spans(), extract_headings() (+16 more)
 
 ### Community 23 - "Clouds"
-Cohesion: 0.19
+Cohesion: 0.22
 Nodes (6): Clouds, CloudView, Composite, Density, SolarTransmission, wind_edits_and_pause_preserve_cloud_displacement()
 
 ### Community 24 - "particles.rs"
-Cohesion: 0.07
-Nodes (14): ARGS_BYTES, COUNT, dispatch_spike(), draw_spike(), install(), mark_view(), Mode, Simulation (+6 more)
+Cohesion: 0.06
+Nodes (15): ARGS_BYTES, COUNT, dispatch_spike(), draw_spike(), HDR, install(), mark_view(), Mode (+7 more)
 
 ### Community 25 - "TerrainMaterial"
-Cohesion: 0.18
-Nodes (4): create_light_map(), extract_sky(), LightMap, TerrainMaterial
+Cohesion: 0.22
+Nodes (3): create_light_map(), LightMap, TerrainMaterial
 
 ### Community 27 - "presentation.rs"
 Cohesion: 0.07
@@ -247,16 +225,16 @@ Cohesion: 0.33
 Nodes (10): generate(), changing_noise_parameters_resamples_a_normalized_field(), changing_seed_changes_elevation_but_reclassifying_preserves_it(), chunk_storage_keeps_one_margin_and_no_per_tile_alignment_gaps(), generation_is_independent_of_order(), padding_matches_neighbors_across_both_axes_at_zero(), plants_respect_terrain_and_spacing_including_chunk_edges(), rejects_input_outside_supported_ranges() (+2 more)
 
 ### Community 31 - "transitions.rs"
-Cohesion: 0.15
+Cohesion: 0.16
 Nodes (13): packed_slopes_use_neighbor_elevations_across_zero(), all_blob_masks_match_the_original_rock_quadrants(), blob(), material(), NEIGHBORS, quadrant(), rock_layer(), sand_border() (+5 more)
 
 ### Community 32 - "simulation.rs"
-Cohesion: 0.06
-Nodes (23): Capacity, .DEFAULT, Clock, dispatch(), Emitter, extract(), Frame, GpuSimulation (+15 more)
+Cohesion: 0.05
+Nodes (25): Capacity, .DEFAULT, Clock, dispatch(), Emitter, extract(), Frame, GpuSimulation (+17 more)
 
 ### Community 34 - "Stream"
-Cohesion: 0.16
-Nodes (4): prepare(), PreparedChunk, Stream, stream_chunks()
+Cohesion: 0.10
+Nodes (10): CHUNK_SIZE, CAMERA_LIMIT, CAPACITY, MAX_PENDING, prepare(), PreparedChunk, RADIUS, Stream (+2 more)
 
 ### Community 35 - "streaming/tests.rs"
 Cohesion: 0.33
@@ -271,71 +249,47 @@ Cohesion: 0.16
 Nodes (3): kib(), MemoryAssets, CHUNK_TILE_TEXTURE
 
 ### Community 39 - "WaterSettings"
-Cohesion: 0.06
-Nodes (21): toggle(), controls(), panel(), reflection_controls(), Mode, Environment, Hardware, Off (+13 more)
+Cohesion: 0.17
+Nodes (6): controls_update_existing_materials_without_changing_textures(), pause_keeps_procedural_phase_across_clock_wrap_and_leaves_atlas_running(), Surface, sync_surface(), WaterSettings, waves_have_distinct_scales_and_join_at_the_global_time_wrap()
 
 ### Community 40 - "rendering_benchmarks.rs"
-Cohesion: 0.18
-Nodes (3): exposed_rock_edges_use_neighbors_across_chunk_boundaries(), worker_mask_matches_terrain_at_negative_coordinates(), RESULT_BYTES
+Cohesion: 0.05
+Nodes (28): measure(), rendering_heap_baseline(), DOMAINS, snapshot_fixture(), scene_bytes(), compare_cascades_to_reference(), diffuse_source(), domain_respects_support_margin_alignment_and_cap() (+20 more)
 
 ### Community 42 - "gi.rs"
-Cohesion: 0.08
-Nodes (9): configure(), domain_size(), Frame, install(), prepare(), world_scene(), Settings, Targets (+1 more)
-
-### Community 43 - "panel"
-Cohesion: 0.20
-Nodes (5): Console, console_keeps_recent_structured_events_and_filters_them(), LogEntry, matches(), panel()
-
-### Community 44 - "atlas.rs"
-Cohesion: 0.56
-Nodes (7): build_tileset(), composite(), sheet!, oriented_sand_matches_every_authored_border_pixel(), layers(), sprite_relief_matches_source_masks_and_world_axes(), plant_layer()
+Cohesion: 0.15
+Nodes (6): configure(), domain_size(), install(), prepare(), Settings, TerrainCamera
 
 ### Community 45 - "compress.py"
 Cohesion: 0.12
 Nodes (12): AnthropicSdkUnavailable, call_anthropic_sdk(), call_claude(), call_claude_cli(), call_codex_cli(), call_openai_compat(), call_opencode_cli(), configured_model() (+4 more)
 
 ### Community 46 - "console.rs"
-Cohesion: 0.18
-Nodes (5): CAPACITY, ConsoleLayer, LogBuffer, MAX_LINE_BYTES, plugin()
-
-### Community 48 - "rendering/tests.rs"
-Cohesion: 0.39
-Nodes (6): both_water_classes_are_hidden_in_the_terrain_pass_without_an_internal_shoreline(), only_water_border_layers_mark_land_cutouts(), rock_inside_corners_face_outward_and_join_border_shading(), rock_quadrants_sample_adjacent_chunks_across_zero(), shorelines_use_land_under_water_and_elevation_hides_plants(), tile_data()
+Cohesion: 0.11
+Nodes (10): CAPACITY, Console, console_keeps_recent_structured_events_and_filters_them(), ConsoleLayer, LogBuffer, LogEntry, matches(), MAX_LINE_BYTES (+2 more)
 
 ### Community 49 - "reflection/gpu.rs"
-Cohesion: 0.15
-Nodes (5): dispatch(), PreparedScene, Tracer, vertices(), offscreen_tree_moves_and_disappears()
-
-### Community 50 - "TerrainCamera"
-Cohesion: 0.25
-Nodes (3): Scene, stage(), TerrainCamera
+Cohesion: 0.07
+Nodes (15): dispatch(), PreparedScene, Tracer, vertices(), Kind, Bank, Birch, Cactus (+7 more)
 
 ### Community 51 - "steps"
 Cohesion: 0.08
 Nodes (24): cargo_features, game, mode, jobs, verify, include, name, on (+16 more)
 
 ### Community 53 - "shadows.rs"
-Cohesion: 0.09
+Cohesion: 0.10
 Nodes (18): field_tracks_motion_edges_and_capacity_without_using_render_depth(), ASSETS, AssetsData, COUNT, Definition, estimate(), masks_keep_cutouts_and_share_only_matching_tree_geometry(), NAMES (+10 more)
 
-### Community 56 - "Kind"
-Cohesion: 0.22
-Nodes (9): Kind, Bank, Birch, Cactus, Fern, Ridge, Rock, Spruce (+1 more)
-
-### Community 57 - "gi/tests.rs"
-Cohesion: 0.50
-Nodes (5): compare_cascades_to_reference(), diffuse_source(), integrate(), reference_blocks_direct_light_and_reflects_color(), reference_scene()
-
 ### Community 64 - "debug.rs"
-Cohesion: 0.12
-Nodes (5): CHUNK_HISTORY, ChunkOverlay, ChunkTimings, draw_chunk_boundaries(), FRAME_HISTORY
+Cohesion: 0.10
+Nodes (6): CHUNK_HISTORY, ChunkOverlay, ChunkTimings, DebugPlugin, draw_chunk_boundaries(), FRAME_HISTORY
 
 ### Community 70 - "cli.py"
-Cohesion: 0.20
+Cohesion: 0.19
 Nodes (7): main(), backup_dir_for(), compress_file(), is_sensitive_path(), legacy_backup_dir_for(), lock_path_for(), _state_base_dir()
 
 ### Community 73 - "detect.py"
-Cohesion: 0.18
+Cohesion: 0.17
 Nodes (6): detect_file_type(), _is_code_line(), is_generated(), _is_json_content(), _is_yaml_content(), should_compress()
 
 ### Community 77 - "_compress_file_locked"
@@ -395,24 +349,24 @@ Cohesion: 0.40
 Nodes (4): interface, default_prompt, display_name, short_description
 
 ## Knowledge Gaps
-- **42 isolated node(s):** `Spike`, `Environment`, `Hardware`, `Off`, `Rock` (+37 more)
-  These have ≤1 connection - possible missing edges. (Counts symbols only; 524 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **18 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **42 isolated node(s):** `Composite`, `Density`, `SolarTransmission`, `Spike`, `Composite` (+37 more)
+  These have ≤1 connection - possible missing edges. (Counts symbols only; 540 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **13 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `TerrainCamera` connect `TerrainCamera` to `update`, `particle_baseline.rs`, `reflection.rs`, `local.rs`, `particles.rs`, `presentation.rs`, `gather`, `Stream`, `gi.rs`, `move_camera`, `panel`, `src/rendering.rs`?**
-  _High betweenness centrality (0.060) - this node is a cross-community bridge._
+- **Why does `TerrainCamera` connect `gi.rs` to `particle_baseline.rs`, `reflection.rs`, `local.rs`, `particles.rs`, `presentation.rs`, `gather`, `Stream`, `move_camera`, `panel`, `src/rendering.rs`?**
+  _High betweenness centrality (0.071) - this node is a cross-community bridge._
 - **Are the 7 inferred relationships involving `Stream` (e.g. with `panel()` and `panel()`) actually correct?**
   _`Stream` has 7 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `Spike`, `Environment`, `Hardware` to the rest of the system?**
+- **What connects `Composite`, `Density`, `SolarTransmission` to the rest of the system?**
   _42 weakly-connected nodes found - possible missing edges._
-- **Should `particle_baseline.rs` be split into smaller, more focused modules?**
-  _Cohesion score 0.1286549707602339 - nodes in this community are weakly interconnected._
-- **Why does `WaterSettings` connect `WaterSettings` to `particle_baseline.rs`, `rendering/water.rs`, `reflection.rs`, `ChunkRenderer`, `local.rs`, `gather`, `TerrainCamera`, `src/rendering.rs`?**
-  _High betweenness centrality (0.041) - this node is a cross-community bridge._
+- **Should `wind.rs` be split into smaller, more focused modules?**
+  _Cohesion score 0.10461538461538461 - nodes in this community are weakly interconnected._
+- **Why does `generate()` connect `generate` to `preview.rs`, `rendering/water.rs`, `generation_memory.rs`, `world.rs`, `world/generation.rs`, `atlas.rs`, `transitions.rs`, `GenerationError`?**
+  _High betweenness centrality (0.035) - this node is a cross-community bridge._
 - **Are the 17 inferred relationships involving `generate()` (e.g. with `generation()` and `main()`) actually correct?**
   _`generate()` has 17 INFERRED edges - model-reasoned connections that need verification._
-- **Should `generation_memory.rs` be split into smaller, more focused modules?**
-  _Cohesion score 0.14705882352941177 - nodes in this community are weakly interconnected._
+- **Should `particle_baseline.rs` be split into smaller, more focused modules?**
+  _Cohesion score 0.09032258064516129 - nodes in this community are weakly interconnected._

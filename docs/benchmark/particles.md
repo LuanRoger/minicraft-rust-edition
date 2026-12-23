@@ -189,3 +189,38 @@ Summing the render-scope medians gives about **17.92 µs indirect vs
 between GPU passes, and CPU submission. Frame intervals remained close to
 the 120 Hz presentation period. This is a sparse demo workload, not a
 dense-particle or cross-adapter result.
+
+## Phase 3 wind comparison
+
+```sh
+cargo build --release --locked --features debug-tools
+for run in 1 2 3; do
+    target/release/minicraft-rust-edition --particles --particle-baseline origin
+    target/release/minicraft-rust-edition --particles --particle-baseline origin --particle-wind-field
+done
+```
+
+Same RTX 5060/Vulkan release setup, camera, seed, 65,536-slot pool, and
+30-second sample protocol as Phase 2. Both routes use compacted indirect
+drawing and default wind settings. The cloud clock is frozen by the
+sampler; particle wind advances normally on the separate simulation
+clock. The texture path stores RG vectors in three 64 × 64
+`Rgba16Float` layers (96 KiB), with spatial filtering and 20 Hz time
+samples. Format support and actual texture writes/sampling were exercised
+on this device. The renderer logs the effective path at startup.
+
+| Scope | Direct median / p95 | Texture median / p95 |
+| --- | ---: | ---: |
+| Whole frame (ms) | 16.659 / 17.033 | 16.656 / 17.102 |
+| Simulation dispatch (µs) | 9.73 / 18.94 | 10.24 / 22.78 |
+| Wind texture generation (µs) | — | 7.17 / 12.29 |
+
+Each cell summarizes three runs as in Phase 2. Texture generation ran
+about 20 times/s; simulation ran at 60 ticks/s, with some ticks grouped
+into one dispatch. Reported GPU diagnostics are asynchronous and can omit
+samples. Observed frame pacing varied between roughly 60 and 120 Hz, so
+these frame intervals are not evidence of a throughput difference.
+**Keep direct evaluation as the default:** sampling did not reduce the
+simulation dispatch median, and it added a separate generation pass.
+These results cover the sparse demo; repeat with dense emitters before
+choosing a wind path for a high-occupancy pool.

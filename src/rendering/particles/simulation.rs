@@ -1,4 +1,5 @@
-use crate::streaming::WorldConfig;
+use super::wind::{Field, Wind, WindSettings};
+use crate::{lighting::Clouds, streaming::WorldConfig};
 use bevy::{
     prelude::*,
     render::{
@@ -18,6 +19,7 @@ const NANOS_PER_SECOND: u128 = 1_000_000_000;
 const MAX_STEPS: usize = 4;
 const WORKGROUP: u32 = 64;
 const RATES: [u32; 2] = [24, 12];
+const TICKS_PER_FIELD_SAMPLE: u32 = 3;
 
 #[derive(Clone, Copy)]
 pub(super) struct Capacity(u32);
@@ -102,7 +104,8 @@ struct Step {
 struct Input {
     step_count: u32,
     seed: u32,
-    wind: Vec2,
+    first_tick: u32,
+    wind: Wind,
     steps: [Step; MAX_STEPS],
 }
 
@@ -117,6 +120,7 @@ struct Clock {
     remainder: u128,
     dropped_ticks: u128,
     paused: bool,
+    tick: u32,
 }
 
 impl Clock {
@@ -169,15 +173,17 @@ impl Simulation {
         if self.seed != Some(seed) {
             self.seed = Some(seed);
             self.clock.remainder = 0;
+            self.clock.tick = 0;
             self.emitters = default();
         }
         let count = self.clock.advance(delta, single_step);
         let mut input = Input {
             step_count: count as u32,
             seed,
-            wind: Vec2::new(5., 3.),
+            first_tick: self.clock.tick,
             ..default()
         };
+        self.clock.tick = self.clock.tick.wrapping_add(count as u32);
         for step in &mut input.steps[..count] {
             for ((emitter, spawn), rate) in
                 self.emitters.iter_mut().zip(&mut step.emitters).zip(RATES)
@@ -196,6 +202,7 @@ pub(super) fn install(app: &mut App, capacity: Capacity) {
         emitters: default(),
         seed: None,
     })
+    .init_resource::<WindSettings>()
     .init_resource::<Frame>()
     .add_systems(PostUpdate, prepare);
     app.sub_app_mut(RenderApp)
@@ -207,6 +214,7 @@ pub(super) fn install(app: &mut App, capacity: Capacity) {
 fn prepare(
     time: Res<Time<Real>>,
     world: Res<WorldConfig>,
+    wind: (Res<WindSettings>, Res<Clouds>),
     keys: Res<ButtonInput<KeyCode>>,
     mut simulation: ResMut<Simulation>,
     mut frame: ResMut<Frame>,
@@ -235,6 +243,7 @@ fn prepare(
         },
         controls && keys.just_pressed(KeyCode::KeyO),
     );
+    frame.input.wind = wind.0.sample(&wind.1);
     frame.serial = frame.serial.wrapping_add(1);
     if dropped == 0 && simulation.clock.dropped_ticks > 0 {
         debug!("Particle simulation reached its {MAX_STEPS}-step frame cap");
@@ -245,19 +254,26 @@ fn extract(frame: Extract<Res<Frame>>, mut output: ResMut<Frame>) {
     *output = **frame;
 }
 
-pub(super) fn shader(device: &RenderDevice) -> ShaderModule {
+fn shader(device: &RenderDevice, use_field: bool) -> ShaderModule {
+    let sampling = if use_field {
+        include_str!("../../shaders/particle_wind_field.wgsl")
+    } else {
+        "fn turbulence(position: vec2<f32>, tick: u32, first_tick: u32, seed: u32) -> vec2<f32> {
+            return world_curl(position, tick, seed);
+        }"
+    };
+    let common = concat!(
+        include_str!("../../shaders/particle_state.wgsl"),
+        "\n",
+        include_str!("../../shaders/particle_wind.wgsl"),
+        "\n",
+        include_str!("../../shaders/particle_simulation.wgsl"),
+    );
     device
         .wgpu_device()
         .create_shader_module(ShaderModuleDescriptor {
             label: Some("particle simulation"),
-            source: ShaderSource::Wgsl(
-                concat!(
-                    include_str!("../../shaders/particle_state.wgsl"),
-                    "\n",
-                    include_str!("../../shaders/particle_simulation.wgsl"),
-                )
-                .into(),
-            ),
+            source: ShaderSource::Wgsl(format!("{common}\n{sampling}").into()),
         })
 }
 
@@ -267,6 +283,7 @@ pub(super) struct GpuSimulation {
     dropped: Buffer,
     pub(super) capacity: Capacity,
     pipeline: ComputePipeline,
+    wind: Option<Field>,
     uniform: UniformBuffer<Input>,
     bindings: Option<BindGroup>,
     seed: Option<u32>,
@@ -276,10 +293,11 @@ pub(super) struct GpuSimulation {
 impl GpuSimulation {
     pub(super) fn new(
         device: &RenderDevice,
-        shader: &ShaderModule,
         capacity: Capacity,
         extra_usage: BufferUsages,
+        use_field: bool,
     ) -> Self {
+        let shader = shader(device, use_field);
         let buffer = |label, size| {
             device.create_buffer(&BufferDescriptor {
                 label: Some(label),
@@ -291,7 +309,7 @@ impl GpuSimulation {
         let pipeline = device.create_compute_pipeline(&RawComputePipelineDescriptor {
             label: Some("particle simulation"),
             layout: None,
-            module: shader,
+            module: &shader,
             entry_point: Some("simulate"),
             compilation_options: default(),
             cache: None,
@@ -304,6 +322,7 @@ impl GpuSimulation {
             ),
             capacity,
             pipeline,
+            wind: use_field.then(|| Field::new(device, &shader)),
             uniform: default(),
             bindings: None,
             seed: None,
@@ -329,17 +348,32 @@ impl GpuSimulation {
         }
         self.uniform.set(input);
         self.uniform.write_buffer(device, queue);
+        let uniform = self
+            .uniform
+            .binding()
+            .expect("particle input uploaded above");
+        if let Some(wind) = &mut self.wind {
+            wind.encode(
+                device,
+                encoder,
+                uniform.clone(),
+                (input.seed, input.first_tick / TICKS_PER_FIELD_SAMPLE),
+                diagnostics,
+            );
+        }
         let bindings = self.bindings.get_or_insert_with(|| {
+            let mut entries = DynamicBindGroupEntries::sequential((
+                self.state.as_entire_binding(),
+                self.dropped.as_entire_binding(),
+                uniform,
+            ));
+            if let Some(wind) = &self.wind {
+                entries = entries.extend_sequential((&wind.view, &wind.sampler));
+            }
             device.create_bind_group(
                 "particle simulation",
                 &self.pipeline.get_bind_group_layout(0).into(),
-                &BindGroupEntries::sequential((
-                    self.state.as_entire_binding(),
-                    self.dropped.as_entire_binding(),
-                    self.uniform
-                        .binding()
-                        .expect("particle input uploaded above"),
-                )),
+                &entries,
             )
         });
         let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor {

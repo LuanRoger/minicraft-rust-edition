@@ -2,6 +2,8 @@ mod atlas;
 mod particles;
 pub mod presentation;
 pub mod reflection;
+#[cfg(feature = "debug-tools")]
+pub(crate) use particles::WindSettings;
 pub(crate) use particles::install as install_particles;
 pub use presentation::TerrainCamera;
 #[cfg(test)]

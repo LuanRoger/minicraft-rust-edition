@@ -1,6 +1,10 @@
 use super::TerrainCamera;
 mod drawing;
 mod simulation;
+mod wind;
+
+#[cfg(feature = "debug-tools")]
+pub(crate) use wind::WindSettings;
 
 use bevy::{
     core_pipeline::{Core2d, Core2dSystems},
@@ -27,12 +31,17 @@ struct ParticleView;
 pub(crate) fn install(app: &mut App) {
     let mut mode = None;
     let mut direct = false;
+    let mut wind_field = false;
     for arg in std::env::args().skip(1) {
         let requested = match arg.as_str() {
             "--particle-spike" => Mode::Spike,
             "--particles" => Mode::Simulation(simulation::Capacity::DEFAULT),
             "--particle-direct" => {
                 direct = true;
+                continue;
+            }
+            "--particle-wind-field" => {
+                wind_field = true;
                 continue;
             }
             _ => {
@@ -52,12 +61,14 @@ pub(crate) fn install(app: &mut App) {
         );
     }
     assert!(
-        !direct || matches!(mode, Some(Mode::Simulation(_))),
-        "--particle-direct requires --particles"
+        !(direct || wind_field) || matches!(mode, Some(Mode::Simulation(_))),
+        "--particle-direct and --particle-wind-field require --particles"
     );
     let Some(mode) = mode else { return };
     if let Mode::Simulation(capacity) = mode {
         simulation::install(app, capacity);
+        app.sub_app_mut(RenderApp)
+            .insert_resource(wind::UseField(wind_field));
         drawing::install(app, direct);
     }
     app.add_plugins(ExtractComponentPlugin::<ParticleView>::default())
@@ -113,6 +124,7 @@ fn setup(
     device: Res<RenderDevice>,
     adapter: Res<RenderAdapter>,
     mode: Res<Mode>,
+    wind_field: Option<Res<wind::UseField>>,
 ) {
     if let Mode::Simulation(capacity) = *mode {
         if !capacity.supported(&device, &adapter) {
@@ -122,9 +134,21 @@ fn setup(
             );
             return;
         }
-        let shader = simulation::shader(&device);
+        let requested_field = wind_field.is_some_and(|field| field.0);
+        let use_field = requested_field && wind::Field::supported(&device, &adapter);
+        if requested_field && !use_field {
+            warn!("Particle wind texture unavailable; using direct curl noise");
+        }
+        info!(
+            "Particle wind mode: {}",
+            if use_field {
+                "shared texture"
+            } else {
+                "direct curl noise"
+            }
+        );
         let simulation =
-            simulation::GpuSimulation::new(&device, &shader, capacity, BufferUsages::empty());
+            simulation::GpuSimulation::new(&device, capacity, BufferUsages::empty(), use_field);
         commands.insert_resource(simulation);
         return;
     }

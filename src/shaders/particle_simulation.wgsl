@@ -12,7 +12,8 @@ struct Step {
 struct Input {
     step_count: u32,
     seed: u32,
-    wind: vec2<f32>,
+    first_tick: u32,
+    @align(16) wind: Wind,
     steps: array<Step, 4>,
 }
 
@@ -26,13 +27,6 @@ struct SpawnLosses {
 @group(0) @binding(2) var<uniform> input: Input;
 
 const DT: f32 = 1.0 / 60.0;
-
-fn mix_bits(bits: u32) -> u32 {
-    var x = bits;
-    x = (x ^ (x >> 16u)) * 0x7feb352du;
-    x = (x ^ (x >> 15u)) * 0x846ca68bu;
-    return x ^ (x >> 16u);
-}
 
 fn random(seed: u32, lane: u32) -> f32 {
     return f32(mix_bits(seed ^ lane) >> 8u) * (1.0 / 16777216.0);
@@ -83,9 +77,15 @@ fn simulate(@builtin(global_invocation_id) invocation: vec3<u32>) {
             if particle.age >= particle.lifetime {
                 particle.lifetime = 0.0;
             } else {
-                particle.velocity += (input.wind - particle.velocity) * (1.0 - exp(-2.0 * DT));
+                let response = input.wind.effects[effect];
+                let flow = target_wind(particle, input.first_tick + step, input.first_tick, input.seed, input.wind, response);
+                particle.velocity += (flow - particle.velocity) * (1.0 - exp(-response.drag * DT));
                 particle.position += particle.velocity * DT;
-                particle.vertical_velocity += select(-4.0, -0.5, effect == 1u) * DT;
+                particle.vertical_velocity = clamp(
+                    particle.vertical_velocity - response.gravity * DT,
+                    -response.terminal_speed,
+                    response.terminal_speed,
+                );
                 particle.height += particle.vertical_velocity * DT;
                 particle.rotation += particle.angular_velocity * DT;
             }

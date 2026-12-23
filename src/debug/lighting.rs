@@ -1,5 +1,6 @@
 use super::{EguiContexts, egui, toggle};
 use crate::lighting::{gi, local};
+use crate::rendering::WindSettings;
 use bevy::{ecs::system::SystemParam, prelude::*};
 
 #[derive(SystemParam)]
@@ -9,6 +10,7 @@ pub(super) struct LiveSettings<'w> {
     sky: Res<'w, Sky>,
     lighting: ResMut<'w, Lighting>,
     clouds: ResMut<'w, Clouds>,
+    particle_wind: Option<ResMut<'w, WindSettings>>,
     shadows: ResMut<'w, Settings>,
     local: ResMut<'w, local::Settings>,
     field: Res<'w, local::Field>,
@@ -31,6 +33,7 @@ pub(super) fn panel(
         sky,
         mut lighting,
         mut clouds,
+        particle_wind,
         mut shadows,
         mut local,
         field,
@@ -57,6 +60,11 @@ pub(super) fn panel(
                 cloud_controls(ui, &mut next);
                 clouds.set_if_neq(next);
             });
+            if let Some(mut wind) = particle_wind {
+                ui.collapsing("Particle wind · live", |ui| {
+                    particle_wind_controls(ui, &mut wind)
+                });
+            }
             ui.separator();
             ui.vertical(|ui| {
                 ui.heading("Local lights · live");
@@ -311,4 +319,23 @@ pub(super) fn cloud_controls(ui: &mut egui::Ui, clouds: &mut Clouds) {
             ui.selectable_value(&mut clouds.view, view, label);
         }
     });
+}
+
+fn particle_wind_controls(ui: &mut egui::Ui, wind: &mut WindSettings) {
+    ui.label("Uses the cloud wind direction and speed settings.");
+    ui.add(egui::Slider::new(&mut wind.ground_scale, 0.0..=1.0).text("Ground wind ×"));
+    ui.add(egui::Slider::new(&mut wind.altitude_gain, 0.0..=1.5).text("Altitude gain"));
+    ui.add(egui::Slider::new(&mut wind.gust, 0.0..=1.0).text("Gust strength"));
+    for (name, effect) in ["Cutouts", "Dust and sparks"]
+        .into_iter()
+        .zip(&mut wind.effects)
+    {
+        ui.label(name);
+        ui.add(egui::Slider::new(&mut effect.drag, 0.0..=6.0).text("Drag (1/s)"));
+        ui.add(egui::Slider::new(&mut effect.turbulence, 0.0..=32.0).text("Turbulence (px/s)"));
+        ui.add(egui::Slider::new(&mut effect.gravity, 0.0..=32.0).text("Gravity (px/s²)"));
+        ui.add(
+            egui::Slider::new(&mut effect.terminal_speed, 0.0..=40.0).text("Terminal speed (px/s)"),
+        );
+    }
 }

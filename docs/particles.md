@@ -150,13 +150,36 @@ cargo test --locked gpu_compacts_finalizes_and_resets_per_view -- --ignored
 
 ## 5. Phase 3 — Shared wind and turbulence
 
-- [ ] **Reuse the environmental wind state.** Derive ground-level wind from the existing cloud/environment configuration when appropriate. Keep altitude-dependent multipliers and gusts configurable; cloud advection speed need not equal leaf velocity.
-- [ ] **Implement world-space turbulence.** Start with two smoothly varying noise scales. Use a scalar noise potential N and a two-dimensional curl field `v = (dN/dy, -dN/dx)`. Evaluate derivatives analytically if the noise implementation supports them, or use central differences with a documented epsilon. This creates a divergence-free continuous field in the ideal derivative model; discrete sampling is approximate.
-- [ ] **Avoid recognizable repeating motion.** Advect noise slowly in time, combine independent scales and vary particle response rather than giving each particle an unrelated random direction every frame. Avoid repeating oval patterns similar to those previously observed in the water shader.
-- [ ] **Compare direct evaluation with a shared GPU field.** Initially evaluate noise per particle. As an alternative, generate a low-resolution RG vector texture in compute, update at 15–30 Hz and interpolate during simulation. Test format/filtering support. Anchor the field in world space; if camera-centered, include a margin and preserve overlap during movement. Do not restart its phase on chunk load.
-- [ ] **Expose wind response per effect.** Configure drag, turbulence amplitude, gravity and terminal speed. Use smooth gust envelopes and bounded forces to avoid numerical instability.
+- [x] **Reuse the environmental wind state.** Derive ground-level wind from the existing cloud/environment configuration when appropriate. Keep altitude-dependent multipliers and gusts configurable; cloud advection speed need not equal leaf velocity.
+- [x] **Implement world-space turbulence.** Start with two smoothly varying noise scales. Use a scalar noise potential N and a two-dimensional curl field `v = (dN/dy, -dN/dx)`. Evaluate derivatives analytically if the noise implementation supports them, or use central differences with a documented epsilon. This creates a divergence-free continuous field in the ideal derivative model; discrete sampling is approximate.
+- [x] **Avoid recognizable repeating motion.** Advect noise slowly in time, combine independent scales and vary particle response rather than giving each particle an unrelated random direction every frame. Avoid repeating oval patterns similar to those previously observed in the water shader.
+- [x] **Compare direct evaluation with a shared GPU field.** Initially evaluate noise per particle. As an alternative, generate a low-resolution RG vector texture in compute, update at 15–30 Hz and interpolate during simulation. Test format/filtering support. Anchor the field in world space; if camera-centered, include a margin and preserve overlap during movement. Do not restart its phase on chunk load.
+- [x] **Expose wind response per effect.** Configure drag, turbulence amplitude, gravity and terminal speed. Use smooth gust envelopes and bounded forces to avoid numerical instability.
 
 Acceptance: neighboring particles respond coherently to wind but follow varied trajectories. Camera movement and chunk boundaries do not change the wind at a fixed world position and time.
+
+`--particles` evaluates curl directly. It uses analytical derivatives of
+two independently seeded, quintic-interpolated scalar potentials with 112 px
+and 43 px wavelengths. The potentials advect in different directions on the
+fixed particle clock. Stable per-particle sensitivity, smooth gusts, and
+different effect responses vary trajectories without randomizing direction
+every frame. Moving the camera or loading chunks does not change the field.
+Pausing or stepping particles also pauses or steps turbulence.
+
+Ground velocity defaults to 65% of the configured cloud wind vector.
+Cloud displacement, pause, and celestial playback speed do not drive
+particle wind. With `debug-tools`, **F6 → Particle wind** exposes live
+ground scale, altitude gain, gust strength, and each emitter group's drag,
+turbulence, gravity and terminal speed. Target horizontal wind is capped
+at 48 px/s; vertical velocity is clamped to each effect's terminal speed.
+
+`--particle-wind-field` opts into the comparison path. It caches 20 Hz
+samples of the same field in a world-origin-aligned 64 × 64 texture array,
+using RG channels of filterable, storage-capable `Rgba16Float`. Three time
+slices cover a four-tick catch-up frame. It interpolates in space and time
+and blends back to direct evaluation before the texture edge. Devices
+without the required format/limits fall back to direct evaluation. See the
+[wind comparison](benchmark/particles.md#phase-3-wind-comparison).
 
 ## 6. Phase 4 — Environmental emission and streaming
 
