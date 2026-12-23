@@ -3,8 +3,8 @@ use super::*;
 #[test]
 fn capacity_and_shader_layout() {
     assert_eq!(Particle::SHADER_SIZE.get(), 64);
-    assert_eq!(Spawn::SHADER_SIZE.get(), 16);
-    assert_eq!(Input::SHADER_SIZE.get(), 192);
+    assert_eq!(Spawn::SHADER_SIZE.get(), 48);
+    assert_eq!(Input::SHADER_SIZE.get(), 656);
     Input::assert_uniform_compat();
     assert_eq!(Capacity::DEFAULT.bytes(), 4 * 1024 * 1024);
     assert_eq!(Capacity::DEFAULT.groups(), 1024);
@@ -45,36 +45,42 @@ fn ground_wind_uses_cloud_direction_without_cloud_displacement_or_clock() {
 
 #[test]
 fn emission_depends_on_ticks_not_frame_grouping_and_restarts_on_new_seed() {
+    let settings = crate::world::Settings::default();
+    let chunk = crate::world::generate(&settings, 0, 0).unwrap();
+    let sites = Sites::new(&chunk, IVec2::ZERO, 42, 1);
+    let pages = Pages::collect(std::iter::once(&sites), 1);
+    let bounds = Rect::new(-1024., -1024., 1024., 1024.);
     let run = |frame_ms: u64| {
         let mut sim = Simulation {
             capacity: Capacity(6),
             clock: default(),
-            emitters: default(),
-            seed: None,
+            cursors: default(),
+            world: None,
         };
         let mut requests = Vec::new();
-        for _ in 0..1000 / frame_ms {
-            let input = sim.advance(42, Duration::from_millis(frame_ms), false);
+        for _ in 0..3000 / frame_ms {
+            let mut input = sim.advance(42, 1, Duration::from_millis(frame_ms), false);
+            sim.emit(&mut input, &pages, bounds, 1.);
             assert_eq!(input.first_tick + input.step_count, sim.clock.tick);
             for step in &input.steps[..input.step_count as usize] {
                 requests.extend(step.emitters.iter().enumerate().filter_map(|(id, req)| {
-                    (req.count != 0).then_some((id, req.cursor, req.sequence_low))
+                    (req.count != 0).then_some((id, req.cursor, req.sites))
                 }));
             }
         }
         assert_eq!(sim.clock.dropped_ticks, 0);
-        assert_eq!(sim.clock.tick, 60);
-        assert_eq!(sim.emitters[0].sequence, 24);
-        assert_eq!(sim.emitters[1].sequence, 12);
-        assert!(requests.contains(&(0, 0, 3)));
+        assert_eq!(sim.clock.tick, 180);
+        assert!(!requests.is_empty());
 
         sim.clock.paused = true;
-        assert_eq!(sim.advance(7, Duration::from_secs(2), false).step_count, 0);
+        assert_eq!(
+            sim.advance(7, 2, Duration::from_secs(2), false).step_count,
+            0
+        );
         for _ in 0..3 {
-            sim.advance(7, Duration::ZERO, true);
+            sim.advance(7, 2, Duration::ZERO, true);
         }
-        assert_eq!(sim.emitters[0].sequence, 1);
-        assert_eq!(sim.emitters[1].sequence, 0);
+        assert_eq!(sim.cursors, [0; STYLES]);
         assert_eq!(sim.clock.tick, 3);
         requests
     };
@@ -100,6 +106,15 @@ fn gpu_spawns_moves_pauses_expires_and_reuses_slots() {
     let capacity = Capacity(6);
     assert!(capacity.supported(&device, &adapter));
     let mut gpu = GpuSimulation::new(&device, capacity, BufferUsages::COPY_SRC, false);
+    let mut records = Vec::new();
+    for id in 1u32..=3 {
+        records.extend((-135.0f32).to_le_bytes());
+        records.extend(48.0f32.to_le_bytes());
+        records.extend(u64::from(id).to_le_bytes());
+        records.extend(44.0f32.to_le_bytes());
+        records.extend(6.0f32.to_le_bytes());
+    }
+    queue.write_buffer(&gpu.sites.buffer, 0, &records);
     let bytes = capacity.bytes() + gpu.dropped.size();
     let readback = device.create_buffer(&BufferDescriptor {
         label: Some("test particle readback"),
@@ -154,14 +169,14 @@ fn gpu_spawns_moves_pauses_expires_and_reuses_slots() {
     let step = |step_count| Input {
         step_count,
         seed: 42,
+        region: Vec4::new(-512., -512., 512., 512.),
         ..default()
     };
     let mut spawn = step(1);
     spawn.steps[0].emitters[0] = Spawn {
         count: 5,
         cursor: 2,
-        sequence_low: u32::MAX,
-        ..default()
+        sites: [UVec4::new(0, 1, 2, 0), UVec4::ZERO],
     };
     spawn.steps[0].emitters[1].count = 1;
     let born = frame(spawn, true);
@@ -170,13 +185,15 @@ fn gpu_spawns_moves_pauses_expires_and_reuses_slots() {
     assert_eq!(born[4 * stride + lifetime], 0);
     assert_ne!(born[seed], born[2 * stride + seed]);
     assert_ne!(born[seed], born[3 * stride + seed]);
-    assert_eq!(&born[6 * stride..], &[0, 2, 0, 0]);
+    assert!((f32::from_bits(born[0]) + 135.).abs() <= 6.);
+    assert!((28.5..=44.).contains(&f32::from_bits(born[4])));
+    assert_eq!(&born[6 * stride..], &[0, 2, 0, 0, 0, 0]);
     assert_eq!(frame(step(0), true), born);
 
     let moved = frame(spawn, true);
     assert_ne!(&moved[..2], &born[..2]);
     assert_eq!(moved[seed], born[seed]);
-    assert_eq!(&moved[6 * stride..], &[3, 4, 1, 0]);
+    assert_eq!(&moved[6 * stride..], &[3, 4, 1, 0, 0, 0]);
     for _ in 0..53 {
         frame(step(4), false);
     }
@@ -186,12 +203,29 @@ fn gpu_spawns_moves_pauses_expires_and_reuses_slots() {
 
     spawn.steps[0].emitters[0] = Spawn {
         count: 1,
-        sequence_low: 17,
         ..default()
     };
+    spawn.first_tick = 217;
     let reused = frame(spawn, true);
     assert!(f32::from_bits(reused[lifetime]) > 0.);
     assert_ne!(reused[seed], born[seed]);
+    let distant = frame(
+        Input {
+            region: Vec4::splat(2048.),
+            ..step(1)
+        },
+        true,
+    );
+    assert_eq!(distant[lifetime], 0);
+    assert!(f32::from_bits(frame(spawn, true)[lifetime]) > 0.);
+    let regenerated = frame(
+        Input {
+            revision: 1,
+            ..step(0)
+        },
+        true,
+    );
+    assert!(regenerated.iter().all(|&word| word == 0));
     let reset = frame(
         Input {
             seed: 7,
@@ -270,6 +304,7 @@ fn gpu_wind_is_coherent_bounded_and_stable_across_frame_grouping() {
                     first_tick,
                     step_count,
                     wind,
+                    region: Vec4::new(-512., -512., 512., 512.),
                     ..default()
                 },
                 None,

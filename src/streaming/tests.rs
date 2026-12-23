@@ -50,7 +50,12 @@ fn streaming_app() -> (App, Entity) {
 #[test]
 fn crossing_zero_unloads_chunks_and_regeneration_rejects_old_results() {
     let (mut app, camera) = streaming_app();
+    app.init_resource::<rendering::ParticleEmission>();
     update_until(&mut app, |_, stream| stream.loaded.len() == CAPACITY);
+    let stream = app.world().resource::<Stream>();
+    let revision = stream.revision;
+    let retained = stream.loaded[&IVec2::ZERO].0;
+    assert!(app.world().get::<rendering::Sites>(retained).is_some());
     let retired = app.world().resource::<Stream>().loaded[&IVec2::new(2, 0)].0;
     // A camera move within this chunk must leave the settled region untouched.
     app.world_mut()
@@ -75,6 +80,8 @@ fn crossing_zero_unloads_chunks_and_regeneration_rejects_old_results() {
     assert!(app.world().get_entity(retired).is_err());
     let stream = app.world().resource::<Stream>();
     assert_eq!(stream.loaded.len(), 20);
+    assert_eq!(stream.revision, revision);
+    assert_eq!(stream.loaded[&IVec2::ZERO].0, retained);
     assert_eq!(stream.pending.len(), MAX_PENDING);
     assert!(stream.pending.keys().all(|p| p.x == -3));
     let generated_before = stream.generated;
@@ -98,6 +105,7 @@ fn crossing_zero_unloads_chunks_and_regeneration_rejects_old_results() {
     app.update();
     let stream = app.world().resource::<Stream>();
     assert_eq!(stream.generated, generated_before);
+    assert_ne!(stream.revision, revision);
     assert!(stream.loaded.is_empty());
     assert!(
         previous_entities
@@ -112,6 +120,7 @@ fn crossing_zero_unloads_chunks_and_regeneration_rejects_old_results() {
     for y in -RADIUS..=RADIUS {
         for x in -RADIUS - 1..=RADIUS - 1 {
             let (entity, chunk) = &stream.loaded[&IVec2::new(x, y)];
+            assert!(app.world().get::<rendering::Sites>(*entity).is_none());
             assert_eq!(*chunk, world::generate(&settings, x, y).unwrap());
             assert!(
                 app.world()

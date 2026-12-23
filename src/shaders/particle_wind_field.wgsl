@@ -1,6 +1,6 @@
-@group(0) @binding(3) var wind_samples: texture_2d_array<f32>;
-@group(0) @binding(4) var wind_sampler: sampler;
-@group(0) @binding(5) var wind_output: texture_storage_2d_array<rgba16float, write>;
+@group(0) @binding(4) var wind_samples: texture_2d_array<f32>;
+@group(0) @binding(5) var wind_sampler: sampler;
+@group(0) @binding(6) var wind_output: texture_storage_2d_array<rgba16float, write>;
 
 const WIND_TICKS = 3u;
 const GRID_SPACING = 8.0;

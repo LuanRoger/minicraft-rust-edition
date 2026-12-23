@@ -1,5 +1,7 @@
 use super::TerrainCamera;
 mod drawing;
+mod emission;
+pub(crate) use emission::{ParticleEmission, Sites};
 mod simulation;
 mod wind;
 

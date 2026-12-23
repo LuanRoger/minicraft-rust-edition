@@ -87,15 +87,15 @@ cargo run --release --locked --features debug-tools -- --particles=64
 cargo test --locked gpu_spawns_moves_pauses_expires_and_reuses_slots -- --ignored
 ```
 
-Two fixed emitters near the origin draw orange and cyan quads. **P** pauses
+Phase 4 replaces the fixed demo emitters with streamed sites. **P** pauses
 or resumes simulation; **O** advances one 1/60 s tick while paused. The pause
 log includes cumulative simulation time dropped by the four-tick frame cap.
 Capacity defaults to 65,536 slots (4 MiB of particle state); an even capacity
 from 2 to 262,144 can be set at launch. Unsupported devices log that the
 simulation is off. The Phase 0 `--particle-spike` flag remains available.
 
-Each emitter owns half of the pool. The CPU submits counts with fractional
-carry and a per-emitter sequence. One GPU invocation owns each slot for all
+The original demo used two emitter rings. Phase 4 partitions them by
+effect and submits staggered fixed-tick requests. One GPU invocation owns each slot for all
 substeps in a frame: it retires expired records and handles its share of the
 ring request. Requests to occupied slots are dropped; requests larger than
 an effect's budget are truncated. Separate GPU counters track both cases
@@ -126,8 +126,8 @@ the fallback on compute devices without the required indirect/storage support.
 See the [Phase 2 renderer comparison](benchmark/particles.md#phase-2-renderer-comparison).
 
 The demo uses one nearest-sampled texture array of original masks. A fixed
-style table maps the first emitter to cutouts and alternates the second
-emitter's slots between translucent and additive sprites. Each batch has
+style table maps the first half of the pool to cutouts and alternates
+the remaining slots between translucent and additive sprites. Each batch has
 one atlas layer and uses Bevy's existing 2D depth attachment. Cutouts write
 depth; the blended batches only test depth. All three draw above the flat
 terrain/water mesh. Height-aware canopy occlusion is still Phase 5.
@@ -183,14 +183,38 @@ without the required format/limits fall back to direct evaluation. See the
 
 ## 6. Phase 4 — Environmental emission and streaming
 
-- [ ] **Extract emission sites from existing chunk data.** Use tree positions and canopy dimensions for leaves, vegetation/terrain classification for pollen and dust, and suitable vegetation near water for fireflies. Avoid creating an ECS entity per particle or per tree emitter when a packed chunk buffer suffices.
-- [ ] **Define stable emitter identity.** Derive IDs from world seed, global object coordinates, asset variant and effect type. Include a world-generation revision so stale asynchronous results cannot emit into a regenerated world.
-- [ ] **Upload only changed emitter data.** Maintain bounded GPU emitter tables or region ranges. Reuse chunk load/unload notifications. Retire emitter records safely when chunks unload; already spawned particles may finish their lifetime if inside the simulation region.
-- [ ] **Separate simulation and visibility regions.** Use a camera-adjacent active region with a guard band based on maximum expected travel distance and lifetime. Add hysteresis to avoid churn. Offscreen particles can remain alive inside this region; visible culling must not reset their state.
-- [ ] **Control density and spawn budgets.** Define rates in particles per second per emitter or per world area. Apply deterministic sampling, effect budgets and time-of-day envelopes. Avoid emitting all particles at once when a chunk loads; stagger initial phases or warm up a bounded subset.
-- [ ] **Implement regeneration behavior.** On seed change, invalidate old emitter requests, clear or retire incompatible particles, reset relevant counters and rebuild only affected resources. Ordinary camera motion must not trigger a global reset.
+- [x] **Extract emission sites from existing chunk data.** Use tree positions and canopy dimensions for leaves, vegetation/terrain classification for pollen and dust, and suitable vegetation near water for fireflies. Avoid creating an ECS entity per particle or per tree emitter when a packed chunk buffer suffices.
+- [x] **Define stable emitter identity.** Derive IDs from world seed, global object coordinates, asset variant and effect type. Include a world-generation revision so stale asynchronous results cannot emit into a regenerated world.
+- [x] **Upload only changed emitter data.** Maintain bounded GPU emitter tables or region ranges. Reuse chunk load/unload notifications. Retire emitter records safely when chunks unload; already spawned particles may finish their lifetime if inside the simulation region.
+- [x] **Separate simulation and visibility regions.** Use a camera-adjacent active region with a guard band based on maximum expected travel distance and lifetime. Add hysteresis to avoid churn. Offscreen particles can remain alive inside this region; visible culling must not reset their state.
+- [x] **Control density and spawn budgets.** Define rates in particles per second per emitter or per world area. Apply deterministic sampling, effect budgets and time-of-day envelopes. Avoid emitting all particles at once when a chunk loads; stagger initial phases or warm up a bounded subset.
+- [x] **Implement regeneration behavior.** On seed change, invalidate old emitter requests, clear or retire incompatible particles, reset relevant counters and rebuild only affected resources. Ordinary camera motion must not trigger a global reset.
 
 Acceptance: moving through a dense forest does not produce sudden bursts, missing regions or persistent particles from a previous world. Emission density remains stable across frame rates.
+
+`--particles` samples the actual streamed terrain. The current cutout,
+translucent and additive sprites exercise the three site types; the finished
+leaf, pollen and firefly behaviors are Phase 7. Chunk workers select one
+representative per 8 × 8 tile cell per style using a 64-bit ID derived from
+signed global tile coordinates, seed, generation revision, variant and style.
+Tree sites use the shadow proxy's 6 px radius and 44 px height. Vegetation
+and sand supply dust sites; grass next to water supplies night sites.
+
+Each chunk owns a page of up to 192 records, indexed by Euclidean modulo
+of the resident square's width. The 25 pages use 115,200 bytes on the GPU.
+Only new pages upload; unloaded pages immediately stop issuing requests.
+Live records contain their own state, so reusing a page cannot redirect them.
+World changes reset the simulation even while paused. Elevation view
+suppresses emission, and the default game skips site extraction entirely.
+
+Each site gets a stable phase in a three-second cycle. At its tick a seeded
+sample accepts 55% of canopy requests, 15–85% of dust requests from night
+to day, and up to 80% of shoreline requests at night (zero in daylight).
+There is no backlog on load. Each style can submit eight sites per tick.
+Cutouts own half the slots and the other styles split the remainder.
+The active bounds follow the logical viewport with 64 px hysteresis and a
+256 px travel margin; an additional 192 px allows existing particles to
+drift before retirement. Visibility culling alone never resets state.
 
 ## 7. Phase 5 — Pixel-perfect presentation and depth
 

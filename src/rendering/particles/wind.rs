@@ -156,7 +156,7 @@ impl Field {
                         resource: uniform,
                     },
                     BindGroupEntry {
-                        binding: 5,
+                        binding: 6,
                         resource: BindingResource::TextureView(&self.view),
                     },
                 ],

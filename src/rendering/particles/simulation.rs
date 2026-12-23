@@ -1,5 +1,10 @@
+use super::emission::{Pages, ParticleEmission, STYLES, Sites, Table};
 use super::wind::{Field, Wind, WindSettings};
-use crate::{lighting::Clouds, streaming::WorldConfig};
+use crate::{
+    lighting::{Clouds, Sky},
+    rendering::TerrainCamera,
+    streaming::{Stream, WorldConfig},
+};
 use bevy::{
     prelude::*,
     render::{
@@ -18,7 +23,6 @@ const HZ: u32 = 60;
 const NANOS_PER_SECOND: u128 = 1_000_000_000;
 const MAX_STEPS: usize = 4;
 const WORKGROUP: u32 = 64;
-const RATES: [u32; 2] = [24, 12];
 const TICKS_PER_FIELD_SAMPLE: u32 = 3;
 
 #[derive(Clone, Copy)]
@@ -43,8 +47,9 @@ impl Capacity {
         self.0
     }
 
-    fn slots_per_effect(self) -> u32 {
-        self.0 / RATES.len() as u32
+    fn budgets(self) -> [u32; STYLES] {
+        let half = self.0 / 2;
+        [half, half.div_ceil(2), half / 2]
     }
 
     pub(super) fn groups(self) -> u32 {
@@ -61,9 +66,9 @@ impl Capacity {
             .get_downlevel_capabilities()
             .flags
             .contains(DownlevelFlags::COMPUTE_SHADERS | DownlevelFlags::VERTEX_STORAGE)
-            && limits.max_storage_buffers_per_shader_stage >= 2
-            && limits.max_storage_buffer_binding_size >= self.bytes()
-            && limits.max_buffer_size >= self.bytes()
+            && limits.max_storage_buffers_per_shader_stage >= 3
+            && limits.max_storage_buffer_binding_size >= self.bytes().max(Table::BYTES)
+            && limits.max_buffer_size >= self.bytes().max(Table::BYTES)
             && limits.max_uniform_buffer_binding_size >= Input::SHADER_SIZE.get()
             && limits.max_compute_workgroups_per_dimension >= self.groups()
             && limits.max_compute_invocations_per_workgroup >= WORKGROUP
@@ -91,13 +96,12 @@ struct Particle {
 struct Spawn {
     count: u32,
     cursor: u32,
-    sequence_low: u32,
-    sequence_high: u32,
+    sites: [UVec4; 2],
 }
 
 #[derive(Clone, Copy, Default, ShaderType)]
 struct Step {
-    emitters: [Spawn; RATES.len()],
+    emitters: [Spawn; STYLES],
 }
 
 #[derive(Clone, Copy, Default, ShaderType)]
@@ -105,14 +109,17 @@ struct Input {
     step_count: u32,
     seed: u32,
     first_tick: u32,
+    revision: u32,
     wind: Wind,
+    region: Vec4,
     steps: [Step; MAX_STEPS],
 }
 
-#[derive(Resource, Clone, Copy, Default)]
+#[derive(Resource, Clone, Default)]
 struct Frame {
     serial: u64,
     input: Input,
+    pages: Pages,
 }
 
 #[derive(Default)]
@@ -138,60 +145,62 @@ impl Clock {
     }
 }
 
-#[derive(Default)]
-struct Emitter {
-    carry: u32,
-    sequence: u64,
-}
-
-impl Emitter {
-    fn request(&mut self, rate: u32, slots: u32) -> Spawn {
-        self.carry += rate;
-        let count = self.carry / HZ;
-        self.carry %= HZ;
-        let sequence = self.sequence;
-        self.sequence = sequence.wrapping_add(u64::from(count));
-        Spawn {
-            count,
-            cursor: (sequence % u64::from(slots)) as u32,
-            sequence_low: sequence as u32,
-            sequence_high: (sequence >> 32) as u32,
-        }
-    }
-}
-
 #[derive(Resource)]
 struct Simulation {
     capacity: Capacity,
     clock: Clock,
-    emitters: [Emitter; RATES.len()],
-    seed: Option<u32>,
+    cursors: [u32; STYLES],
+    world: Option<(u32, u32)>,
 }
 
 impl Simulation {
-    fn advance(&mut self, seed: u32, delta: Duration, single_step: bool) -> Input {
-        if self.seed != Some(seed) {
-            self.seed = Some(seed);
+    fn advance(&mut self, seed: u32, revision: u32, delta: Duration, single_step: bool) -> Input {
+        if self.world != Some((seed, revision)) {
+            self.world = Some((seed, revision));
             self.clock.remainder = 0;
             self.clock.tick = 0;
-            self.emitters = default();
+            self.cursors = default();
         }
         let count = self.clock.advance(delta, single_step);
-        let mut input = Input {
+        let input = Input {
             step_count: count as u32,
             seed,
+            revision,
             first_tick: self.clock.tick,
             ..default()
         };
         self.clock.tick = self.clock.tick.wrapping_add(count as u32);
-        for step in &mut input.steps[..count] {
-            for ((emitter, spawn), rate) in
-                self.emitters.iter_mut().zip(&mut step.emitters).zip(RATES)
+        input
+    }
+
+    fn emit(&mut self, input: &mut Input, pages: &Pages, bounds: Rect, sun: f32) {
+        let budgets = self.capacity.budgets();
+        for (i, step) in input
+            .steps
+            .iter_mut()
+            .take(input.step_count as usize)
+            .enumerate()
+        {
+            pages.requests(
+                input.first_tick.wrapping_add(i as u32),
+                bounds,
+                sun,
+                |style, site| {
+                    let request = &mut step.emitters[style];
+                    let index = request.count as usize;
+                    if index < 8 {
+                        request.sites[index / 4][index % 4] = site;
+                    }
+                    request.count += 1;
+                },
+            );
+            for ((spawn, cursor), budget) in
+                step.emitters.iter_mut().zip(&mut self.cursors).zip(budgets)
             {
-                *spawn = emitter.request(rate, self.capacity.slots_per_effect());
+                spawn.cursor = *cursor;
+                *cursor = (*cursor + spawn.count.min(8)) % budget.max(1);
             }
         }
-        input
     }
 }
 
@@ -199,12 +208,16 @@ pub(super) fn install(app: &mut App, capacity: Capacity) {
     app.insert_resource(Simulation {
         capacity,
         clock: default(),
-        emitters: default(),
-        seed: None,
+        cursors: default(),
+        world: None,
     })
     .init_resource::<WindSettings>()
+    .init_resource::<ParticleEmission>()
     .init_resource::<Frame>()
-    .add_systems(PostUpdate, prepare);
+    .add_systems(
+        PostUpdate,
+        (prepare, emit.after(crate::lighting::update_sky)).chain(),
+    );
     app.sub_app_mut(RenderApp)
         .init_resource::<Frame>()
         .add_systems(ExtractSchedule, extract)
@@ -213,7 +226,7 @@ pub(super) fn install(app: &mut App, capacity: Capacity) {
 
 fn prepare(
     time: Res<Time<Real>>,
-    world: Res<WorldConfig>,
+    world: (Res<WorldConfig>, Res<Stream>),
     wind: (Res<WindSettings>, Res<Clouds>),
     keys: Res<ButtonInput<KeyCode>>,
     mut simulation: ResMut<Simulation>,
@@ -235,7 +248,8 @@ fn prepare(
     }
     let dropped = simulation.clock.dropped_ticks;
     frame.input = simulation.advance(
-        world.settings.seed as u32,
+        world.0.settings.seed as u32,
+        world.1.revision,
         if toggle_pause {
             Duration::ZERO
         } else {
@@ -250,8 +264,27 @@ fn prepare(
     }
 }
 
+fn emit(
+    mut simulation: ResMut<Simulation>,
+    mut frame: ResMut<Frame>,
+    mut region: ResMut<ParticleEmission>,
+    sites: Query<&Sites>,
+    camera: Single<(&Transform, &Camera), With<TerrainCamera>>,
+    sky: Res<Sky>,
+) {
+    let (transform, camera) = *camera;
+    let size = camera.physical_target_size().unwrap_or_default().as_vec2();
+    let bounds = region.bounds(transform.translation.truncate(), size);
+    // Let particles born near the edge finish moving before retirement.
+    let outer = bounds.inflate(192.);
+    frame.input.region = Vec4::new(outer.min.x, outer.min.y, outer.max.x, outer.max.y);
+    let pages = Pages::collect(sites.iter(), frame.input.revision);
+    simulation.emit(&mut frame.input, &pages, bounds, sky.sun.direction.z);
+    frame.pages = pages;
+}
+
 fn extract(frame: Extract<Res<Frame>>, mut output: ResMut<Frame>) {
-    *output = **frame;
+    output.clone_from(&**frame);
 }
 
 fn shader(device: &RenderDevice, use_field: bool) -> ShaderModule {
@@ -286,7 +319,8 @@ pub(super) struct GpuSimulation {
     wind: Option<Field>,
     uniform: UniformBuffer<Input>,
     bindings: Option<BindGroup>,
-    seed: Option<u32>,
+    world: Option<(u32, u32)>,
+    sites: Table,
     last_frame: Option<u64>,
 }
 
@@ -318,14 +352,15 @@ impl GpuSimulation {
             state: buffer("particle state", capacity.bytes()),
             dropped: buffer(
                 "particle dropped spawns",
-                (RATES.len() * size_of::<[u32; 2]>()) as u64,
+                (STYLES * size_of::<[u32; 2]>()) as u64,
             ),
             capacity,
             pipeline,
             wind: use_field.then(|| Field::new(device, &shader)),
             uniform: default(),
             bindings: None,
-            seed: None,
+            world: None,
+            sites: Table::new(device),
             last_frame: None,
         }
     }
@@ -338,8 +373,8 @@ impl GpuSimulation {
         input: Input,
         diagnostics: Option<&DiagnosticsRecorder>,
     ) {
-        if self.seed != Some(input.seed) {
-            self.seed = Some(input.seed);
+        if self.world != Some((input.seed, input.revision)) {
+            self.world = Some((input.seed, input.revision));
             encoder.clear_buffer(&self.state, 0, None);
             encoder.clear_buffer(&self.dropped, 0, None);
         }
@@ -366,6 +401,7 @@ impl GpuSimulation {
                 self.state.as_entire_binding(),
                 self.dropped.as_entire_binding(),
                 uniform,
+                self.sites.buffer.as_entire_binding(),
             ));
             if let Some(wind) = &self.wind {
                 entries = entries.extend_sequential((&wind.view, &wind.sampler));
@@ -400,7 +436,8 @@ fn dispatch(
         return;
     }
     gpu.last_frame = Some(frame.serial);
-    if frame.input.step_count == 0 && gpu.seed == Some(frame.input.seed) {
+    gpu.sites.sync(&queue, &frame.pages);
+    if frame.input.step_count == 0 && gpu.world == Some((frame.input.seed, frame.input.revision)) {
         return;
     }
     // Submit once before camera rendering. A substep only touches the slot owned

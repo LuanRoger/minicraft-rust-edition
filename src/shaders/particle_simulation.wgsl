@@ -1,19 +1,20 @@
 struct Spawn {
     count: u32,
     cursor: u32,
-    sequence_low: u32,
-    sequence_high: u32,
+    sites: array<vec4<u32>, 2>,
 }
 
 struct Step {
-    emitters: array<Spawn, 2>,
+    emitters: array<Spawn, 3>,
 }
 
 struct Input {
     step_count: u32,
     seed: u32,
     first_tick: u32,
+    revision: u32,
     @align(16) wind: Wind,
+    region: vec4<f32>,
     steps: array<Step, 4>,
 }
 
@@ -23,8 +24,15 @@ struct SpawnLosses {
 }
 
 @group(0) @binding(0) var<storage, read_write> state: array<Particle>;
-@group(0) @binding(1) var<storage, read_write> dropped: array<SpawnLosses, 2>;
+@group(0) @binding(1) var<storage, read_write> dropped: array<SpawnLosses, 3>;
 @group(0) @binding(2) var<uniform> input: Input;
+struct Site {
+    center: vec2<f32>,
+    id: vec2<u32>,
+    height: f32,
+    radius: f32,
+}
+@group(0) @binding(3) var<storage, read> sites: array<Site>;
 
 const DT: f32 = 1.0 / 60.0;
 
@@ -32,19 +40,14 @@ fn random(seed: u32, lane: u32) -> f32 {
     return f32(mix_bits(seed ^ lane) >> 8u) * (1.0 / 16777216.0);
 }
 
-fn spawn(effect: u32, slot: u32, request: Spawn, offset: u32) -> Particle {
-    let low = request.sequence_low + offset;
-    let high = request.sequence_high + select(0u, 1u, low < request.sequence_low);
-    let seed = mix_bits(mix_bits(input.seed) ^ mix_bits(0x2545f491u + effect)
-        ^ mix_bits(low) ^ mix_bits(high ^ 0x6a09e667u) ^ mix_bits(slot ^ 0xbb67ae85u));
-    // Fixed demo emitters near world origin; streaming emission belongs to Phase 4.
-    let second = effect == 1u;
-    let origin = vec2(select(-56.0, 56.0, second), -24.0);
+fn spawn(style: u32, site: Site, tick: u32) -> Particle {
+    let seed = mix_bits(site.id.x ^ mix_bits(site.id.y) ^ mix_bits(tick) ^ mix_bits(input.seed) ^ mix_bits(style));
+    let second = style != 0u;
     let jitter = vec2(random(seed, 1u), random(seed, 2u)) - 0.5;
     return Particle(
-        origin + jitter * 28.0,
+        site.center + jitter * (2.0 * site.radius),
         jitter * 18.0,
-        18.0 + random(seed, 3u) * 12.0,
+        site.height * (0.65 + random(seed, 3u) * 0.35),
         select(-1.5, 4.0, second),
         0.0,
         1.5 + random(seed, 4u) * 2.0,
@@ -63,13 +66,18 @@ fn simulate(@builtin(global_invocation_id) invocation: vec3<u32>) {
     if slot >= count {
         return;
     }
-    let budget = count / 2u;
-    let effect = slot / budget;
-    let local_slot = slot % budget;
+    let half_pool = count / 2u;
+    let effect = slot / half_pool;
+    let style = select(0u, 1u + (slot - half_pool) % 2u, effect == 1u);
+    let budget = select(half_pool, (half_pool + 2u - style) / 2u, effect == 1u);
+    let local_slot = select(slot, (slot - half_pool) / 2u, effect == 1u);
     var particle: Particle;
     var dirty = state[slot].lifetime > 0.0;
     if dirty {
         particle = state[slot];
+        if any(particle.position < input.region.xy) || any(particle.position > input.region.zw) {
+            particle.lifetime = 0.0;
+        }
     }
     for (var step = 0u; step < input.step_count; step++) {
         if particle.lifetime > 0.0 {
@@ -93,16 +101,18 @@ fn simulate(@builtin(global_invocation_id) invocation: vec3<u32>) {
 
         // The request covers consecutive ring slots. Only the invocation that owns
         // each slot can update, retire or spawn into it.
-        let request = input.steps[step].emitters[effect];
+        let request = input.steps[step].emitters[style];
         let offset = (local_slot + budget - request.cursor) % budget;
-        if offset == 0u && request.count > budget {
-            atomicAdd(&dropped[effect].over_budget, request.count - budget);
+        let limit = min(budget, 8u);
+        if offset == 0u && request.count > limit {
+            atomicAdd(&dropped[style].over_budget, request.count - limit);
         }
-        if offset < request.count {
+        if offset < min(request.count, limit) {
             if particle.lifetime > 0.0 {
-                atomicAdd(&dropped[effect].occupied, 1u);
+                atomicAdd(&dropped[style].occupied, 1u);
             } else {
-                particle = spawn(effect, slot, request, offset);
+                let site = sites[request.sites[offset / 4u][offset % 4u]];
+                particle = spawn(style, site, input.first_tick + step);
                 dirty = true;
             }
         }
