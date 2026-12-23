@@ -1,9 +1,11 @@
 mod console;
 mod hardware;
+mod lighting;
 mod memory;
 mod performance;
 mod rendering;
 mod terrain;
+mod water;
 
 pub(crate) use console::plugin as log_plugin;
 
@@ -73,6 +75,8 @@ impl Plugin for DebugPlugin {
                 terrain::panel,
                 rendering::panel,
                 console::panel,
+                lighting::panel,
+                water::panel,
             ),
         );
     }

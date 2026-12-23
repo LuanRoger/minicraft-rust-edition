@@ -42,5 +42,9 @@ harness = false
 name = "generation_memory"
 harness = false
 
+[[bench]]
+name = "rendering_memory"
+required-features = ["game"]
+
 [profile.dev]
 debug = 0

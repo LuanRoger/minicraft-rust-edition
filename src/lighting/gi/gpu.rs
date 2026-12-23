@@ -110,12 +110,7 @@ impl Cascades {
         diagnostics: Option<&DiagnosticsRecorder>,
     ) {
         if !Arc::ptr_eq(&self.last, &frame.scene) {
-            let bytes: Vec<_> = frame
-                .scene
-                .iter()
-                .flatten()
-                .flat_map(|v| v.to_ne_bytes())
-                .collect();
+            let bytes = scene_bytes(&frame.scene);
             queue.write_buffer(&self.scene, 0, &bytes);
             self.last = frame.scene.clone();
         }
@@ -188,4 +183,12 @@ impl Cascades {
     pub(super) fn finest(&self) -> &Buffer {
         &self.intervals[0]
     }
+}
+
+pub(crate) fn scene_bytes(scene: &[[f32; 4]]) -> Vec<u8> {
+    scene
+        .iter()
+        .flatten()
+        .flat_map(|v| v.to_ne_bytes())
+        .collect()
 }

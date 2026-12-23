@@ -2,6 +2,8 @@
 
 - [Terrain generation and memory](generation.md): Criterion, heap and in-game memory measurements.
 - [Terrain presentation](presentation.md): historical direct and pixel-grid comparison.
+- [Rendering workloads](rendering.md): chunk image construction, GI snapshot heap cost, and Vulkan uploads.
+- [Compilation](compilation.md): warm rebuilds after generator, shader, and debug UI edits.
 - [Water rendering](water.md): stage-by-stage timings and visual comparisons.
 - [Lighting Phase 0](lighting.md): current renderer, reference scenes, camera route and GPU capabilities.
 

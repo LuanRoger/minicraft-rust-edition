@@ -1,16 +1,162 @@
+use super::{EguiContexts, egui, toggle};
+use crate::lighting::{gi, local};
+use bevy::{ecs::system::SystemParam, prelude::*};
+
+#[derive(SystemParam)]
+pub(super) struct LiveSettings<'w> {
+    rays: Res<'w, Frame>,
+    clock: ResMut<'w, WorldClock>,
+    sky: Res<'w, Sky>,
+    lighting: ResMut<'w, Lighting>,
+    clouds: ResMut<'w, Clouds>,
+    shadows: ResMut<'w, Settings>,
+    local: ResMut<'w, local::Settings>,
+    field: Res<'w, local::Field>,
+    gi: ResMut<'w, gi::Settings>,
+    transport: Res<'w, gi::Frame>,
+}
+
+pub(super) fn panel(
+    mut contexts: EguiContexts,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut open: Local<bool>,
+    live: LiveSettings,
+) -> Result {
+    if !toggle(&keys, KeyCode::F6, &mut open) {
+        return Ok(());
+    }
+    let LiveSettings {
+        rays,
+        mut clock,
+        sky,
+        mut lighting,
+        mut clouds,
+        mut shadows,
+        mut local,
+        field,
+        mut gi,
+        transport,
+    } = live;
+    egui::Window::new("Lighting (F6)")
+        .open(&mut open)
+        .default_height(520.)
+        .vscroll(true)
+        .show(contexts.ctx_mut()?, |ui| {
+            ui.vertical(|ui| {
+                ui.heading("Lighting · live");
+                let mut next = *clock;
+                controls(ui, &mut next, &sky, &mut lighting);
+                if next.valid() {
+                    clock.set_if_neq(next);
+                }
+            });
+            ui.separator();
+            ui.vertical(|ui| {
+                ui.heading("Clouds · live");
+                let mut next = *clouds;
+                cloud_controls(ui, &mut next);
+                clouds.set_if_neq(next);
+            });
+            ui.separator();
+            ui.vertical(|ui| {
+                ui.heading("Local lights · live");
+                ui.label(format!("{} nearby sources", field.count()));
+                ui.horizontal_wrapped(|ui| {
+                    for (view, label) in [(0, "Lit"), (1, "Local irradiance"), (2, "Emission")] {
+                        ui.selectable_value(&mut local.view, view, label);
+                    }
+                });
+                ui.checkbox(&mut local.reference, "Shoreline demo at (0, 0)");
+                ui.checkbox(&mut local.enabled, "Local illumination");
+                ui.checkbox(&mut local.shadows, "Local occlusion");
+                ui.add(egui::Slider::new(&mut local.radius, 0.5..=2.).text("Radius ×"));
+                ui.add(egui::Slider::new(&mut local.falloff, 1.0..=4.).text("Falloff exponent"));
+                ui.add(egui::Slider::new(&mut local.intensity, 0.0..=3.).text("Intensity ×"));
+                ui.add(egui::Slider::new(&mut local.emission, 0.0..=8.).text("Emission"));
+                ui.checkbox(&mut local.bloom, "Bloom");
+                ui.add(
+                    egui::Slider::new(&mut local.bloom_strength, 0.0..=0.5).text("Bloom strength"),
+                );
+            });
+            ui.separator();
+            ui.vertical(|ui| {
+                ui.heading("Shadows · live");
+                shadow_controls(ui, &mut shadows, &rays);
+            });
+            ui.separator();
+            ui.vertical(|ui| {
+                ui.heading("Global illumination · experimental");
+                if !transport.supported {
+                    ui.label("Compute unavailable · direct only");
+                    return;
+                }
+                ui.horizontal_wrapped(|ui| {
+                    for (mode, label) in [
+                        (0, "Direct only"),
+                        (1, "Emitted preview"),
+                        (2, "One bounce"),
+                    ] {
+                        ui.selectable_value(&mut gi.mode, mode, label);
+                    }
+                });
+                if gi.mode == 0 {
+                    return;
+                }
+                if ui
+                    .checkbox(&mut gi.reference, "Isolated reference scene")
+                    .changed()
+                {
+                    gi.cell = if gi.reference { 2 } else { 4 };
+                }
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Pixels per texel");
+                    for n in [1, 2, 4, 8] {
+                        ui.selectable_value(&mut gi.cell, n, n.to_string());
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Base directions");
+                    for n in [4, 8] {
+                        ui.selectable_value(&mut gi.directions, n, n.to_string());
+                    }
+                });
+                ui.add(egui::Slider::new(&mut gi.range, 16..=48).text("Range (texels)"));
+                ui.add(egui::Slider::new(&mut gi.strength, 0.0..=8.0).text("Bounce intensity"));
+                ui.horizontal_wrapped(|ui| {
+                    for (view, label) in [
+                        (0, "Result"),
+                        (1, "Emission"),
+                        (2, "Opacity"),
+                        (3, "Reflectance"),
+                        (4, "Bounce source"),
+                        (5, "Transmittance"),
+                        (6, "Resolved"),
+                    ] {
+                        ui.selectable_value(&mut gi.view, view, label);
+                    }
+                });
+                ui.label(format!(
+                    "{} × {} · 3 cascades · F4: gi_emitted / gi_bounce",
+                    transport.size.x, transport.size.y
+                ));
+            });
+        });
+    Ok(())
+}
+
 use crate::lighting::{CloudView, Clouds, Lighting, Sky, SpriteView, WorldClock};
 use crate::rendering::reflection::{
     Frame,
     shadows::{Mode, Settings},
 };
-use bevy_egui::egui;
 
 pub(super) fn shadow_controls(ui: &mut egui::Ui, settings: &mut Settings, frame: &Frame) {
     let mut enabled = settings.mode == Mode::Projected;
     if ui.checkbox(&mut enabled, "Sprite silhouettes").changed() {
         settings.mode = if enabled { Mode::Projected } else { Mode::Off };
     }
-    ui.collapsing("Projection and contact", |ui| {
+    ui.vertical(|ui| {
+        ui.label(egui::RichText::new("Projection and contact").strong());
         for (label, value, min, max) in [
             ("Height", &mut settings.height, 0.1, 2.),
             ("Maximum length", &mut settings.length, 0.1, 2.),
@@ -28,12 +174,14 @@ pub(super) fn shadow_controls(ui: &mut egui::Ui, settings: &mut Settings, frame:
         }
         settings.minimum = settings.minimum.min(settings.softness);
     });
-    ui.collapsing("Caster overrides", |ui| {
+    ui.vertical(|ui| {
+        ui.label(egui::RichText::new("Caster overrides").strong());
         for (name, def) in crate::rendering::reflection::shadows::assets::NAMES
             .into_iter()
             .zip(&mut settings.definitions)
         {
-            ui.collapsing(name, |ui| {
+            ui.vertical(|ui| {
+                ui.small(name);
                 for (label, value, min, max) in [
                     ("Pivot X", &mut def.pivot.x, 0.05, 1.),
                     ("Pivot Y", &mut def.pivot.y, 0.05, 1.),
@@ -68,7 +216,8 @@ pub(super) fn shadow_controls(ui: &mut egui::Ui, settings: &mut Settings, frame:
             ui.selectable_value(&mut settings.view, view, label);
         }
     });
-    ui.collapsing("Shadow statistics", |ui| {
+    ui.vertical(|ui| {
+        ui.label(egui::RichText::new("Shadow statistics").strong());
         ui.label(frame.shadow_stats());
         ui.label("F4: object_shadows includes contact.");
     });

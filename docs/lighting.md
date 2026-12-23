@@ -49,7 +49,7 @@ Bevy's built-in PBR lighting is designed for its 3D pipeline. Ordinary 2D sprite
 | RenderApp, extraction and resource preparation | Upload shared lighting parameters, prepare render resources and schedule GPU passes |
 | Compute shaders, storage textures and buffers | Implement shadow fields and cascaded radiance experiments |
 | Bloom and Tonemapping | Optional HDR highlight processing before final pixel-perfect presentation |
-| Existing F3 / bevy_egui diagnostics | Tune the actual lighting configuration and compare modes |
+| F6 / bevy_egui diagnostics | Tune the actual lighting configuration and compare modes |
 
 Inspect the actual project and its pinned Bevy/wgpu versions before selecting API names or scheduling hooks. The official examples linked at the end may use newer APIs than those in the project. Use the existing WGSL/WESL conventions and avoid introducing a separate rendering device.
 
@@ -129,11 +129,11 @@ See the [Phase 0 audit, test scenes and measurements](benchmark/lighting.md).
 ### Phase 1 — World clock and celestial system
 
 The clock starts at noon and advances one day per 600 seconds of unscaled
-virtual time by default. F3 → **Lighting · live** can pause it, scrub within
+virtual time by default. F6 → **Lighting · live** can pause it, scrub within
 the current day, select presets, and tune both orbits. Seeking pauses the
 clock without shifting the day count or the water animation.
 
-The app evaluates the shared `Sky` snapshot in `PostUpdate` after F3 edits
+The app evaluates the shared `Sky` snapshot in `PostUpdate` after F6 edits
 and copies it to the render world during extraction. The analytic linear RGB curves use solar altitude
 for twilight and an independent lunar color and intensity curve. Default
 noon diffuse light on a flat surface is approximately 1.0. Visual
@@ -243,7 +243,7 @@ Defaults: 384 px feature size, 192 px altitude, 7 px/s wind toward 25°,
 lunar attenuation. Coverage controls the noise threshold rather than an
 exact area fraction. Both source projections cap ray distance at 1536 px and
 fade to clear below a direction Z of 0.20. All current receivers use Z = 0.
-F3 exposes shape, wind, altitude, independent pause, and density and solar
+F6 exposes shape, wind, altitude, independent pause, and density and solar
 transmittance views.
 
 `projected_cloud_density` also evaluates upward reflected rays for both
@@ -345,7 +345,7 @@ strength and the F3 terrain view.
 - [x] **Representative maps.** Differentiate a shallow height dome for canopies. Shape rock bevels, fern folds and cactus sides directly, independently of painted brightness.
 - [x] **Height and emission.** Use physical receiver height for cloud projection. Trees and rocks share peak heights with reflection proxies. Current assets have zero emission.
 - [x] **Alignment and transforms.** Use integer array loads and transform normals for mirrored and diagonal tile orientations.
-- [x] **Subtle directional response.** Blend toward the authored normal at 0.35 by default. Compare Lit, Albedo, Normals and Height under F3 → Lighting · live.
+- [x] **Subtle directional response.** Blend toward the authored normal at 0.35 by default. Compare Lit, Albedo, Normals and Height under F6 → Lighting · live.
 - [x] **Lighting inputs.** `shade_receiver` accepts normal, world position, local irradiance and emission. It applies cloud attenuation to celestial light only. Local and emissive inputs remain zero until Phase 7.
 
 See [Phase 4 measurements](benchmark/lighting.md#phase-4--sprite-lighting).
@@ -357,7 +357,7 @@ See [Phase 4 measurements](benchmark/lighting.md#phase-4--sprite-lighting).
 Implement a working projected-shadow baseline, then evaluate ray-traced visibility using the water's existing auxiliary scene if available. Keep both implementations selectable for comparison.
 
 Historical baseline, superseded by Phase 5.5: **Projected** is the default. **Hardware ray query** and **Off** are
-available under F3 → **Shadows · live**. The scene snapshot covers the
+available under F6 → **Shadows · live**. The scene snapshot covers the
 union of the viewport and active trace margins, bounded by resident chunks.
 Missing chunks contribute no casters until their streaming data arrives.
 The field stores solar and lunar **occlusion** in R and G of a shared
@@ -406,7 +406,7 @@ Cloud transmittance and object visibility are independent multiplicative factors
 Extend the existing water implementation instead of replacing its shading model or reintroducing the earlier nine-band depth palette and overly regular highlights.
 
 - [x] **Share the celestial state with water.** Reuse the sun and moon directions and radiance. Keep continuous depth, absorption, world-space waves, surface normals and shoreline artwork.
-- [x] **Implement an analytic sky-radiance approximation.** Blend horizon to zenith by reflected ray elevation, using the current celestial palette. F3 Lighting adjusts night sky radiance. F3 Water adjusts glint width and intensity.
+- [x] **Implement an analytic sky-radiance approximation.** Blend horizon to zenith by reflected ray elevation, using the current celestial palette. F6 Lighting adjusts night sky radiance. F7 Water adjusts glint width and intensity.
 - [x] **Integrate reflected clouds.** Environment rays and hardware misses sample the same upward cloud projection, tinted by the current sky. Receiver visibility does not attenuate reflected sky.
 - [x] **Update direct specular lighting.** Each source gets a smooth lobe based on alignment with the reflected wave ray. Cloud transmittance and object visibility independently attenuate each source.
 - [x] **Prevent sun/moon double counting.** The analytic sky contains no discs; direct specular owns both highlights.
@@ -424,7 +424,7 @@ day/night comparison, chunk crossing and unsupported-device fallback.
 ### Phase 7 — Local lights and emissive effects
 
 The seed 42 reference scene places amber and cyan lights on the starting
-shore and a higher rose light among the trees. See **F3 → Local lights · live**.
+shore and a higher rose light among the trees. See **F6 → Local lights · live**.
 The scene is enabled by default and remains fixed in world space across
 seed changes. Disable the demo for other worlds. Local occlusion starts
 off. The light, emission and bloom controls operate independently.
@@ -467,7 +467,7 @@ presentation cameras, including egui, stay outside the bloom pass.
 ### Phase 8 — Experimental 2D global illumination
 
 **Implemented:** [Reference comparison and performance](benchmark/lighting.md#phase-8--planar-radiance-cascades).
-F3 exposes direct only (default), emitted preview and one bounce. Compute
+F6 exposes direct only (default), emitted preview and one bounce. Compute
 limits gate the experiment. Direct mode releases the scene and GPU targets.
 The 128 × 128 reference uses two emitters, a split absorbing wall and
 green and red reflectors. In the world, rock faces and plant stems use
@@ -587,7 +587,7 @@ Key rules:
 ## Phase 5.5 — Shadow visual refinement
 
 **Implementation:** Sprite silhouettes with contact are the only shadow
-technique, enabled by default and switchable in F3. The legacy comparison
+technique, enabled by default and switchable in F6. The legacy comparison
 implementations were removed; their historical results remain in
 [measurements and visual checks](benchmark/lighting.md#phase-55--shadow-refinement).
 The global virtual-height multiplier defaults to 1.55; per-object reach

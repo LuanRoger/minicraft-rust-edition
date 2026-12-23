@@ -1,8 +1,32 @@
+use super::{EguiContexts, egui, toggle};
 use crate::rendering::{
     WaterSettings, WaterView,
     reflection::{Frame, Mode, Options},
 };
-use bevy_egui::egui;
+use bevy::prelude::*;
+
+pub(super) fn panel(
+    mut contexts: EguiContexts,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut open: Local<bool>,
+    mut water: ResMut<WaterSettings>,
+    time: Res<Time<Virtual>>,
+    rays: Res<Frame>,
+) -> Result {
+    if !toggle(&keys, KeyCode::F7, &mut open) {
+        return Ok(());
+    }
+    egui::Window::new("Water (F7)")
+        .open(&mut open)
+        .default_height(520.)
+        .vscroll(true)
+        .show(contexts.ctx_mut()?, |ui| {
+            let mut next = *water;
+            controls(ui, &mut next, time.elapsed_secs_wrapped(), &rays);
+            water.set_if_neq(next);
+        });
+    Ok(())
+}
 
 fn reflection_controls(ui: &mut egui::Ui, options: &mut Options, frame: &Frame) {
     ui.horizontal_wrapped(|ui| {

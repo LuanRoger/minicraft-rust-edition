@@ -1,4 +1,5 @@
 use super::*;
+use crate::rendering::presentation::FloorTarget;
 use bevy::{render::renderer::RenderAdapterInfo, window::PrimaryWindow};
 
 pub(super) fn panel(
@@ -6,6 +7,7 @@ pub(super) fn panel(
     keys: Res<ButtonInput<KeyCode>>,
     mut open: Local<bool>,
     window: Single<&Window, With<PrimaryWindow>>,
+    floor: Option<Res<FloorTarget>>,
     adapter: Option<Res<RenderAdapterInfo>>,
     diagnostics: Res<DiagnosticsStore>,
 ) -> Result {
@@ -25,11 +27,19 @@ pub(super) fn panel(
                 ui.label("Graphics adapter: unavailable");
             }
             ui.label(format!(
-                "Surface: {} × {} px · scale {:.2}×",
+                "Window surface: {} × {} physical px · OS scale {:.2}×",
                 window.physical_width(),
                 window.physical_height(),
                 window.scale_factor()
             ));
+            if let Some(floor) = floor {
+                ui.label(format!(
+                    "Logical world target: {} × {} px",
+                    floor.size.x, floor.size.y
+                ));
+            } else {
+                ui.label("Logical world target: unavailable");
+            }
             ui.label(format!("Requested present mode: {:?}", window.present_mode));
             ui.separator();
             let mut timings: Vec<_> = diagnostics
@@ -50,7 +60,7 @@ pub(super) fn panel(
                 ui.label("Render pass timings: unavailable");
                 return;
             }
-            ui.label("Smoothed render timings (ms). GPU values depend on timestamp support.");
+            ui.label("Smoothed pass timings (ms). — indicates no sample.");
             egui::ScrollArea::vertical()
                 .max_height(300.0)
                 .show(ui, |ui| {

@@ -2,6 +2,8 @@
 mod debug;
 mod lighting;
 mod rendering;
+#[cfg(test)]
+mod rendering_benchmarks;
 mod shaders;
 mod streaming;
 

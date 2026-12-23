@@ -1,5 +1,7 @@
 mod scene;
 use scene::{reference_scene, world_scene};
+#[cfg(test)]
+pub(crate) mod benchmark;
 mod gpu;
 #[cfg(test)]
 mod tests;
