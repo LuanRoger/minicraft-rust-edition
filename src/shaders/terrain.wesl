@@ -1,5 +1,5 @@
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
-import package::lighting::{ground_normal, light_texel, shade_receiver, local_emission};
+import package::shaders::lighting::{ground_normal, light_texel, shade_receiver, local_emission};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var atlas: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var tiles: texture_2d<u32>;

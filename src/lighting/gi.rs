@@ -1,3 +1,5 @@
+mod scene;
+use scene::{reference_scene, world_scene};
 mod gpu;
 #[cfg(test)]
 mod tests;
@@ -68,72 +70,6 @@ fn configure(device: Res<RenderDevice>, mut frame: ResMut<Frame>) {
         && limits.max_storage_buffer_binding_size >= 768 * 768 * 8 * 16;
 }
 
-// RGB is emitted radiance (tag 2) or bounded diffuse reflectance (tag 1).
-// Tag 0 is open space, including the ground and water receiving the result.
-fn reference_scene() -> Vec<[f32; 4]> {
-    let mut scene = vec![[0.; 4]; 128 * 128];
-    for y in 0..128 {
-        for x in 0..128 {
-            scene[y * 128 + x] = match (x, y) {
-                (38..=44, 59..=65) => [4., 0.65, 0.16, 2.],
-                (79..=85, 82..=88) => [0.1, 1.4, 4., 2.],
-                (53..=55, 42..=63 | 68..=88) => [0., 0., 0., 1.],
-                (30..=58, 72..=74) => [0.08, 0.82, 0.18, 1.],
-                (70..=94, 68..=70) => [0.75, 0.18, 0.1, 1.],
-                _ => [0.; 4],
-            };
-        }
-    }
-    scene
-}
-
-fn world_scene(
-    size: UVec2,
-    origin: IVec2,
-    cell: f32,
-    field: &local::Field,
-    shores: &Query<(Entity, Ref<Shore>)>,
-) -> Vec<[f32; 4]> {
-    let mut scene = vec![[0.; 4]; size.element_product() as usize];
-    let mut stamp = |center: Vec2, radius: f32, value: [f32; 4]| {
-        let p = (center - origin.as_vec2()) / cell;
-        let r = (radius / cell).max(0.75);
-        let lo = (p - r).floor().as_ivec2().max(IVec2::ZERO);
-        let hi = (p + r).ceil().as_ivec2().min(size.as_ivec2());
-        for y in lo.y..hi.y {
-            for x in lo.x..hi.x {
-                if (Vec2::new(x as f32, y as f32) + 0.5).distance_squared(p) <= r * r {
-                    scene[y as usize * size.x as usize + x as usize] = value;
-                }
-            }
-        }
-    };
-    for (_, shore) in shores.iter() {
-        for proxy in shore.local_blockers() {
-            // Only solid stems and exposed rock faces intercept planar rays.
-            let rock = proxy.z == 8.;
-            stamp(
-                proxy.xy(),
-                if rock { 8. } else { 3. },
-                if rock {
-                    [0.42, 0.38, 0.36, 1.]
-                } else {
-                    [0.22, 0.55, 0.15, 1.]
-                },
-            );
-        }
-    }
-    for i in 0..field.data[0].x as usize {
-        let base = 1 + i * local::STRIDE;
-        let radius = field.data[base + 2].x;
-        if radius > 0. {
-            let power = field.data[base + 1].truncate() * field.data[0].y;
-            stamp(field.data[base].xy(), radius, power.extend(2.).to_array());
-        }
-    }
-    scene
-}
-
 #[derive(bevy::ecs::system::SystemParam)]
 struct Targets<'w> {
     images: ResMut<'w, Assets<Image>>,
@@ -141,33 +77,11 @@ struct Targets<'w> {
     waters: ResMut<'w, Assets<WaterMaterial>>,
 }
 
-fn prepare(
-    mut frame: ResMut<Frame>,
-    (settings, field): (Res<Settings>, Res<local::Field>),
-    camera: Single<&Transform, With<TerrainCamera>>,
-    floor: Res<FloorTarget>,
-    shores: Query<(Entity, Ref<Shore>)>,
-    mut sources: Local<Vec<Entity>>,
-    targets: Targets,
-) {
-    let Targets {
-        mut images,
-        mut materials,
-        mut waters,
-    } = targets;
-    let size = if settings.mode == 0 || !frame.supported {
-        UVec2::ZERO
-    } else if settings.reference {
-        UVec2::splat(128)
-    } else {
-        // Two transport iterations plus interpolation and snap margin.
-        let margin = 2 * settings.range + 12;
-        floor
-            .size
-            .map(|n| ((n.div_ceil(settings.cell) + 2 * margin).div_ceil(16) * 16).min(768))
-    };
-    let resized = frame.size != size;
-    if resized {
+impl Targets<'_> {
+    fn resize(&mut self, frame: &mut Frame, size: UVec2) -> bool {
+        if frame.size == size {
+            return false;
+        }
         frame.size = size;
         frame.target = (size != UVec2::ZERO).then(|| {
             let mut image = Image::new_uninit(
@@ -182,15 +96,41 @@ fn prepare(
             );
             image.texture_descriptor.usage =
                 TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING;
-            images.add(image)
+            self.images.add(image)
         });
-        for (_, m) in materials.iter_mut() {
+        for (_, m) in self.materials.iter_mut() {
             m.indirect = frame.target.clone();
         }
-        for (_, m) in waters.iter_mut() {
+        for (_, m) in self.waters.iter_mut() {
             m.indirect = frame.target.clone();
         }
+        true
     }
+}
+
+fn domain_size(settings: &Settings, supported: bool, viewport: UVec2) -> UVec2 {
+    if settings.mode == 0 || !supported {
+        UVec2::ZERO
+    } else if settings.reference {
+        UVec2::splat(128)
+    } else {
+        // Two transport iterations plus interpolation and snap margin.
+        let margin = 2 * settings.range + 12;
+        viewport.map(|n| ((n.div_ceil(settings.cell) + 2 * margin).div_ceil(16) * 16).min(768))
+    }
+}
+
+fn prepare(
+    mut frame: ResMut<Frame>,
+    (settings, field): (Res<Settings>, Res<local::Field>),
+    camera: Single<&Transform, With<TerrainCamera>>,
+    floor: Res<FloorTarget>,
+    shores: Query<(Entity, Ref<Shore>)>,
+    mut sources: Local<Vec<Entity>>,
+    mut targets: Targets,
+) {
+    let size = domain_size(&settings, frame.supported, floor.size);
+    let resized = targets.resize(&mut frame, size);
     if size == UVec2::ZERO {
         if frame.mapping[0].z != 0. {
             frame.mapping = default();

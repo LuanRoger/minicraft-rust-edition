@@ -2,6 +2,7 @@
 mod debug;
 mod lighting;
 mod rendering;
+mod shaders;
 mod streaming;
 
 use bevy::prelude::*;

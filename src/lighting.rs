@@ -6,7 +6,7 @@ pub(crate) use clouds::CloudView;
 pub(crate) use clouds::Clouds;
 
 use bevy::{
-    asset::{AssetPath, RenderAssetUsages, embedded_asset, embedded_path},
+    asset::RenderAssetUsages,
     math::DVec3,
     prelude::*,
     render::{
@@ -38,9 +38,7 @@ impl Plugin for LightingPlugin {
         if app.get_sub_app(RenderApp).is_some() {
             local::install(app);
             gi::install(app);
-            embedded_asset!(app, "terrain.wesl");
-            bevy::shader::load_shader_library!(app, "lighting.wesl");
-            bevy::shader::load_shader_library!(app, "lighting/clouds.wesl");
+            crate::shaders::install_lighting(app);
             app.add_plugins(Material2dPlugin::<TerrainMaterial>::default())
                 .add_systems(Startup, create_light_map);
             app.sub_app_mut(RenderApp)
@@ -259,9 +257,7 @@ pub(crate) struct TerrainMaterial {
 
 impl Material2d for TerrainMaterial {
     fn fragment_shader() -> ShaderRef {
-        ShaderRef::Path(
-            AssetPath::from_path_buf(embedded_path!("terrain.wesl")).with_source("embedded"),
-        )
+        crate::shaders::terrain()
     }
 }
 
@@ -270,7 +266,27 @@ impl Material2d for TerrainMaterial {
 #[derive(Resource, Clone, Default)]
 pub(crate) struct LightMap(pub Handle<Image>);
 
-const LIGHT_TEXELS: usize = 14 + local::TEXELS;
+// RGBA32F row: sky 0..5, clouds 5..9, shadows 9, sky colors 10..12,
+// local header and records, then GI mapping and options.
+const LOCAL_HEADER: usize = 12;
+const GI_MAPPING: usize = LOCAL_HEADER + local::TEXELS;
+const LIGHT_TEXELS: usize = GI_MAPPING + 2;
+
+#[test]
+fn shader_matches_light_texture_layout() {
+    let shader = include_str!("shaders/lighting.wesl");
+    for (name, offset) in [
+        ("LOCAL_HEADER", LOCAL_HEADER),
+        ("LOCAL_STRIDE", local::STRIDE),
+        ("GI_MAPPING", GI_MAPPING),
+    ] {
+        let declaration = format!("const {name}: i32 = {offset};");
+        assert!(
+            shader.lines().any(|line| line.trim() == declaration),
+            "expected {declaration}"
+        );
+    }
+}
 
 fn create_light_map(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let image = Image::new_uninit(
@@ -362,7 +378,7 @@ fn upload(
     let daylight = smoothstep(-0.12, 0.35, sky.sun.direction.z);
     let sky_scale = sky.exposure * (lighting.night_sky + daylight * (1.0 - lighting.night_sky));
     let mut data = [Vec4::ZERO; LIGHT_TEXELS];
-    data[..12].copy_from_slice(&[
+    data[..LOCAL_HEADER].copy_from_slice(&[
         a,
         b,
         c,
@@ -376,8 +392,8 @@ fn upload(
         (sky.horizon * sky_scale).extend(local.view as f32),
         (sky.zenith * sky_scale).extend(0.0),
     ]);
-    data[12..12 + local::TEXELS].copy_from_slice(&local.data);
-    data[LIGHT_TEXELS - 2..].copy_from_slice(&gi.mapping);
+    data[LOCAL_HEADER..GI_MAPPING].copy_from_slice(&local.data);
+    data[GI_MAPPING..].copy_from_slice(&gi.mapping);
     if *last == Some(data) {
         return;
     }

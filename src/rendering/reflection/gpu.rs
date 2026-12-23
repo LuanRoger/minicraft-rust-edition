@@ -169,14 +169,7 @@ impl Tracer {
             .collect();
         let shader = raw.create_shader_module(ShaderModuleDescriptor {
             label: Some("water ray query"),
-            source: ShaderSource::Wgsl(
-                concat!(
-                    "enable wgpu_ray_query;\n",
-                    include_str!("../waves.wesl"),
-                    include_str!("../reflection.wgsl")
-                )
-                .into(),
-            ),
+            source: ShaderSource::Wgsl(crate::shaders::REFLECTION.into()),
         });
         let pipeline = raw
             .create_compute_pipeline(&RawComputePipelineDescriptor {

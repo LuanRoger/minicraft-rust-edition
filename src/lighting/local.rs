@@ -211,7 +211,7 @@ pub(super) fn gather(
         let mut count = 0;
         if settings.enabled && settings.shadows && light.casts_shadows {
             let slots = &mut next.data[base + 3..base + STRIDE];
-            for proxy in shores.iter().flat_map(Shore::local_blockers) {
+            for (_, proxy) in shores.iter().flat_map(Shore::local_blockers) {
                 let d = proxy.xy().distance_squared(xy);
                 if d > (radius + proxy.z).powi(2) {
                     continue;

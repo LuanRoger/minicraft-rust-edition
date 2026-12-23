@@ -1791,6 +1791,38 @@ Prefer shared material parameters, cached static geometry and GPU-side evaluatio
 
 Start with a 60 FPS reference target (16.67 ms total frame time) on the selected hardware, preferably the existing RTX 5060 machine when available. This is a profiling reference, not a measured result or a guarantee. Assign individual pass budgets after measuring the existing terrain/water baseline. Allow lower-cost configurations when hardware ray queries or advanced compute passes are unavailable.
 
+### Shader ownership and light texture layout
+
+`src/shaders/mod.rs` registers embedded WESL assets and assembles raw WGSL
+compute sources. Terrain and water share `lighting.wesl`. Water surface and
+ray queries share `water/waves.wesl`; keep it valid as a WGSL prefix.
+Projected shadows use their own `shadows/` sources. The Vulkan compatibility
+fixture stays under `tests/` so it can run independently.
+
+Binding 7 is one row of RGBA32F texels. `lighting::upload` packs
+the following half-open ranges:
+
+| Texels | Contents |
+| --- | --- |
+| 0..5 | Ambient, sun and moon |
+| 5..9 | Cloud parameters and display options |
+| 9 | Shadow mapping and view |
+| 10..12 | Horizon, local light view and zenith |
+| 12 | Local light header |
+| 13..101 | Eight local records, each with three light texels and eight blockers |
+| 101..103 | GI mapping and options |
+
+When changing local capacity or stride, update the WESL constants and run
+`cargo test --locked shader_matches_light_texture_layout`. The test checks
+the local header, stride and GI start against Rust. It cannot detect changes
+to individual channels.
+
+GI `prepare` runs after local light gathering. `domain_size` determines the
+extent; `Targets::resize` rebinds both material types only on extent changes.
+`prepare` decides when to replace the shared scene snapshot. `gi/scene.rs`
+builds its contents from the reference fixture or world proxies. Blocker kind
+selects diffuse reflectance independently of direct shadow radius.
+
 ## 8. Validation and benchmarking
 
 ### Functional correctness

@@ -1,9 +1,9 @@
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
-import package::lighting::{shade_diffuse, reflected_sky, reflection_hit, light_texel, shadow_view,
+import package::shaders::lighting::{shade_diffuse, reflected_sky, reflection_hit, light_texel, shadow_view,
     directional, directional_visibility, object_visibility, local_irradiance, local_emission, reflected_emitters,
     gi_preview, indirect_light};
 import bevy_sprite_render::mesh2d::view_bindings::globals;
-import package::rendering::waves::{flow, surface_normal, reflection_texel, reflection_origin, REFLECTION_CELL_SIZE};
+import package::shaders::water::waves::{flow, surface_normal, reflection_texel, reflection_origin, REFLECTION_CELL_SIZE};
 
 struct Surface {
     waves: array<vec4<f32>, 3>,

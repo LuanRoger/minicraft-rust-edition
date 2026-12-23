@@ -52,7 +52,7 @@ impl Cascades {
         let raw = device.wgpu_device();
         let shader = raw.create_shader_module(ShaderModuleDescriptor {
             label: Some("planar radiance cascades"),
-            source: ShaderSource::Wgsl(include_str!("cascades.wgsl").into()),
+            source: ShaderSource::Wgsl(crate::shaders::CASCADES.into()),
         });
         let pipeline = raw
             .create_compute_pipeline(&RawComputePipelineDescriptor {

@@ -1,21 +1,26 @@
-import package::lighting::clouds::{cloud_density, projected_cloud_density};
+import package::shaders::lighting::clouds::{cloud_density, projected_cloud_density};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(7) var lights: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(8) var object_shadows: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(9) var transport: texture_2d<f32>;
+
+// Checked by lighting::shader_matches_light_texture_layout.
+const LOCAL_HEADER: i32 = 12;
+const LOCAL_STRIDE: i32 = 11;
+const GI_MAPPING: i32 = 101;
 
 fn light_texel(index: i32) -> vec4<f32> {
     return textureLoad(lights, vec2<i32>(index, 0), 0);
 }
 
 fn gi_preview() -> bool {
-    let mode = light_texel(101).w;
-    let options = light_texel(102);
+    let mode = light_texel(GI_MAPPING).w;
+    let options = light_texel(GI_MAPPING + 1);
     return mode == 1.0 || options.y != 0.0 || options.z != 0.0;
 }
 
 fn indirect_light(world: vec2<f32>) -> vec3<f32> {
-    let mapping = light_texel(101);
+    let mapping = light_texel(GI_MAPPING);
     if mapping.z == 0.0 { return vec3<f32>(0.0); }
     let q = vec2<i32>(floor((world - mapping.xy) / mapping.z));
     let size = vec2<i32>(textureDimensions(transport));
@@ -33,12 +38,12 @@ fn indirect_light(world: vec2<f32>) -> vec3<f32> {
     let top = mix(textureLoad(transport, vec2<i32>(lo.x, hi.y), 0).rgb,
         textureLoad(transport, hi, 0).rgb, weight.x);
     let energy = mix(bottom, top, weight.y);
-    return min(energy * light_texel(102).x, vec3<f32>(1.0));
+    return min(energy * light_texel(GI_MAPPING + 1).x, vec3<f32>(1.0));
 }
 
 // Match lighting/local.rs: header, then position/radius, color/power,
 // core/blocker count and eight optional cylindrical blockers per source.
-fn local_base(i: i32) -> i32 { return 13 + i * 11; }
+fn local_base(i: i32) -> i32 { return LOCAL_HEADER + 1 + i * LOCAL_STRIDE; }
 
 fn local_visible(receiver: vec3<f32>, delta: vec3<f32>, base: i32) -> bool {
     let count = i32(light_texel(base + 2).y);
@@ -57,7 +62,7 @@ fn local_visible(receiver: vec3<f32>, delta: vec3<f32>, base: i32) -> bool {
 }
 
 fn local_irradiance(receiver: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
-    let header = light_texel(12);
+    let header = light_texel(LOCAL_HEADER);
     var sum = vec3<f32>(0.0);
     if header.z == 0.0 { return sum; }
     for (var i = 0; i < i32(header.x); i++) {
@@ -78,7 +83,7 @@ fn local_irradiance(receiver: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
 
 // Pixel-snapped emissive diamonds. Emission remains independent of irradiance.
 fn local_emission(world: vec2<f32>) -> vec3<f32> {
-    let header = light_texel(12);
+    let header = light_texel(LOCAL_HEADER);
     var emission = vec3<f32>(0.0);
     for (var i = 0; i < i32(header.x); i++) {
         let base = local_base(i);
@@ -93,7 +98,7 @@ fn local_emission(world: vec2<f32>) -> vec3<f32> {
 
 // Intersect small luminous spheres analytically, stopping at any hardware hit.
 fn reflected_emitters(origin: vec3<f32>, ray: vec3<f32>, limit: f32) -> vec3<f32> {
-    let header = light_texel(12);
+    let header = light_texel(LOCAL_HEADER);
     var result = vec3<f32>(0.0);
     for (var i = 0; i < i32(header.x); i++) {
         let base = local_base(i);

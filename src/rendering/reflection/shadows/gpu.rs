@@ -24,9 +24,7 @@ impl Pass {
         let raw = device.wgpu_device();
         let shader = raw.create_shader_module(ShaderModuleDescriptor {
             label: Some("projected object shadows"),
-            source: ShaderSource::Wgsl(
-                concat!(include_str!("params.wgsl"), include_str!("projected.wgsl")).into(),
-            ),
+            source: ShaderSource::Wgsl(crate::shaders::SHADOWS.into()),
         });
         let max = BlendComponent {
             operation: BlendOperation::Max,

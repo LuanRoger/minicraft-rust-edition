@@ -2,7 +2,7 @@ mod shore;
 use super::{SIDE, TILE_SIZE};
 use crate::world::{Chunk, Terrain, Tile};
 use bevy::{
-    asset::{AssetPath, RenderAssetUsages, embedded_asset, embedded_path},
+    asset::RenderAssetUsages,
     image::ImageSampler,
     prelude::*,
     render::render_resource::{AsBindGroup, Extent3d, ShaderType, TextureDimension, TextureFormat},
@@ -14,9 +14,7 @@ pub struct WaterPlugin;
 
 impl Plugin for WaterPlugin {
     fn build(&self, app: &mut App) {
-        embedded_asset!(app, "water.wesl");
-        embedded_asset!(app, "floor.wesl");
-        bevy::shader::load_shader_library!(app, "waves.wesl");
+        crate::shaders::install_water(app);
         super::reflection::install(app);
         app.add_plugins(Material2dPlugin::<WaterMaterial>::default())
             .add_plugins(Material2dPlugin::<FloorMaterial>::default())
@@ -246,9 +244,7 @@ pub struct FloorMaterial {
 
 impl Material2d for FloorMaterial {
     fn fragment_shader() -> ShaderRef {
-        ShaderRef::Path(
-            AssetPath::from_path_buf(embedded_path!("floor.wesl")).with_source("embedded"),
-        )
+        crate::shaders::floor()
     }
 }
 
@@ -277,9 +273,7 @@ pub struct WaterMaterial {
 
 impl Material2d for WaterMaterial {
     fn fragment_shader() -> ShaderRef {
-        ShaderRef::Path(
-            AssetPath::from_path_buf(embedded_path!("water.wesl")).with_source("embedded"),
-        )
+        crate::shaders::water()
     }
 }
 

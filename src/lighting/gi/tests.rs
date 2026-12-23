@@ -171,3 +171,14 @@ fn compare_cascades_to_reference() {
         }
     }
 }
+#[test]
+fn domain_respects_support_margin_alignment_and_cap() {
+    let mut settings = Settings::default();
+    let viewport = UVec2::new(641, 4096);
+    assert_eq!(domain_size(&settings, true, viewport), UVec2::ZERO);
+    settings.mode = 2;
+    assert_eq!(domain_size(&settings, false, viewport), UVec2::ZERO);
+    assert_eq!(domain_size(&settings, true, viewport), UVec2::new(320, 768));
+    settings.reference = true;
+    assert_eq!(domain_size(&settings, true, viewport), UVec2::splat(128));
+}
