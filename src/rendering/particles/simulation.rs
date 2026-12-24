@@ -1,8 +1,9 @@
+use super::Settings;
 use super::emission::{Pages, ParticleEmission, STYLES, Sites, Table};
 use super::wind::{Wind, WindSettings};
 use crate::{
     lighting::{Clouds, Sky},
-    rendering::TerrainCamera,
+    rendering::{TerrainCamera, WaterSettings},
     streaming::{Stream, WorldConfig},
 };
 use bevy::{
@@ -151,9 +152,10 @@ struct Step {
 }
 
 #[derive(Resource, Default)]
-struct Rain {
+pub(super) struct Rain {
     current: f32,
-    target: f32,
+    pub(super) target: f32,
+    ripple_tail: u32,
 }
 
 impl Rain {
@@ -175,6 +177,8 @@ struct Input {
     wind: Wind,
     region: Vec4,
     steps: [Step; MAX_STEPS],
+    lifetime_scale: Vec4,
+    count_lifecycle: u32,
 }
 
 #[derive(Resource, Clone, Default)]
@@ -182,6 +186,7 @@ pub(super) struct Frame {
     serial: u64,
     input: Input,
     pages: Pages,
+    clear: bool,
 }
 
 #[derive(Default)]
@@ -235,7 +240,14 @@ impl Simulation {
         input
     }
 
-    fn emit(&mut self, input: &mut Input, pages: &Pages, bounds: Rect, sun: f32) {
+    fn emit(
+        &mut self,
+        input: &mut Input,
+        pages: &Pages,
+        bounds: Rect,
+        sun: f32,
+        density: [f32; 4],
+    ) {
         let budgets = self.capacity.budgets();
         for (i, step) in input
             .steps
@@ -248,6 +260,7 @@ impl Simulation {
                 input.first_tick.wrapping_add(i as u32),
                 bounds,
                 sun,
+                density,
                 |style, site| {
                     let request = &mut step.emitters[style];
                     let index = request.count as usize;
@@ -296,46 +309,55 @@ pub(super) fn install(app: &mut App, capacity: Capacity, rain: f32) {
 fn prepare(
     time: Res<Time<Real>>,
     world: (Res<WorldConfig>, Res<Stream>),
-    wind: (Res<WindSettings>, Res<Clouds>),
-    (keys, mut rain): (Res<ButtonInput<KeyCode>>, ResMut<Rain>),
+    (wind, clouds, mut water): (Res<WindSettings>, Res<Clouds>, ResMut<WaterSettings>),
+    (mut rain, mut settings): (ResMut<Rain>, ResMut<Settings>),
     mut simulation: ResMut<Simulation>,
     mut frame: ResMut<Frame>,
-    #[cfg(feature = "debug-tools")] egui: Res<bevy_egui::input::EguiWantsInput>,
+    #[cfg(feature = "debug-tools")] tools: Res<super::tools::Overlay>,
 ) {
-    #[cfg(feature = "debug-tools")]
-    let controls = !egui.wants_any_keyboard_input();
-    #[cfg(not(feature = "debug-tools"))]
-    let controls = true;
-    let toggle_pause = controls && keys.just_pressed(KeyCode::KeyP);
-    if toggle_pause {
-        simulation.clock.paused = !simulation.clock.paused;
-        info!(
-            "Particles paused: {}; total dropped simulation time: {:.3} s",
-            simulation.clock.paused,
-            simulation.clock.dropped_ticks as f64 / f64::from(HZ),
-        );
-    }
     let dropped = simulation.clock.dropped_ticks;
-    frame.input = simulation.advance(
-        world.0.settings.seed as u32,
-        world.1.revision,
-        if toggle_pause {
-            Duration::ZERO
-        } else {
-            time.delta()
-        },
-        controls && keys.just_pressed(KeyCode::KeyO),
-    );
-    frame.input.wind = wind.0.sample(&wind.1);
-    if controls {
-        if keys.just_pressed(KeyCode::BracketLeft) {
-            rain.target = (rain.target - 0.25).max(0.);
-        }
-        if keys.just_pressed(KeyCode::BracketRight) {
-            rain.target = (rain.target + 0.25).min(1.);
-        }
+    frame.clear = settings.reset || (!settings.enabled && simulation.clock.tick != 0);
+    if frame.clear {
+        settings.reset = false;
+        simulation.world = None;
+        rain.current = 0.;
     }
+    simulation.clock.paused = settings.paused || !settings.enabled;
+    let single_step = settings.step;
+    if settings.step {
+        settings.step = false;
+    }
+    frame.input = simulation.advance(
+        settings.seed.unwrap_or(world.0.settings.seed as u32),
+        world.1.revision,
+        time.delta(),
+        settings.enabled && single_step,
+    );
+    frame.input.wind = wind.sample(&clouds);
     rain.advance(&mut frame.input);
+    frame.input.lifetime_scale = Vec4::from_array(settings.lifetime);
+    #[cfg(feature = "debug-tools")]
+    {
+        frame.input.count_lifecycle = u32::from(tools.collect);
+    }
+    let step_count = frame.input.step_count as usize;
+    for step in &mut frame.input.steps[..step_count] {
+        step.rain *= settings.density[3] * f32::from(settings.effects[3]);
+    }
+    if frame.clear {
+        rain.ripple_tail = 0;
+    }
+    if frame.input.steps[..frame.input.step_count as usize]
+        .iter()
+        .any(|step| step.rain > 0.)
+    {
+        rain.ripple_tail = 2 * HZ;
+    }
+    rain.ripple_tail = rain.ripple_tail.saturating_sub(frame.input.step_count);
+    let wet = settings.enabled && settings.effects[3] && rain.ripple_tail != 0;
+    if water.rain_ripples_active != wet {
+        water.rain_ripples_active = wet;
+    }
     frame.serial = frame.serial.wrapping_add(1);
     if dropped == 0 && simulation.clock.dropped_ticks > 0 {
         debug!("Particle simulation reached its {MAX_STEPS}-step frame cap");
@@ -347,6 +369,7 @@ fn emit(
     mut frame: ResMut<Frame>,
     mut region: ResMut<ParticleEmission>,
     sites: Query<&Sites>,
+    settings: Res<Settings>,
     camera: Single<(&Transform, &Camera), With<TerrainCamera>>,
     sky: Res<Sky>,
 ) {
@@ -357,7 +380,16 @@ fn emit(
     let outer = bounds.inflate(192.);
     frame.input.region = Vec4::new(outer.min.x, outer.min.y, outer.max.x, outer.max.y);
     let pages = Pages::collect(sites.iter(), frame.input.revision);
-    simulation.emit(&mut frame.input, &pages, bounds, sky.sun.direction.z);
+    let density = std::array::from_fn(|effect| {
+        settings.density[effect] * f32::from(settings.effects[effect])
+    });
+    simulation.emit(
+        &mut frame.input,
+        &pages,
+        bounds,
+        sky.sun.direction.z,
+        density,
+    );
     frame.pages = pages;
 }
 
@@ -389,14 +421,16 @@ fn shader(device: &RenderDevice) -> ShaderModule {
 #[derive(Resource)]
 pub(super) struct GpuSimulation {
     pub(super) state: Buffer,
-    dropped: Buffer,
+    pub(super) dropped: Buffer,
     pub(super) capacity: Capacity,
     pipeline: ComputePipeline,
     consume: ComputePipeline,
     resolve: ComputePipeline,
-    impacts: Buffer,
+    pub(super) impacts: Buffer,
     winners: Buffer,
-    ripples: Buffer,
+    pub(super) ripples: Buffer,
+    #[cfg(feature = "debug-tools")]
+    pub(super) dispatches: u32,
     consume_bindings: Option<BindGroup>,
     resolve_bindings: Option<(TextureView, BindGroup)>,
     rain_tail: u32,
@@ -436,7 +470,7 @@ impl GpuSimulation {
             state: buffer("particle state", capacity.bytes()),
             dropped: buffer(
                 "particle dropped spawns",
-                (STYLES * size_of::<[u32; 2]>()) as u64,
+                ((STYLES + 1) * size_of::<[u32; 2]>()) as u64,
             ),
             capacity,
             pipeline: pipeline("simulate"),
@@ -453,6 +487,8 @@ impl GpuSimulation {
             world: None,
             sites: Table::new(device),
             last_frame: None,
+            #[cfg(feature = "debug-tools")]
+            dispatches: 0,
         }
     }
 
@@ -500,6 +536,10 @@ impl GpuSimulation {
             )
         });
         encoder.clear_buffer(&self.impacts, 0, Some(4));
+        #[cfg(feature = "debug-tools")]
+        {
+            self.dispatches = 1;
+        }
         if reset {
             encoder.clear_buffer(&self.impacts, 4, Some(4));
         }
@@ -527,12 +567,17 @@ impl GpuSimulation {
             return;
         }
         encoder.clear_buffer(&self.winners, 0, None);
+        #[cfg(feature = "debug-tools")]
+        {
+            self.dispatches += 1;
+        }
         let consume = self.consume_bindings.get_or_insert_with(|| {
             device.create_bind_group(
                 "particle impact consumer",
                 &self.consume.get_bind_group_layout(0).into(),
                 &BindGroupEntries::with_indices((
                     (0, self.state.as_entire_binding()),
+                    (1, self.dropped.as_entire_binding()),
                     (2, uniform.clone()),
                     (8, self.impacts.as_entire_binding()),
                     (9, self.winners.as_entire_binding()),
@@ -548,6 +593,10 @@ impl GpuSimulation {
         drop(pass);
 
         let Some(map) = ripple_map else { return };
+        #[cfg(feature = "debug-tools")]
+        {
+            self.dispatches += 1;
+        }
         if self
             .resolve_bindings
             .as_ref()
@@ -587,10 +636,17 @@ pub(super) fn dispatch(
     images: Res<RenderAssets<GpuImage>>,
 ) {
     let Some(mut gpu) = gpu else { return };
+    #[cfg(feature = "debug-tools")]
+    {
+        gpu.dispatches = 0;
+    }
     if gpu.last_frame == Some(frame.serial) {
         return;
     }
     gpu.last_frame = Some(frame.serial);
+    if frame.clear {
+        gpu.world = None;
+    }
     gpu.sites.sync(&queue, &frame.pages);
     if frame.input.step_count == 0 && gpu.world == Some((frame.input.seed, frame.input.revision)) {
         return;
@@ -609,4 +665,18 @@ pub(super) fn dispatch(
             .map(|image| &image.texture_view),
     );
     queue.submit([encoder.finish()]);
+}
+
+#[cfg(feature = "debug-tools")]
+impl GpuSimulation {
+    pub(super) fn memory_bytes(&self) -> u64 {
+        self.state.size()
+            + self.dropped.size()
+            + self.impacts.size()
+            + self.winners.size()
+            + 2 * self.ripples.size()
+            + Table::BYTES
+            + Table::OCCLUDER_BYTES
+            + Table::SURFACE_BYTES
+    }
 }

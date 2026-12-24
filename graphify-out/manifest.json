@@ -384,9 +384,9 @@
     "ast_empty": true
   },
   "src/debug.rs": {
-    "mtime": 1798030644.3731978,
-    "seen": 1798032929.0531254,
-    "ast_hash": "8edb6986e94c9e43143e7c4d242b0665",
+    "mtime": 1798134582.0190728,
+    "seen": 1798134596.1190023,
+    "ast_hash": "00499e7f23ec05ee0e9b3af335138dc9",
     "semantic_hash": ""
   },
   "src/debug/console.rs": {
@@ -552,9 +552,9 @@
     "semantic_hash": "2189389d6e7c42d518ed76b7ff0bba81"
   },
   "src/rendering/water.rs": {
-    "mtime": 1798131749.1074252,
-    "seen": 1798132072.0228865,
-    "ast_hash": "e0eefac2d6689fde351d5e6c27e5a705",
+    "mtime": 1798134095.4010634,
+    "seen": 1798134450.6340184,
+    "ast_hash": "000c234fcb5663200e896eeeb00c6a82",
     "semantic_hash": ""
   },
   "src/rendering/water/shore.rs": {
@@ -3822,45 +3822,45 @@
     "semantic_hash": ""
   },
   "src/particle_baseline.rs": {
-    "mtime": 1798123503.9009519,
-    "seen": 1798123628.0999606,
-    "ast_hash": "77cd6ed4962e922df87a2a0e5bf5978c",
+    "mtime": 1798134198.5669734,
+    "seen": 1798134450.633991,
+    "ast_hash": "c022fd1d7ea45d398f556ffe3f0d338f",
     "semantic_hash": ""
   },
   "docs/benchmark/particles.md": {
-    "mtime": 1798133262.0846274,
-    "seen": 1798133356.9559016,
-    "ast_hash": "f2c310963a5f44a00db42defa0f24c29",
+    "mtime": 1798134591.219243,
+    "seen": 1798134596.1191628,
+    "ast_hash": "0dc3f188e1131568d570ad46e814b19b",
     "semantic_hash": ""
   },
   "docs/particles.md": {
-    "mtime": 1798133262.0846274,
-    "seen": 1798133356.955907,
-    "ast_hash": "f5697fb7397a3188a969f40c0c76e7e3",
+    "mtime": 1798134411.0199068,
+    "seen": 1798134450.634073,
+    "ast_hash": "e5b10060cfcd8340e656c729d554dfeb",
     "semantic_hash": ""
   },
   "src/rendering/particles.rs": {
-    "mtime": 1798133320.566712,
-    "seen": 1798133356.9558396,
-    "ast_hash": "5ee2e2e671390f52e3af92b23f8e3876",
+    "mtime": 1798134411.0199068,
+    "seen": 1798134450.633996,
+    "ast_hash": "458e51ab9f55fe82016a5c5f8cf355db",
     "semantic_hash": ""
   },
   "src/rendering/particles/simulation.rs": {
-    "mtime": 1798133202.2125168,
-    "seen": 1798133356.9558449,
-    "ast_hash": "cf4487e06155b161275846780ea17580",
+    "mtime": 1798134417.242022,
+    "seen": 1798134450.634002,
+    "ast_hash": "0dc4ad05673811e3ca0991ae1965e230",
     "semantic_hash": ""
   },
   "src/rendering/particles/simulation/tests.rs": {
-    "mtime": 1798133197.325426,
-    "seen": 1798133356.9558456,
-    "ast_hash": "9b67a8c75d050b3823860ed46f84f8fd",
+    "mtime": 1798134315.9701471,
+    "seen": 1798134450.634003,
+    "ast_hash": "158edf8d30a64f94abc9497ce59da17c",
     "semantic_hash": ""
   },
   "src/rendering/particles/drawing.rs": {
-    "mtime": 1798133176.8860466,
-    "seen": 1798133356.9558408,
-    "ast_hash": "662ca0f602695981bc0cceb4153ef284",
+    "mtime": 1798134095.3570626,
+    "seen": 1798134450.6339972,
+    "ast_hash": "433e3d5b1c795ae4e508fe62918e6bb7",
     "semantic_hash": ""
   },
   "src/rendering/particles/drawing/tests.rs": {
@@ -3876,21 +3876,27 @@
     "semantic_hash": ""
   },
   "src/rendering/particles/emission.rs": {
-    "mtime": 1798131852.1593952,
-    "seen": 1798132072.022867,
-    "ast_hash": "18cde97b4d64b029a9655736b88b4f6f",
+    "mtime": 1798133982.657976,
+    "seen": 1798134450.6339996,
+    "ast_hash": "4e2479cf1144d31ce63d650f02c9fe0f",
     "semantic_hash": ""
   },
   "src/rendering/particles/emission/tests.rs": {
-    "mtime": 1798123457.9959495,
-    "seen": 1798123628.0999703,
-    "ast_hash": "5064c81811c264257ea20d43b050ca98",
+    "mtime": 1798133688.0675209,
+    "seen": 1798134450.6340005,
+    "ast_hash": "747b183eae38d345773ea7b1fcdc6a4e",
     "semantic_hash": ""
   },
   "docs/environment.md": {
     "mtime": 1798133088.7654104,
     "seen": 1798133356.9559057,
     "ast_hash": "38ff7b0469e366d1ff871e4a2646346a",
+    "semantic_hash": ""
+  },
+  "src/rendering/particles/tools.rs": {
+    "mtime": 1798134582.0190728,
+    "seen": 1798134596.1190588,
+    "ast_hash": "a6324a1c7b8c73d3031d34888edd1ad1",
     "semantic_hash": ""
   }
 }

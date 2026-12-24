@@ -20,9 +20,12 @@ const TRANSLUCENT = 1u;
 const ADDITIVE = 2u;
 const STYLE_COUNT = 3u;
 override STYLE: u32 = CUTOUT;
-override SMOOTH: bool = false;
-override ANIMATION_HZ: u32 = 0u;
-override UNLIT: bool = false;
+struct Visual {
+    size: vec4<f32>,
+    opacity: vec4<f32>,
+    mode: vec4<f32>,
+}
+@group(2) @binding(5) var<uniform> visual: Visual;
 const OPACITY = array(1.0, 0.45, 0.35);
 
 @group(2) @binding(2) var lights: texture_2d<f32>;
@@ -41,7 +44,7 @@ fn projected_center(particle: Particle) -> vec2<f32> {
     let center = particle.position + vec2(0.0, max(0.0, particle.height));
     // Anchor the sample grid to the world; the comparison keeps the
     // continuous center and rotates the geometry itself.
-    return select(round(center), center, SMOOTH);
+    return select(round(center), center, visual.mode.x != 0.0);
 }
 
 fn particle_clip_center(particle: Particle) -> vec4<f32> {
@@ -53,7 +56,7 @@ fn particle_clip_center(particle: Particle) -> vec4<f32> {
 
 fn in_view(clip: vec4<f32>, size: f32) -> bool {
     // Circumscribed radius covers all rotations without reading the angle.
-    let radius = size * 0.7071068 + 0.7071068;
+    let radius = size * 1.41421356 + 0.7071068;
     let projected_x = vec2(view_clip_from_world[0].x, view_clip_from_world[1].x);
     let projected_y = vec2(view_clip_from_world[0].y, view_clip_from_world[1].y);
     let margin = radius * vec2(length(projected_x), length(projected_y));
@@ -109,39 +112,44 @@ fn sprite_vertex(vertex: u32, particle: Particle) -> VertexOut {
     var angle = 0.0;
     var layer = STYLE;
     var tint = particle.color;
+    var effect = STYLE;
     if STYLE == CUTOUT {
         angle = particle.rotation;
         if (particle.seed & 1u) != 0u { layer = 3u; }
     } else if STYLE == TRANSLUCENT && particle.size == RAIN_SIZE {
+        effect = 3u;
         let motion = particle.velocity + vec2(0.0, particle.vertical_velocity);
         let increment = 0.19634954;
         angle = round(atan2(motion.x, -motion.y) / increment) * increment;
         layer = 4u;
         layer += (u32(particle.age * 12.0) + particle.seed) % 2u;
     } else if STYLE == TRANSLUCENT && particle.size == SPLASH_SIZE {
+        effect = 3u;
         tint.a *= 1.0 - smoothstep(0.0, particle.lifetime, particle.age);
     } else if STYLE == TRANSLUCENT {
         tint.a *= smoothstep(0.0, 0.85, particle.age)
             * smoothstep(0.0, 1.25, particle.lifetime - particle.age);
     }
-    if ANIMATION_HZ > 0u && STYLE == CUTOUT {
-        let rate = f32(ANIMATION_HZ);
+    if visual.mode.y > 0.0 && STYLE == CUTOUT {
+        let rate = visual.mode.y;
         let phase = f32(particle.seed & 255u) / 256.0;
         let lag = min(particle.age, fract(particle.age * rate + phase) / rate);
         angle -= particle.angular_velocity * lag;
     }
-    if !SMOOTH && STYLE == CUTOUT {
+    let smooth_presentation = visual.mode.x != 0.0;
+    if !smooth_presentation && STYLE == CUTOUT {
         let increment = 6.283185307 / 8.0;
         angle = round(angle / increment) * increment;
     }
     let c = cos(angle);
     let s = sin(angle);
     let rotation = mat2x2(vec2(c, s), vec2(-s, c));
-    let radius = particle.size * 0.5;
+    tint.a *= visual.opacity[effect];
+    let radius = particle.size * visual.size[effect] * 0.5;
     // Keep the raster square fixed on the pixel grid in snapped mode.
     // Rotate the lookup inside it, using transparent padding outside the mask.
-    let offset = select(corner * 1.41421356, rotation * corner, SMOOTH);
-    let sample = select(transpose(rotation) * offset, corner, SMOOTH);
+    let offset = select(corner * 1.41421356, rotation * corner, smooth_presentation);
+    let sample = select(transpose(rotation) * offset, corner, smooth_presentation);
     let projected = projected_center(particle) + offset * radius;
     let clip = view_clip_from_world * vec4(projected, 1.0, 1.0);
     return VertexOut(clip, sample * vec2(0.5, -0.5) + 0.5, tint,
@@ -175,6 +183,12 @@ fn vertex_direct(@builtin(vertex_index) vertex: u32, @builtin(instance_index) in
 
 @fragment
 fn fragment_particle(vertex: VertexOut) -> @location(0) vec4<f32> {
+    if vertex.color.a <= 0.0 { discard; }
+    if STYLE == CUTOUT && vertex.color.a < 1.0 {
+        let pixel = vec2<u32>(vertex.position.xy) % 2u;
+        let threshold = f32(array(0u, 2u, 3u, 1u)[pixel.y * 2u + pixel.x]) * 0.25;
+        if vertex.color.a <= threshold { discard; }
+    }
     let coverage = textureSample(atlas, atlas_sampler, vertex.uv, i32(vertex.layer)).r;
     if coverage < 0.5 || any(vertex.uv < vec2(0.0)) || any(vertex.uv >= vec2(1.0))
         || sprite_occludes(vertex.projected, vertex.receiver.y, vertex.receiver.z) {
@@ -182,10 +196,10 @@ fn fragment_particle(vertex: VertexOut) -> @location(0) vec4<f32> {
     }
     var rgb = vertex.color.rgb;
     let alpha = coverage * vertex.color.a * OPACITY[STYLE];
-    if !UNLIT {
+    if visual.mode.z == 0.0 {
         if STYLE == ADDITIVE {
             // The HDR contribution peaks at 1.82 after additive blending.
-            rgb *= 5.2 * vertex.pulse;
+            rgb *= 5.2 * vertex.pulse * visual.mode.w;
         } else {
             let above_ground = smoothstep(0.0, 44.0, vertex.receiver.z);
             rgb = shade_with_visibility(rgb, vec3(0.0, 0.0, 1.0), vertex.receiver,

@@ -1,9 +1,9 @@
 # Particles Phase 0 — renderer compatibility and baseline
 
-These are historical captures. The compatibility spike, shared wind-field
-experiment, and firefly terrain lights have since been removed; commands
-using their flags no longer reproduce those comparisons. Particles now run
-by default. Use `--no-particles` for a current particle-free comparison.
+Earlier captures are historical. The compatibility spike, shared wind field,
+and firefly terrain lights were removed. Draw strategy now lives in the F8
+panel, so commands using those old flags require their original revision.
+Particles now run by default; use F8 to disable them interactively.
 
 ## Dependencies and device
 
@@ -281,3 +281,25 @@ The opaque scope does not isolate reflection from refraction, lighting or
 other water shader work. Hardware ray-query cost was not measured. These
 single captures give scope timings, not run-to-run uncertainty or an
 isolated per-impact cost.
+
+## Phase 9 diagnostics-off check
+
+Repeated the Phase 8 full-rain `water` scene three times in release with
+`debug-tools` and no particle panel. Same RTX 5060/Vulkan, seed, capacity,
+942 × 1030 logical target and environment reflections. The table shows
+the range of run medians and p95s in µs, with one pre-Phase-9 reference:
+
+| GPU scope | Before median / p95 | Phase 9 median range / p95 range |
+| --- | ---: | ---: |
+| Simulation | 15.10 / 19.20 | 14.34–15.10 / 16.13–18.94 |
+| Compaction | 10.50 / 12.03 | 8.70–11.52 / 11.26–13.06 |
+| Particle draw | 13.31 / 13.82 | 13.82–14.08 / 14.34–14.85 |
+| Impact consumption | 7.42 / 8.19 | 7.17–7.42 / 7.68–8.19 |
+| Ripple resolve | 8.19 / 8.70 | 8.19–8.45 / 8.70–8.96 |
+
+Phase 9 median CPU span times were 1.94–2.16 µs for simulation encoding
+and 1.32–1.62 µs for drawing. These spans do not include total CPU
+submission or prepare cost. Frame pacing varied between 60 and 120 Hz.
+This is a regression check, not a saturated-capacity sweep or a measurement
+of the debug readback overhead. The captures did not read back occupancy or
+loss counts; the interactive panel reports those separately.

@@ -106,7 +106,9 @@ fn capture(
     sample.frames.push(time.delta_secs_f64() * 1000.);
     for diagnostic in diagnostics.iter() {
         let path = diagnostic.path().as_str();
-        if !path.ends_with("/elapsed_gpu") {
+        if !path.ends_with("/elapsed_gpu")
+            && !(path.starts_with("render/particle_") && path.ends_with("/elapsed_cpu"))
+        {
             continue;
         }
         let Some(latest) = diagnostic.measurement() else {
@@ -143,8 +145,13 @@ fn capture(
     for (path, (_, values)) in &mut sample.passes {
         if !values.is_empty() {
             let (median, p95) = percentiles(values);
+            let kind = if path.ends_with("/elapsed_cpu") {
+                "CPU"
+            } else {
+                "GPU"
+            };
             println!(
-                "GPU {path} samples={} median_ms={median:.5} p95_ms={p95:.5}",
+                "{kind} {path} samples={} median_ms={median:.5} p95_ms={p95:.5}",
                 values.len()
             );
         }

@@ -115,6 +115,7 @@ fn consume_impacts(@builtin(global_invocation_id) id: vec3<u32>) {
     state[slot] = Particle(hit.position, velocity, hit.height, select(11.0, 22.0, wet),
         0.0, 0.36, hit.height, 0.0, SPLASH_SIZE, hit.seed,
         select(vec4(0.76, 0.61, 0.42, 0.68), vec4(0.62, 0.85, 1.0, 0.95), wet));
+    if input.count_lifecycle != 0u { atomicAdd(&dropped[3].occupied, 1u); }
 }
 
 @compute @workgroup_size(64)

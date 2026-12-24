@@ -2,6 +2,8 @@ use super::TerrainCamera;
 mod drawing;
 mod emission;
 mod simulation;
+#[cfg(feature = "debug-tools")]
+mod tools;
 mod wind;
 
 pub(crate) use emission::{ParticleEmission, Sites};
@@ -14,10 +16,53 @@ use bevy::{
     render::{
         RenderApp, RenderStartup,
         extract_component::{ExtractComponent, ExtractComponentPlugin},
+        extract_resource::{ExtractResource, ExtractResourcePlugin},
         render_resource::{BufferUsages, TextureFormat},
         renderer::{RenderAdapter, RenderDevice},
     },
 };
+
+#[derive(Resource, Clone, ExtractResource)]
+#[extract_app(RenderApp)]
+pub(crate) struct Settings {
+    pub enabled: bool,
+    pub effects: [bool; 4],
+    pub density: [f32; 4],
+    pub lifetime: [f32; 4],
+    pub size: [f32; 4],
+    pub opacity: [f32; 4],
+    pub emission: f32,
+    pub smooth: bool,
+    pub animation_hz: u32,
+    pub unlit: bool,
+    pub direct: bool,
+    pub paused: bool,
+    pub step: bool,
+    pub reset: bool,
+    pub seed: Option<u32>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            effects: [true; 4],
+            density: [1.; 4],
+            lifetime: [1.; 4],
+            size: [1.; 4],
+            opacity: [1.; 4],
+            emission: 1.,
+            smooth: false,
+            animation_hz: 0,
+            unlit: false,
+            direct: false,
+            paused: false,
+            step: false,
+            reset: false,
+            seed: None,
+        }
+    }
+}
 
 const HDR: TextureFormat = TextureFormat::Rgba16Float;
 
@@ -26,11 +71,13 @@ const HDR: TextureFormat = TextureFormat::Rgba16Float;
 struct ParticleView;
 
 pub(crate) fn install(app: &mut App) {
-    let Some((capacity, direct, rain, presentation)) = options(std::env::args().skip(1)) else {
-        return;
-    };
+    let (capacity, rain) = options(std::env::args().skip(1));
     simulation::install(app, capacity, rain);
-    drawing::install(app, direct, presentation);
+    drawing::install(app);
+    app.init_resource::<Settings>()
+        .add_plugins(ExtractResourcePlugin::<Settings>::default());
+    #[cfg(feature = "debug-tools")]
+    tools::install(app);
     app.add_plugins(ExtractComponentPlugin::<ParticleView>::default())
         .add_systems(PostStartup, mark_view);
     app.sub_app_mut(RenderApp)
@@ -38,22 +85,11 @@ pub(crate) fn install(app: &mut App) {
         .add_systems(RenderStartup, setup);
 }
 
-fn options(
-    args: impl IntoIterator<Item = String>,
-) -> Option<(simulation::Capacity, bool, f32, drawing::Presentation)> {
+fn options(args: impl IntoIterator<Item = String>) -> (simulation::Capacity, f32) {
     let mut capacity = simulation::Capacity::DEFAULT;
-    let mut direct = false;
     let mut rain = 0.;
-    let mut presentation = drawing::Presentation::default();
-    let mut enabled = true;
     for arg in args {
         match arg.as_str() {
-            "--particles" => enabled = true,
-            "--no-particles" => enabled = false,
-            "--particle-direct" => direct = true,
-            "--particle-smooth" => presentation.smooth = true,
-            "--particle-visual-hz=12" => presentation.animation_hz = 12,
-            "--particle-visual-hz=24" => presentation.animation_hz = 24,
             _ if arg.starts_with("--particles=") => {
                 capacity = arg["--particles=".len()..]
                     .parse()
@@ -69,7 +105,7 @@ fn options(
             _ => {}
         }
     }
-    enabled.then_some((capacity, direct, rain, presentation))
+    (capacity, rain)
 }
 
 fn mark_view(mut commands: Commands, camera: Single<Entity, With<TerrainCamera>>) {
@@ -92,7 +128,11 @@ fn setup(
     commands.insert_resource(simulation::GpuSimulation::new(
         &device,
         *capacity,
-        BufferUsages::empty(),
+        if cfg!(feature = "debug-tools") {
+            BufferUsages::COPY_SRC
+        } else {
+            BufferUsages::empty()
+        },
     ));
 }
 
@@ -101,10 +141,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn particles_are_enabled_by_default_and_can_be_disabled() {
-        let (_, direct, rain, presentation) = options(Vec::new()).unwrap();
-        assert!(!direct && rain == 0. && !presentation.unlit);
-        assert!(options(["--no-particles".into()]).is_none());
-        assert!(options(["--no-particles".into(), "--particles".into()]).is_some());
+    fn particles_start_enabled_with_rain_off() {
+        let (capacity, rain) = options(Vec::new());
+        assert_eq!(capacity.get(), 65_536);
+        assert_eq!(rain, 0.);
+        assert!(Settings::default().enabled);
     }
 }

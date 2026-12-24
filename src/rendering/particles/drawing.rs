@@ -1,4 +1,4 @@
-use super::{HDR, ParticleView, simulation::GpuSimulation};
+use super::{HDR, ParticleView, Settings, simulation::GpuSimulation};
 use crate::lighting::{LightMap, gi};
 use bevy::{
     core_pipeline::{Core2d, Core2dSystems, core_2d::CORE_2D_DEPTH_FORMAT},
@@ -22,16 +22,6 @@ const BATCHES: usize = 3;
 const ARG_BYTES: u64 = 16;
 const QUAD_VERTICES: u32 = 6;
 
-#[derive(Resource)]
-struct ForceDirect(bool);
-
-#[derive(Resource, Default)]
-pub(super) struct Presentation {
-    pub smooth: bool,
-    pub animation_hz: u32,
-    pub unlit: bool,
-}
-
 #[derive(Resource, Default)]
 struct ReliefAtlas(Handle<Image>);
 
@@ -50,11 +40,9 @@ fn extract_relief(
     shadow.0.clone_from(&reflections.shadows.target);
 }
 
-pub(super) fn install(app: &mut App, direct: bool, presentation: Presentation) {
+pub(super) fn install(app: &mut App) {
     let render = app.sub_app_mut(RenderApp);
     render
-        .insert_resource(ForceDirect(direct))
-        .insert_resource(presentation)
         .init_resource::<ReliefAtlas>()
         .init_resource::<ShadowImage>()
         .add_systems(ExtractSchedule, extract_relief)
@@ -67,13 +55,16 @@ pub(super) fn install(app: &mut App, direct: bool, presentation: Presentation) {
 }
 
 #[derive(Resource)]
-struct Drawing {
+pub(super) struct Drawing {
     view_layout: BindGroupLayout,
     relief_layout: BindGroupLayout,
     sprites: BindGroup,
     batches: [RenderPipeline; BATCHES],
     direct_instances: [u32; BATCHES],
     visibility: Option<Visibility>,
+    forced_direct: Option<(BindGroup, [RenderPipeline; BATCHES])>,
+    #[cfg(feature = "debug-tools")]
+    drawn: std::sync::atomic::AtomicBool,
 }
 
 fn setup(
@@ -82,8 +73,6 @@ fn setup(
     queue: Res<RenderQueue>,
     adapter: Res<RenderAdapter>,
     simulation: Option<Res<GpuSimulation>>,
-    direct: Res<ForceDirect>,
-    presentation: Res<Presentation>,
 ) {
     let Some(simulation) = simulation else { return };
     let shader = shader(&device);
@@ -105,16 +94,25 @@ fn setup(
             light_texture(2),
             light_texture(3),
             light_texture(4),
+            BindGroupLayoutEntry {
+                binding: 5,
+                visibility: ShaderStages::VERTEX_FRAGMENT,
+                ty: BindingType::Buffer {
+                    ty: BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: Some(Visual::min_size()),
+                },
+                count: None,
+            },
         ],
     );
     let count = simulation.capacity.get();
     let half = count / 2;
     let limits = device.limits();
-    let use_indirect = !direct.0
-        && adapter
-            .get_downlevel_capabilities()
-            .flags
-            .contains(DownlevelFlags::INDIRECT_EXECUTION)
+    let use_indirect = adapter
+        .get_downlevel_capabilities()
+        .flags
+        .contains(DownlevelFlags::INDIRECT_EXECUTION)
         && limits.max_storage_buffers_per_shader_stage >= 4
         && limits.max_storage_buffer_binding_size >= Visibility::index_bytes(half);
     let visibility = use_indirect.then(|| {
@@ -124,7 +122,11 @@ fn setup(
             &view_layout,
             &simulation.state,
             half,
-            BufferUsages::empty(),
+            if cfg!(feature = "debug-tools") {
+                BufferUsages::COPY_SRC
+            } else {
+                BufferUsages::empty()
+            },
         )
     });
     let (sprites, batches) = prepare_sprites(
@@ -134,8 +136,17 @@ fn setup(
         (&view_layout, &relief_layout),
         &simulation.state,
         visibility.as_ref(),
-        &presentation,
     );
+    let forced_direct = (cfg!(feature = "debug-tools") && use_indirect).then(|| {
+        prepare_sprites(
+            &device,
+            &queue,
+            &shader,
+            (&view_layout, &relief_layout),
+            &simulation.state,
+            None,
+        )
+    });
     let mode = if use_indirect {
         "compacted indirect"
     } else {
@@ -149,6 +160,9 @@ fn setup(
         batches,
         direct_instances: [half, half.div_ceil(2), half / 2],
         visibility,
+        forced_direct,
+        #[cfg(feature = "debug-tools")]
+        drawn: false.into(),
     });
 }
 
@@ -224,7 +238,6 @@ fn prepare_sprites(
     (view_layout, relief_layout): (&BindGroupLayout, &BindGroupLayout),
     state: &Buffer,
     visibility: Option<&Visibility>,
-    presentation: &Presentation,
 ) -> (BindGroup, [RenderPipeline; BATCHES]) {
     let sheet = atlas(device, queue);
     let sampler = device.create_sampler(&SamplerDescriptor {
@@ -293,11 +306,7 @@ fn prepare_sprites(
     };
     let batches = std::array::from_fn(|style| {
         let compilation_options = PipelineCompilationOptions {
-            constants: &[
-                ("STYLE", style as f64),
-                ("SMOOTH", if presentation.smooth { 1. } else { 0. }),
-                ("ANIMATION_HZ", f64::from(presentation.animation_hz)),
-            ],
+            constants: &[("STYLE", style as f64)],
             ..default()
         };
         device.create_render_pipeline(&RawRenderPipelineDescriptor {
@@ -323,10 +332,7 @@ fn prepare_sprites(
                 module: shader,
                 entry_point: Some("fragment_particle"),
                 compilation_options: PipelineCompilationOptions {
-                    constants: &[
-                        ("STYLE", style as f64),
-                        ("UNLIT", u8::from(presentation.unlit) as f64),
-                    ],
+                    constants: &[("STYLE", style as f64)],
                     ..default()
                 },
                 targets: &[Some(ColorTargetState {
@@ -508,10 +514,16 @@ impl Visibility {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Bevy injects independent render resources"
+)]
 fn draw(
     drawing: Option<Res<Drawing>>,
     simulation: Option<Res<GpuSimulation>>,
     device: Res<RenderDevice>,
+    queue: Res<RenderQueue>,
+    settings: Res<Settings>,
     assets: DrawAssets,
     view: ViewQuery<
         (
@@ -525,6 +537,9 @@ fn draw(
     mut context: RenderContext,
     mut cached: Local<Bindings>,
 ) {
+    if !settings.enabled {
+        return;
+    }
     let (target, offset, depth, camera) = view.into_inner();
     let (Some(drawing), Some(simulation), Some(buffer), Some(uniform)) = (
         drawing,
@@ -570,7 +585,26 @@ fn draw(
     let Bindings {
         view,
         relief: relief_cache,
+        visual,
+        last_visual,
     } = &mut *cached;
+    let values = Visual {
+        size: Vec4::from_array(settings.size),
+        opacity: Vec4::from_array(std::array::from_fn(|effect| {
+            settings.opacity[effect] * f32::from(settings.effects[effect])
+        })),
+        mode: Vec4::new(
+            f32::from(settings.smooth),
+            settings.animation_hz as f32,
+            f32::from(settings.unlit),
+            settings.emission,
+        ),
+    };
+    if *last_visual != Some(values) {
+        visual.set(values);
+        visual.write_buffer(&device, &queue);
+        *last_visual = Some(values);
+    }
     let (_, relief_binding) = relief_cache.get_or_insert_with(|| {
         (
             ids,
@@ -583,6 +617,7 @@ fn draw(
                     textures[1],
                     textures[2],
                     textures[3],
+                    visual.binding().expect("particle visuals uploaded above"),
                 )),
             ),
         )
@@ -599,7 +634,9 @@ fn draw(
     });
     let diagnostics = context.diagnostic_recorder();
     let recorder = diagnostics.as_deref();
-    if let Some(visibility) = &drawing.visibility {
+    let forced = drawing.forced_direct.as_ref().filter(|_| settings.direct);
+    let visibility = drawing.visibility.as_ref().filter(|_| forced.is_none());
+    if let Some(visibility) = visibility {
         // Each Core2d view consumes its list before the next view reuses it.
         visibility.encode(
             context.command_encoder(),
@@ -620,17 +657,43 @@ fn draw(
         pass.set_camera_viewport(viewport);
     }
     pass.set_bind_group(0, bindings, &[offset.offset]);
-    pass.set_bind_group(1, &drawing.sprites, &[]);
+    let (sprites, batches) = forced.map_or(
+        (&drawing.sprites, &drawing.batches),
+        |(sprites, batches)| (sprites, batches),
+    );
+    pass.set_bind_group(1, sprites, &[]);
     pass.set_bind_group(2, relief_binding, &[]);
-    for (style, pipeline) in drawing.batches.iter().enumerate() {
+    for (style, pipeline) in batches.iter().enumerate() {
         pass.set_render_pipeline(pipeline);
-        if let Some(visibility) = &drawing.visibility {
+        if let Some(visibility) = visibility {
             pass.draw_indirect(&visibility.args, style as u64 * ARG_BYTES);
         } else {
             pass.draw(0..QUAD_VERTICES, 0..drawing.direct_instances[style]);
         }
     }
     span.end(&mut pass);
+    #[cfg(feature = "debug-tools")]
+    drawing
+        .drawn
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(feature = "debug-tools")]
+impl Drawing {
+    pub(super) fn sample(&self, settings: &Settings) -> (bool, u32, Option<&Buffer>, u64) {
+        let drawn = self.drawn.swap(false, std::sync::atomic::Ordering::Relaxed);
+        let indirect = self.visibility.is_some() && !settings.direct;
+        let bytes = self
+            .visibility
+            .as_ref()
+            .map_or(0, |v| v.indices.size() + v.counts.size() + v.args.size());
+        let counts = self
+            .visibility
+            .as_ref()
+            .filter(|_| drawn && indirect)
+            .map(|v| &v.counts);
+        (indirect, if drawn { 3 } else { 0 }, counts, bytes)
+    }
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
@@ -646,6 +709,15 @@ struct DrawAssets<'w> {
 
 #[derive(Default)]
 struct Bindings {
+    visual: UniformBuffer<Visual>,
+    last_visual: Option<Visual>,
     view: Option<(BufferId, BindGroup)>,
     relief: Option<([TextureViewId; 4], BindGroup)>,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, ShaderType)]
+struct Visual {
+    size: Vec4,
+    opacity: Vec4,
+    mode: Vec4,
 }

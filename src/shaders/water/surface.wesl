@@ -6,6 +6,7 @@ import bevy_sprite_render::mesh2d::view_bindings::globals;
 import package::shaders::water::waves::{flow, surface_normal, reflection_texel, reflection_origin, REFLECTION_CELL_SIZE};
 
 struct Surface {
+    ripple_strength: f32,
     waves: array<vec4<f32>, 3>,
     glint_cosines: vec2<f32>,
     intensity: f32,
@@ -35,7 +36,9 @@ struct Surface {
 @group(constants::MATERIAL_BIND_GROUP) @binding(10) var rain_ripples: texture_2d<f32>;
 
 fn rain_slope(world: vec2<f32>) -> vec2<f32> {
-    if textureDimensions(rain_ripples).x != 160u { return vec2(0.0); }
+    if settings.ripple_strength <= 0.0 || textureDimensions(rain_ripples).x != 160u {
+        return vec2(0.0);
+    }
     let first = vec2<i32>(floor((world - 15.0) / 32.0));
     let last = vec2<i32>(floor((world + 15.0) / 32.0));
     var slope = vec2(0.0);
@@ -53,7 +56,7 @@ fn rain_slope(world: vec2<f32>) -> vec2<f32> {
                 * envelope * exp(-3.6 * ripple.w) * ripple.z * 0.14;
         }
     }
-    return clamp(slope, vec2(-0.14), vec2(0.14));
+    return clamp(slope * settings.ripple_strength, vec2(-0.14), vec2(0.14));
 }
 
 // Match shore.rs: west, east, south, north, then SW, SE, NW, NE.

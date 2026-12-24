@@ -70,7 +70,7 @@ fn signed_pages_stagger_requests_and_retire_without_warmup_bursts() {
     let schedule = |pages: &Pages, sun| {
         let mut requests = vec![];
         for tick in 0..PERIOD {
-            pages.requests(tick, region, sun, |style, index| {
+            pages.requests(tick, region, sun, [1.; 4], |style, index| {
                 let i = index as usize;
                 let site = pages.0[i / PAGE].as_ref().unwrap()[i % PAGE];
                 assert_eq!(site.phase(), tick);

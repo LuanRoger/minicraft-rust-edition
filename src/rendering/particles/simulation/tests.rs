@@ -4,7 +4,7 @@ use super::*;
 fn capacity_and_shader_layout() {
     assert_eq!(Particle::SHADER_SIZE.get(), 64);
     assert_eq!(Spawn::SHADER_SIZE.get(), 48);
-    assert_eq!(Input::SHADER_SIZE.get(), 720);
+    assert_eq!(Input::SHADER_SIZE.get(), 752);
     Input::assert_uniform_compat();
     assert_eq!(Capacity::DEFAULT.bytes(), 4 * 1024 * 1024);
     assert_eq!(Capacity::DEFAULT.groups(), 1024);
@@ -91,7 +91,7 @@ fn emission_depends_on_ticks_not_frame_grouping_and_restarts_on_new_seed() {
         let mut requests = Vec::new();
         for _ in 0..3000 / frame_ms {
             let mut input = sim.advance(42, 1, Duration::from_millis(frame_ms), false);
-            sim.emit(&mut input, &pages, bounds, 1.);
+            sim.emit(&mut input, &pages, bounds, 1., [1.; 4]);
             assert_eq!(input.first_tick + input.step_count, sim.clock.tick);
             for step in &input.steps[..input.step_count as usize] {
                 requests.extend(step.emitters.iter().enumerate().filter_map(|(id, req)| {
@@ -343,6 +343,7 @@ fn gpu_spawns_moves_pauses_expires_and_reuses_slots() {
         ..default()
     };
     let mut spawn = step(1);
+    spawn.count_lifecycle = 1;
     spawn.steps[0].emitters[0] = Spawn {
         count: 9,
         cursor: 6,
@@ -361,7 +362,7 @@ fn gpu_spawns_moves_pauses_expires_and_reuses_slots() {
     assert_ne!(born[seed], born[pollen + seed]);
     assert!((f32::from_bits(born[0]) + 135.).abs() <= 6.);
     assert!((28.5..=44.).contains(&f32::from_bits(born[4])));
-    assert_eq!(&born[14 * stride..], &[0, 2, 0, 0, 0, 0]);
+    assert_eq!(&born[14 * stride..], &[0, 2, 0, 0, 0, 0, 8, 0]);
     assert_eq!(frame(step(0), true), born);
 
     spawn.steps[0].rain = 1.;
@@ -370,7 +371,7 @@ fn gpu_spawns_moves_pauses_expires_and_reuses_slots() {
     let moved = frame(spawn, true);
     assert_ne!(&moved[..2], &born[..2]);
     assert_eq!(moved[seed], born[seed]);
-    assert_eq!(&moved[14 * stride..], &[7, 4, 1, 0, 0, 0]);
+    assert_eq!(&moved[14 * stride..], &[7, 4, 1, 0, 0, 0, 10, 0]);
     assert_eq!(f32::from_bits(moved[firefly + 15]), 0.75);
     assert_eq!(f32::from_bits(moved[firefly + 8]), -135.);
     assert!(f32::from_bits(moved[drop_slot + 5]) <= -150.);

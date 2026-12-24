@@ -33,6 +33,12 @@ pub(crate) struct ParticleEmission {
 }
 
 impl ParticleEmission {
+    #[cfg(feature = "debug-tools")]
+    pub(super) fn current_bounds(&self, size: Vec2) -> Option<Rect> {
+        self.center.map(|center| {
+            Rect::from_center_half_size(center, size * 0.5 + Vec2::splat(GUARD + HYSTERESIS))
+        })
+    }
     pub(super) fn bounds(&mut self, camera: Vec2, size: Vec2) -> Rect {
         let center = self.center.get_or_insert(camera);
         if (*center - camera).abs().max_element() > HYSTERESIS {
@@ -73,6 +79,24 @@ pub(crate) struct Sites {
 }
 
 impl Sites {
+    #[cfg(feature = "debug-tools")]
+    pub(super) fn debug_sites(&self) -> impl Iterator<Item = (Vec2, usize)> + '_ {
+        self.records.iter().map(|site| (site.center(), site.style))
+    }
+
+    #[cfg(feature = "debug-tools")]
+    pub(super) fn debug_surfaces(&self, bounds: Rect) -> impl Iterator<Item = (Vec2, u8, u8)> + '_ {
+        let bytes = self.surface.as_chunks::<4>().0;
+        let chunk = IVec2::new(i32::from_le_bytes(bytes[0]), i32::from_le_bytes(bytes[1]));
+        bytes[2..]
+            .iter()
+            .enumerate()
+            .filter_map(move |(index, tile)| {
+                let local = IVec2::new(index as i32 % SIDE, index as i32 / SIDE);
+                let center = ((chunk * SIDE + local).as_vec2() + 0.5) * TILE_SIZE as f32;
+                (tile[1] != 0 && bounds.contains(center)).then_some((center, tile[1], tile[2]))
+            })
+    }
     pub(crate) fn new(chunk: &Chunk, position: IVec2, seed: i32, revision: u32) -> Self {
         // One deterministic representative per 8x8 tile cell and effect.
         let mut selected = [None::<Site>; PAGE];
@@ -200,6 +224,7 @@ impl Pages {
         tick: u32,
         bounds: Rect,
         sun: f32,
+        density: [f32; 4],
         mut emit: impl FnMut(usize, u32),
     ) {
         let phase = tick % PERIOD;
@@ -220,7 +245,7 @@ impl Pages {
                 } else {
                     chances[site.style]
                 };
-                if sample < chance && bounds.contains(site.center()) {
+                if sample < chance * density[site.style] && bounds.contains(site.center()) {
                     emit(site.style, (page * PAGE + i) as u32);
                 }
             }

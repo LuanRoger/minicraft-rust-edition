@@ -82,7 +82,7 @@ impl Plugin for DebugPlugin {
     }
 }
 
-fn toggle(keys: &ButtonInput<KeyCode>, key: KeyCode, open: &mut bool) -> bool {
+pub(crate) fn toggle(keys: &ButtonInput<KeyCode>, key: KeyCode, open: &mut bool) -> bool {
     if keys.just_pressed(key) {
         *open = !*open;
     }

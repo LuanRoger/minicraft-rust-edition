@@ -87,13 +87,12 @@ cargo run --release --locked --features debug-tools -- --particles=64
 cargo test --locked gpu_spawns_moves_pauses_expires_and_reuses_slots -- --ignored
 ```
 
-Phase 4 replaces the fixed demo emitters with streamed sites. **P** pauses
-or resumes simulation; **O** advances one 1/60 s tick while paused. The pause
-log includes cumulative simulation time dropped by the four-tick frame cap.
+Phase 4 replaces the fixed demo emitters with streamed sites. The **F8**
+debug panel pauses, steps one 1/60 s tick, and resets particle simulation.
 Capacity defaults to 65,536 slots (4 MiB of particle state); an even capacity
 from 2 to 262,144 can be set at launch. Unsupported devices log that the
-simulation is off. Particles are enabled by default; use `--no-particles`
-to disable them. The Phase 0 compatibility spike has been removed.
+simulation is off. Particles are enabled by default; use **F8 → Enable
+particles** to toggle them. The Phase 0 compatibility spike has been removed.
 
 The original demo used two emitter rings. Phase 4 partitions them by
 effect and submits staggered fixed-tick requests. One GPU invocation owns each slot for all
@@ -121,9 +120,9 @@ atlas sprites and GPU visibility; the fixed-count path remains available.
 
 Acceptance: visible particles render from GPU-resident data, indirect counts match visible instances, multiple cameras do not advance simulation twice, and no synchronous GPU readback occurs in the normal path.
 
-`--particles` selects compacted indirect rendering when supported.
-Add `--particle-direct` to force the fixed-count comparison, which is also
-the fallback on compute devices without the required indirect/storage support.
+Compacted indirect rendering is selected when supported. **F8 → Force
+direct draw** selects the fixed-count comparison, which is also the
+fallback on compute devices without the required indirect/storage support.
 See the [Phase 2 renderer comparison](benchmark/particles.md#phase-2-renderer-comparison).
 
 The demo uses one nearest-sampled texture array of original masks. A fixed
@@ -224,12 +223,8 @@ drift before retirement. Visibility culling alone never resets state.
 
 Acceptance: leaves retain crisp edges, particles pass coherently around objects, and camera motion does not introduce swimming or inconsistent pixel sizes.
 
-```sh
-cargo run --release --locked -- --particles
-cargo run --release --locked -- --particles --particle-smooth
-cargo run --release --locked -- --particles --particle-visual-hz=12
-cargo run --release --locked -- --particles --particle-visual-hz=24
-```
+Use **F8 → Smooth sprite presentation** or **Leaf animation** for the
+continuous and 12/24 Hz comparisons.
 
 The default snaps the projected center and rotates UVs inside a fixed quad.
 Eight orientations bound silhouette changes to an angle transition, like a
@@ -328,7 +323,7 @@ Use shared simulation/rendering infrastructure with effect-specific parameters a
 
 ### 7.4 Rain
 
-- [x] `--particles --particle-rain=0.5` starts with a half-intensity target. `[` and `]` adjust by 25 percentage points. The full ramp takes two simulation seconds. Default target is zero.
+- [x] **F8 → Rain and impacts → Rain intensity** sets the target. The full ramp takes two simulation seconds. Default target is zero. `--particle-rain=0.5` remains a reproducible startup setting for benchmark captures.
 - [x] Align streaks to projected velocity in 11.25° steps. The default flipbook alternates two streak lengths at 12 Hz.
 - [x] Stress simulation, ground retirement and translucent overdraw at full intensity. Surface queries and secondary impact events belong to Phase 8.
 
@@ -360,13 +355,15 @@ Acceptance: rain produces a single correct impact per crossing, water ripples re
 
 ## 11. Phase 9 — Debug tools, profiling and optimization
 
-Extend the existing optional F3 egui tools. All core effects must work without the debug-tools feature.
+Build with `--features debug-tools` and press **F8** to open Particles. Core
+effects remain enabled by default without the debug feature.
 
-- [ ] Provide per-effect toggles, density, lifetime, size, wind response, turbulence, gravity, opacity, emission, rain intensity and ripple strength. Changes to visual uniforms must not regenerate terrain.
-- [ ] Provide simulation pause, single-step, reset and fixed-seed test modes. Expose requested/effective simulation and rendering modes, pool capacity and quality settings.
-- [ ] Visualize emitter sites, wind vectors, simulation bounds, occlusion/height data, impact events and ripple field. Use existing debug overlays and avoid affecting the normal world pass.
-- [ ] Report active/visible counts, spawned/retired/dropped particles, event overflow, draw calls, dispatch count, buffer memory and CPU/GPU pass timings where supported. Distinguish unavailable values from zero and estimates from measurements.
-- [ ] Read counters asynchronously at a modest rate (e.g. 2–4 Hz), using staging buffers and the existing readback infrastructure. Never block the frame waiting for GPU completion. Disable diagnostic readback during baseline benchmarks.
+- [x] Per-effect toggles, density, lifetime, size and opacity; wind response, turbulence and gravity controls; firefly emission, rain intensity and ripple strength. Visual settings update uniforms without regenerating terrain.
+- [x] Pause, single-step, particle-only reset and fixed particle seed. Compare direct/indirect draws, pixel-snapped/smooth presentation, animation rates and lit/unlit shading live.
+- [x] Gizmo overlays for emitter sites, base wind vectors, simulation bounds, collision heights, sampled impact positions and ripple wavefronts.
+- [x] Report active particles, submitted indirect instances, sampled spawn/retire totals, site spawn losses, impact overflow, draw/dispatch counts, estimated core GPU memory and available CPU/GPU pass timings. Direct draws do not have a GPU visibility count.
+- [x] Asynchronous staging readback at most twice per second with one request in flight. No new readback with the panel closed or during benchmark captures.
+- [x] Skip ripple sampling in the water shader while rain and its ripple tail are inactive.
 
 ### Benchmark protocol
 
@@ -387,11 +384,11 @@ These are workloads, not visual density targets or guaranteed supported counts. 
 1. Compare fixed-capacity simulation/draw against active-list compaction and indirect drawing. Keep the simpler path if compaction overhead dominates at low density.
 2. Compare workgroup sizes 64/128/256, subject to device limits. Record actual timings rather than assuming larger groups are better.
 3. Compare AoS with hot/cold split or SoA when profiling indicates memory bandwidth pressure. Avoid moving rarely updated color/metadata every step.
-4. Compare direct curl-noise evaluation against a shared vector field. Measure field generation and sampling together.
+4. Retain direct curl-noise evaluation; see the historical Phase 3 comparison.
 5. Compare 30/60 Hz simulation for slow ambient effects, retaining appropriate interpolation and collision frequency for rain.
 6. Reduce overdraw using smaller quads, effect density budgets, visibility culling and appropriate blending. Measure rain separately from leaves.
 7. Evaluate spatial bins or region-based active lists if large pools spend substantial time processing irrelevant particles.
-8. Evaluate optional quality scaling with hysteresis; reduce rain density, ripple resolution or GI injection before sacrificing the pixel-art silhouette. Keep benchmark settings fixed for comparisons.
+8. Evaluate optional quality scaling with hysteresis; reduce rain density or ripple resolution before sacrificing the pixel-art silhouette. Keep benchmark settings fixed for comparisons.
 
 ## 12. Validation and completion criteria
 

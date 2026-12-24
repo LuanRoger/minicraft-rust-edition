@@ -29,6 +29,8 @@ impl Plugin for WaterPlugin {
 
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct WaterSettings {
+    pub(crate) ripple_strength: f32,
+    pub(super) rain_ripples_active: bool,
     pub reflections: super::reflection::Options,
     pub floor_visible: bool,
     pub refract: bool,
@@ -80,6 +82,8 @@ pub enum WaterView {
 impl Default for WaterSettings {
     fn default() -> Self {
         Self {
+            ripple_strength: 1.,
+            rain_ripples_active: false,
             reflections: default(),
             animate_atlas: true,
             floor_visible: true,
@@ -116,6 +120,7 @@ impl Default for WaterSettings {
 
 #[derive(Clone, Copy, Debug, ShaderType, PartialEq)]
 pub(super) struct Surface {
+    ripple_strength: f32,
     // Each wave stores spatial frequency (xy), angular speed and height.
     pub(super) waves: [Vec4; 3],
     glint_cosines: Vec2,
@@ -163,6 +168,11 @@ impl WaterSettings {
         let glint_radius = (5.0 + 15.0 * self.roughness).to_radians();
         let floor_visible = self.floor_visible;
         Surface {
+            ripple_strength: if self.rain_ripples_active {
+                self.ripple_strength
+            } else {
+                0.
+            },
             reflections: self.reflections.uniform(),
             incident: self.reflections.incident(),
             waves: [

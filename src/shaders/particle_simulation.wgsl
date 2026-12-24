@@ -18,6 +18,13 @@ struct Input {
     @align(16) wind: Wind,
     region: vec4<f32>,
     steps: array<Step, 4>,
+    lifetime_scale: vec4<f32>,
+    count_lifecycle: u32,
+}
+
+fn lifetime_multiplier(effect: u32) -> f32 {
+    let scale = input.lifetime_scale[effect];
+    return select(1.0, scale, scale > 0.0);
 }
 
 struct SpawnLosses {
@@ -26,7 +33,7 @@ struct SpawnLosses {
 }
 
 @group(0) @binding(0) var<storage, read_write> state: array<Particle>;
-@group(0) @binding(1) var<storage, read_write> dropped: array<SpawnLosses, 3>;
+@group(0) @binding(1) var<storage, read_write> dropped: array<SpawnLosses, 4>;
 @group(0) @binding(2) var<uniform> input: Input;
 struct Site {
     center: vec2<f32>,
@@ -135,10 +142,13 @@ fn simulate(@builtin(global_invocation_id) invocation: vec3<u32>) {
     let rain = local_slot >= budget && !secondary;
     var particle: Particle;
     var dirty = state[slot].lifetime > 0.0;
+    var spawned = 0u;
+    var retired = 0u;
     if dirty {
         particle = state[slot];
         if any(particle.position < input.region.xy) || any(particle.position > input.region.zw) {
             particle.lifetime = 0.0;
+            retired += 1u;
         }
     }
     for (var step = 0u; step < input.step_count; step++) {
@@ -160,6 +170,7 @@ fn simulate(@builtin(global_invocation_id) invocation: vec3<u32>) {
                     }
                 }
             }
+            if particle.lifetime == 0.0 { retired += 1u; }
         }
 
         if secondary { continue; }
@@ -169,9 +180,12 @@ fn simulate(@builtin(global_invocation_id) invocation: vec3<u32>) {
             let tick = input.first_tick + step;
             if (local_slot - budget) % 60u == tick % 60u
                 && random(slot ^ mix_bits(tick), input.seed) < input.steps[step].rain {
-                let drop = raindrop(slot, tick);
+                var drop = raindrop(slot, tick);
+                drop.lifetime *= lifetime_multiplier(3u);
                 if surface_at(drop.position, true).y != 0.0 {
+                    if particle.lifetime > 0.0 { retired += 1u; }
                     particle = drop;
+                    spawned += 1u;
                     dirty = true;
                 }
             }
@@ -192,6 +206,8 @@ fn simulate(@builtin(global_invocation_id) invocation: vec3<u32>) {
             } else {
                 let site = sites[request.sites[offset / 4u][offset % 4u]];
                 particle = spawn(style, site, input.first_tick + step);
+                spawned += 1u;
+                particle.lifetime *= lifetime_multiplier(style);
                 if style == 2u { particle.color.a = input.steps[step].night; }
                 dirty = true;
             }
@@ -199,6 +215,10 @@ fn simulate(@builtin(global_invocation_id) invocation: vec3<u32>) {
     }
     if dirty {
         state[slot] = particle;
+    }
+    if input.count_lifecycle != 0u {
+        if spawned != 0u { atomicAdd(&dropped[3].occupied, spawned); }
+        if retired != 0u { atomicAdd(&dropped[3].over_budget, retired); }
     }
 }
 
