@@ -49,10 +49,13 @@ impl Default for Clouds {
 }
 
 impl Clouds {
+    pub(crate) fn wind_velocity(&self) -> DVec2 {
+        DVec2::from_angle(f64::from(self.wind_angle).to_radians()) * f64::from(self.wind_speed)
+    }
+
     pub(super) fn advance(&mut self, seconds: f64) {
         if !self.paused {
-            let angle = f64::from(self.wind_angle).to_radians();
-            self.displacement += DVec2::from_angle(angle) * (f64::from(self.wind_speed) * seconds);
+            self.displacement += self.wind_velocity() * seconds;
         }
     }
 

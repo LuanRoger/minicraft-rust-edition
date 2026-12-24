@@ -117,7 +117,11 @@ impl Shore {
                 Kind::Bank | Kind::Fern => return None,
                 Kind::Rock | Kind::Ridge => (BlockerKind::Rock, 8., super::ROCK_HEIGHT),
                 Kind::Cactus => (BlockerKind::Vegetation, 4., super::TREE_HEIGHT),
-                _ => (BlockerKind::Vegetation, 6., super::TREE_HEIGHT),
+                _ => (
+                    BlockerKind::Vegetation,
+                    super::TREE_RADIUS,
+                    super::TREE_HEIGHT,
+                ),
             };
             Some((
                 kind,

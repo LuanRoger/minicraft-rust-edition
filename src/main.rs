@@ -1,6 +1,8 @@
 #[cfg(feature = "debug-tools")]
 mod debug;
 mod lighting;
+#[cfg(feature = "debug-tools")]
+mod particle_baseline;
 mod rendering;
 #[cfg(test)]
 mod rendering_benchmarks;
@@ -24,6 +26,10 @@ fn main() {
         });
     #[cfg(feature = "debug-tools")]
     let plugins = plugins.set(debug::log_plugin());
+    #[cfg(feature = "debug-tools")]
+    let camera_input = move_camera.run_if(not(resource_exists::<particle_baseline::Site>));
+    #[cfg(not(feature = "debug-tools"))]
+    let camera_input = move_camera;
 
     app.add_plugins(plugins)
         .add_plugins((lighting::LightingPlugin, rendering::WaterPlugin))
@@ -35,7 +41,7 @@ fn main() {
         .add_systems(
             Update,
             (
-                move_camera,
+                camera_input,
                 rendering::presentation::fit_floor,
                 stream_chunks,
             )
@@ -43,6 +49,9 @@ fn main() {
         );
     #[cfg(feature = "debug-tools")]
     app.add_plugins(debug::DebugPlugin);
+    #[cfg(feature = "debug-tools")]
+    particle_baseline::install(&mut app);
+    rendering::install_particles(&mut app);
     app.run();
 }
 

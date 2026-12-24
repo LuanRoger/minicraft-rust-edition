@@ -1,6 +1,11 @@
 mod atlas;
+mod particles;
 pub mod presentation;
 pub mod reflection;
+#[cfg(feature = "debug-tools")]
+pub(crate) use particles::WindSettings;
+pub(crate) use particles::install as install_particles;
+pub(crate) use particles::{ParticleEmission, RippleMap, Sites};
 pub use presentation::TerrainCamera;
 #[cfg(test)]
 mod tests;
@@ -21,6 +26,7 @@ pub(crate) const CHUNK_SIZE: f32 = SIDE as f32 * TILE_SIZE as f32;
 const HALF: u32 = TILE_SIZE / 2;
 // Physical heights in world pixels, shared by sprite receivers and ray proxies.
 const TREE_HEIGHT: f32 = 44.0;
+const TREE_RADIUS: f32 = 6.0;
 const ROCK_HEIGHT: f32 = 19.0;
 const GRID: u32 = SIDE as u32 * 2;
 pub(crate) const CHUNK_TILE_TEXTURE: &str = "terrain chunk tile data";

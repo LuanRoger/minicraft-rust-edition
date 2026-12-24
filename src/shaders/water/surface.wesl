@@ -6,6 +6,7 @@ import bevy_sprite_render::mesh2d::view_bindings::globals;
 import package::shaders::water::waves::{flow, surface_normal, reflection_texel, reflection_origin, REFLECTION_CELL_SIZE};
 
 struct Surface {
+    ripple_strength: f32,
     waves: array<vec4<f32>, 3>,
     glint_cosines: vec2<f32>,
     intensity: f32,
@@ -32,6 +33,31 @@ struct Surface {
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var<uniform> settings: Surface;
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var floor_scene: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var reflections: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(10) var rain_ripples: texture_2d<f32>;
+
+fn rain_slope(world: vec2<f32>) -> vec2<f32> {
+    if settings.ripple_strength <= 0.0 || textureDimensions(rain_ripples).x != 160u {
+        return vec2(0.0);
+    }
+    let first = vec2<i32>(floor((world - 15.0) / 32.0));
+    let last = vec2<i32>(floor((world + 15.0) / 32.0));
+    var slope = vec2(0.0);
+    for (var y = first.y; y <= last.y; y++) {
+        for (var x = first.x; x <= last.x; x++) {
+            let cell = (vec2(x, y) % 160 + 160) % 160;
+            let ripple = textureLoad(rain_ripples, cell, 0);
+            let delta = world - ripple.xy;
+            let radius = length(delta);
+            if ripple.z <= 0.0 || radius >= 15.0 { continue; }
+            let phase = radius - 20.0 * ripple.w;
+            let envelope = (1.0 - smoothstep(0.0, 3.0, abs(phase)))
+                * smoothstep(0.0, 0.045, ripple.w) * (1.0 - smoothstep(12.0, 15.0, radius));
+            slope += delta / max(radius, 0.5) * sin(phase * 2.2)
+                * envelope * exp(-3.6 * ripple.w) * ripple.z * 0.14;
+        }
+    }
+    return clamp(slope * settings.ripple_strength, vec2(-0.14), vec2(0.14));
+}
 
 // Match shore.rs: west, east, south, north, then SW, SE, NW, NE.
 // Exact distances near the edge keep thin channels and diagonal contacts.
@@ -160,7 +186,9 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     if settings.view == 2u { return vec4<f32>(vec3<f32>(depth), 1.0); }
     if settings.view == 3u { return vec4<f32>(vec3<f32>(distance / settings.coast.z), 1.0); }
     let sand = settings.sand_layer + q.x % 2u + 2u * (1u - q.y % 2u);
-    let normal = surface_normal(world, time, settings.waves, settings.drift, settings.variation);
+    let waves = surface_normal(world, time, settings.waves, settings.drift, settings.variation);
+    let slope = rain_slope(world);
+    let normal = select(waves, normalize(waves + vec3(slope, 0.0)), any(slope != vec2(0.0)));
     if light_texel(10).w == 1.0 {
         return vec4<f32>(local_irradiance(vec3<f32>(world, 0.0), normal), 1.0);
     }
