@@ -49,7 +49,9 @@ impl Capacity {
 
     fn budgets(self) -> [u32; STYLES] {
         let half = self.0 / 2;
-        [half, half.div_ceil(2), half / 2]
+        let alpha = half.div_ceil(2);
+        // Reserve the last quarter of the alpha ring for procedural rain.
+        [half, alpha - alpha / 4, half / 2]
     }
 
     pub(super) fn groups(self) -> u32 {
@@ -103,6 +105,24 @@ struct Spawn {
 #[derive(Clone, Copy, Default, ShaderType)]
 struct Step {
     emitters: [Spawn; STYLES],
+    rain: f32,
+    night: f32,
+}
+
+#[derive(Resource, Default)]
+struct Rain {
+    current: f32,
+    target: f32,
+}
+
+impl Rain {
+    fn advance(&mut self, input: &mut Input) {
+        let rate = 0.5 / HZ as f32;
+        for step in &mut input.steps[..input.step_count as usize] {
+            self.current += (self.target - self.current).clamp(-rate, rate);
+            step.rain = self.current;
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default, ShaderType)]
@@ -182,6 +202,7 @@ impl Simulation {
             .take(input.step_count as usize)
             .enumerate()
         {
+            step.night = 1. - super::emission::daylight(sun);
             pages.requests(
                 input.first_tick.wrapping_add(i as u32),
                 bounds,
@@ -205,7 +226,11 @@ impl Simulation {
     }
 }
 
-pub(super) fn install(app: &mut App, capacity: Capacity) {
+pub(super) fn install(app: &mut App, capacity: Capacity, rain: f32) {
+    app.insert_resource(Rain {
+        target: rain,
+        ..default()
+    });
     app.insert_resource(Simulation {
         capacity,
         clock: default(),
@@ -229,7 +254,7 @@ fn prepare(
     time: Res<Time<Real>>,
     world: (Res<WorldConfig>, Res<Stream>),
     wind: (Res<WindSettings>, Res<Clouds>),
-    keys: Res<ButtonInput<KeyCode>>,
+    (keys, mut rain): (Res<ButtonInput<KeyCode>>, ResMut<Rain>),
     mut simulation: ResMut<Simulation>,
     mut frame: ResMut<Frame>,
     #[cfg(feature = "debug-tools")] egui: Res<bevy_egui::input::EguiWantsInput>,
@@ -259,6 +284,15 @@ fn prepare(
         controls && keys.just_pressed(KeyCode::KeyO),
     );
     frame.input.wind = wind.0.sample(&wind.1);
+    if controls {
+        if keys.just_pressed(KeyCode::BracketLeft) {
+            rain.target = (rain.target - 0.25).max(0.);
+        }
+        if keys.just_pressed(KeyCode::BracketRight) {
+            rain.target = (rain.target + 0.25).min(1.);
+        }
+    }
+    rain.advance(&mut frame.input);
     frame.serial = frame.serial.wrapping_add(1);
     if dropped == 0 && simulation.clock.dropped_ticks > 0 {
         debug!("Particle simulation reached its {MAX_STEPS}-step frame cap");

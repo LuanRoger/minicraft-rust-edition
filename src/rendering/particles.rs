@@ -36,11 +36,16 @@ pub(crate) fn install(app: &mut App) {
     let mut mode = None;
     let mut direct = false;
     let mut wind_field = false;
+    let mut rain = None;
     let mut presentation = drawing::Presentation::default();
     for arg in std::env::args().skip(1) {
         let requested = match arg.as_str() {
             "--particle-spike" => Mode::Spike,
             "--particles" => Mode::Simulation(simulation::Capacity::DEFAULT),
+            "--particle-rain-flipbook" => {
+                presentation.rain_flipbook = true;
+                continue;
+            }
             "--particle-direct" => {
                 direct = true;
                 continue;
@@ -70,6 +75,16 @@ pub(crate) fn install(app: &mut App) {
                 continue;
             }
             _ => {
+                if let Some(value) = arg.strip_prefix("--particle-rain=") {
+                    rain = Some(
+                        value
+                            .parse::<f32>()
+                            .ok()
+                            .filter(|n| (0.0..=1.0).contains(n))
+                            .expect("use --particle-rain=<0 to 1>"),
+                    );
+                    continue;
+                }
                 if let Some(value) = arg.strip_prefix("--particle-lights=") {
                     presentation.lights = match value {
                         "0" => 0,
@@ -95,13 +110,13 @@ pub(crate) fn install(app: &mut App) {
         );
     }
     assert!(
-        !(direct || wind_field || presentation.enabled())
+        !(direct || wind_field || presentation.enabled() || rain.is_some())
             || matches!(mode, Some(Mode::Simulation(_))),
         "particle rendering options require --particles"
     );
     let Some(mode) = mode else { return };
     if let Mode::Simulation(capacity) = mode {
-        simulation::install(app, capacity);
+        simulation::install(app, capacity, rain.unwrap_or_default());
         app.sub_app_mut(RenderApp)
             .insert_resource(wind::UseField(wind_field));
         drawing::install(app, direct, presentation);

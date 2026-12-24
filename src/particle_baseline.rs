@@ -31,7 +31,11 @@ pub(crate) fn install(app: &mut App) {
         "water" => (Vec2::new(7565., 6656.), 12.),
         "origin" => (Vec2::ZERO, 12.),
         "shore-night" => (Vec2::new(-4723., 5632.), 0.),
-        _ => panic!("Usage: --particle-baseline forest|water|origin|shore-night"),
+        "forest-dawn" => (Vec2::new(-4723., 5632.), 6.),
+        "forest-dusk" => (Vec2::new(-4723., 5632.), 18.),
+        _ => panic!(
+            "Usage: --particle-baseline forest|water|origin|shore-night|forest-dawn|forest-dusk"
+        ),
     };
     app.insert_resource(Site {
         name,

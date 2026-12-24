@@ -326,7 +326,7 @@ fn particle_wind_controls(ui: &mut egui::Ui, wind: &mut WindSettings) {
     ui.add(egui::Slider::new(&mut wind.ground_scale, 0.0..=1.0).text("Ground wind ×"));
     ui.add(egui::Slider::new(&mut wind.altitude_gain, 0.0..=1.5).text("Altitude gain"));
     ui.add(egui::Slider::new(&mut wind.gust, 0.0..=1.0).text("Gust strength"));
-    for (name, effect) in ["Cutouts", "Dust and sparks"]
+    for (name, effect) in ["Leaves", "Pollen and dust"]
         .into_iter()
         .zip(&mut wind.effects)
     {

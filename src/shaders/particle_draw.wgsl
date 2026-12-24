@@ -14,7 +14,7 @@ struct VisibilityCount {
 @group(1) @binding(2) var<storage, read_write> counts: array<VisibilityCount, 3>;
 @group(1) @binding(3) var<storage, read_write> draw_args: array<vec4<u32>, 3>;
 
-// One layer per demo style. The second emitter alternates between dust and sparks.
+// Three blend batches share the mask atlas.
 const CUTOUT = 0u;
 const TRANSLUCENT = 1u;
 const ADDITIVE = 2u;
@@ -23,6 +23,7 @@ override STYLE: u32 = CUTOUT;
 override SMOOTH: bool = false;
 override ANIMATION_HZ: u32 = 0u;
 override UNLIT: bool = false;
+override RAIN_FLIPBOOK: bool = false;
 const OPACITY = array(1.0, 0.45, 0.35);
 
 @group(2) @binding(2) var lights: texture_2d<f32>;
@@ -96,6 +97,7 @@ struct VertexOut {
     @location(2) projected: vec2<f32>,
     @location(3) @interpolate(flat) receiver: vec3<f32>,
     @location(4) @interpolate(flat) pulse: f32,
+    @location(5) @interpolate(flat) layer: u32,
 }
 
 const CORNERS = array(
@@ -105,8 +107,25 @@ const CORNERS = array(
 
 fn sprite_vertex(vertex: u32, particle: Particle) -> VertexOut {
     let corner = CORNERS[vertex];
-    var angle = particle.rotation;
-    if ANIMATION_HZ > 0u {
+    var angle = 0.0;
+    var layer = STYLE;
+    var tint = particle.color;
+    if STYLE == CUTOUT {
+        angle = particle.rotation;
+        if (particle.seed & 1u) != 0u { layer = 3u; }
+    } else if STYLE == TRANSLUCENT && particle.size == RAIN_SIZE {
+        let motion = particle.velocity + vec2(0.0, particle.vertical_velocity);
+        let increment = 0.19634954;
+        angle = round(atan2(motion.x, -motion.y) / increment) * increment;
+        layer = 4u;
+        if RAIN_FLIPBOOK {
+            layer += (u32(particle.age * 12.0) + particle.seed) % 2u;
+        }
+    } else if STYLE == TRANSLUCENT {
+        tint.a *= smoothstep(0.0, 0.85, particle.age)
+            * smoothstep(0.0, 1.25, particle.lifetime - particle.age);
+    }
+    if ANIMATION_HZ > 0u && STYLE == CUTOUT {
         let rate = f32(ANIMATION_HZ);
         let phase = f32(particle.seed & 255u) / 256.0;
         let lag = min(particle.age, fract(particle.age * rate + phase) / rate);
@@ -126,8 +145,8 @@ fn sprite_vertex(vertex: u32, particle: Particle) -> VertexOut {
     let sample = select(transpose(rotation) * offset, corner, SMOOTH);
     let projected = projected_center(particle) + offset * radius;
     let clip = view_clip_from_world * vec4(projected, 1.0, 1.0);
-    return VertexOut(clip, sample * vec2(0.5, -0.5) + 0.5, particle.color,
-        projected, vec3(particle.position, max(0.0, particle.height)), firefly_pulse(particle));
+    return VertexOut(clip, sample * vec2(0.5, -0.5) + 0.5, tint,
+        projected, vec3(particle.position, max(0.0, particle.height)), firefly_pulse(particle), layer);
 }
 
 @vertex
@@ -139,7 +158,7 @@ fn vertex_indirect(@builtin(vertex_index) vertex: u32, @builtin(instance_index) 
 
 @vertex
 fn vertex_direct(@builtin(vertex_index) vertex: u32, @builtin(instance_index) index: u32) -> VertexOut {
-    let clipped = VertexOut(vec4(2.0, 2.0, 0.0, 1.0), vec2(0.0), vec4(0.0), vec2(0.0), vec3(0.0), 0.0);
+    let clipped = VertexOut(vec4(2.0, 2.0, 0.0, 1.0), vec2(0.0), vec4(0.0), vec2(0.0), vec3(0.0), 0.0, 0u);
     var slot = index;
     if STYLE != CUTOUT {
         slot = arrayLength(&particles) / 2u + 2u * index + STYLE - TRANSLUCENT;
@@ -157,7 +176,7 @@ fn vertex_direct(@builtin(vertex_index) vertex: u32, @builtin(instance_index) in
 
 @fragment
 fn fragment_particle(vertex: VertexOut) -> @location(0) vec4<f32> {
-    let coverage = textureSample(atlas, atlas_sampler, vertex.uv, i32(STYLE)).r;
+    let coverage = textureSample(atlas, atlas_sampler, vertex.uv, i32(vertex.layer)).r;
     if coverage < 0.5 || any(vertex.uv < vec2(0.0)) || any(vertex.uv >= vec2(1.0))
         || sprite_occludes(vertex.projected, vertex.receiver.y, vertex.receiver.z) {
         discard;

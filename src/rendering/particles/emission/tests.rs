@@ -21,16 +21,20 @@ fn sites_are_stable_bounded_and_classified_at_signed_coordinates() {
                 tile.plant,
                 Some(Plant::Oak | Plant::Birch | Plant::Spruce)
             )),
-            1 => assert!(tile.plant.is_some() || tile.terrain == Terrain::Sand),
+            1 => {
+                assert!(tile.plant.is_some() || tile.terrain == Terrain::Sand);
+                assert_eq!(site.dust, tile.terrain == Terrain::Sand);
+            }
             2 => {
                 assert_eq!(tile.terrain, Terrain::Grass);
                 assert!(
-                    [(-1, 0), (1, 0), (0, -1), (0, 1)]
-                        .into_iter()
-                        .any(|(dx, dy)| matches!(
-                            chunk.tile(p.x + dx, p.y + dy).terrain,
-                            Terrain::ShallowWater | Terrain::DeepWater
-                        ))
+                    tile.plant.is_some()
+                        || [(-1, 0), (1, 0), (0, -1), (0, 1)]
+                            .into_iter()
+                            .any(|(dx, dy)| matches!(
+                                chunk.tile(p.x + dx, p.y + dy).terrain,
+                                Terrain::ShallowWater | Terrain::DeepWater
+                            ))
                 );
             }
             _ => unreachable!(),

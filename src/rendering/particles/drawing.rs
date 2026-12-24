@@ -34,12 +34,18 @@ pub(super) struct Presentation {
     pub animation_hz: u32,
     pub unlit: bool,
     pub pixel_glow: bool,
+    pub rain_flipbook: bool,
     pub lights: u32,
 }
 
 impl Presentation {
     pub fn enabled(&self) -> bool {
-        self.smooth || self.animation_hz != 0 || self.unlit || self.pixel_glow || self.lights != 0
+        self.smooth
+            || self.animation_hz != 0
+            || self.unlit
+            || self.pixel_glow
+            || self.lights != 0
+            || self.rain_flipbook
     }
 }
 
@@ -319,6 +325,10 @@ fn prepare_sprites(
                 ("STYLE", style as f64),
                 ("SMOOTH", if presentation.smooth { 1. } else { 0. }),
                 ("ANIMATION_HZ", f64::from(presentation.animation_hz)),
+                (
+                    "RAIN_FLIPBOOK",
+                    if presentation.rain_flipbook { 1. } else { 0. },
+                ),
             ],
             ..default()
         };
@@ -374,12 +384,15 @@ fn prepare_sprites(
 }
 
 fn atlas(device: &RenderDevice, queue: &RenderQueue) -> TextureView {
-    // Original demo masks, one isolated 8x8 frame per array layer. Tint is
+    // Original masks, one isolated 8x8 frame per array layer. Tint is
     // supplied by the particle record; nearest sampling cannot bleed layers.
     let masks = [
         [0x00u8, 0x0c, 0x1e, 0x3e, 0x7c, 0x78, 0x30, 0x00],
         [0x00, 0x18, 0x3c, 0x7e, 0x7e, 0x3c, 0x18, 0x00],
         [0x00, 0x18, 0x18, 0x7e, 0x7e, 0x18, 0x18, 0x00],
+        [0x00, 0x08, 0x18, 0x3c, 0x3c, 0x18, 0x10, 0x00],
+        [0x00, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x00],
+        [0x00, 0x00, 0x08, 0x08, 0x08, 0x08, 0x00, 0x00],
     ];
     let pixels: Vec<_> = masks
         .into_iter()
@@ -393,7 +406,7 @@ fn atlas(device: &RenderDevice, queue: &RenderQueue) -> TextureView {
             size: Extent3d {
                 width: 8,
                 height: 8,
-                depth_or_array_layers: BATCHES as u32,
+                depth_or_array_layers: masks.len() as u32,
             },
             mip_level_count: 1,
             sample_count: 1,

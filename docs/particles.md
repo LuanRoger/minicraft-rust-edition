@@ -316,29 +316,36 @@ Use shared simulation/rendering infrastructure with effect-specific parameters a
 
 ### 7.1 Leaves
 
-- [ ] Spawn from canopy regions rather than tree centers on the ground. Derive initial height from existing shadow caster metadata where available.
-- [ ] Apply gravity, drag, flutter and bounded angular velocity. Add per-particle phase offsets and vary leaf sprites using deterministic seeds.
-- [ ] On ground contact, either fade/retire or briefly settle with a small bounce. Do not accumulate permanent leaf litter in this milestone.
-- [ ] Validate in dense forest, open terrain and at sunrise/sunset. Keep leaf density subtle enough not to obscure the original sprites.
+- [x] Spawn within the tree caster radius at 65–100% of caster height.
+- [x] Apply gravity, drag, phase-offset flutter and bounded spin. Seeds select one of two masks and a green-to-amber tint.
+- [x] Retire at ground contact or after 5–8 seconds. No permanent litter.
+- [x] Exercise forest, open terrain, sunrise and sunset with the release renderer. `--particle-baseline forest-dawn` and `forest-dusk` freeze the clock at 06:00 and 18:00 in `debug-tools`.
 
 ### 7.2 Pollen and dust
 
-- [ ] Emit sparse particles near vegetation or dry ground, with separate palette and density parameters. Use low gravity or a target hover height and smooth curl-noise drift.
-- [ ] Fade in/out over lifetime using a smooth envelope. Avoid abrupt appearing pixels or identical blinking patterns. Sample existing lighting so particles become more visible in illuminated areas without inventing volumetric light shafts.
-- [ ] Keep particle size and opacity small; compare with effects disabled to ensure the world does not appear noisy.
+- [x] Emit golden pollen near plants and less frequent ochre dust over sand. Both follow curl wind at quarter strength and hover near the ground.
+- [x] Fade in over 0.85 seconds and out over 1.25 seconds with the existing diffuse lighting.
+- [x] Limit sprites to 2 px and compare with effects disabled.
 
 ### 7.3 Fireflies
 
-- [ ] Use a smooth night envelope derived from solar elevation or existing night factor; avoid hard time thresholds. Prefer vegetation-rich regions and optionally water-adjacent areas.
-- [ ] Implement bounded wandering using a target velocity, curl noise and a weak attraction to an emitter region. Avoid unrestricted drift out of the active world.
-- [ ] Implement independent pulse phases and smooth emission envelopes. Use stable random seeds to avoid synchronized blinking.
-- [ ] Compare emission-only and bounded local-light/GI modes. Verify twilight transitions and bloom behavior.
+- [x] Emit near vegetation and grassy shores. Solar elevation controls spawn probability, live sprite opacity and terrain light power.
+- [x] Combine curl wind and seeded wandering with attraction to the original site. Symmetric cores reuse both rotation fields for home coordinates, preserving the 64-byte record.
+- [x] Retain independent pulse phases and smooth lifetime envelopes.
+- [x] Exercise emission-only and bounded terrain lights with existing bloom. See Phase 6 for the GPU comparison; GI injection remains disabled.
 
 ### 7.4 Rain
 
-- [ ] Implement manual intensity control with a smooth ramp. Spawn over an expanded world-space region so camera movement does not reveal an empty strip. Use virtual height and fast downward velocity, with horizontal wind drift.
-- [ ] Orient short streak sprites along projected motion. Compare discrete orientations and a small flipbook; avoid excessive motion blur.
-- [ ] Use rain as a stress test for simulation, collision, secondary emission and overdraw. Do not introduce full weather scheduling or wetness simulation yet.
+- [x] `--particles --particle-rain=0.5` starts with a half-intensity target. `[` and `]` adjust by 25 percentage points. The full ramp takes two simulation seconds. Default target is zero.
+- [x] Align streaks to projected velocity in 11.25° steps. `--particle-rain-flipbook` alternates two streak lengths at 12 Hz.
+- [x] Stress simulation, ground retirement and translucent overdraw at full intensity. Surface queries and secondary impact events belong to Phase 8.
+
+Rain reserves a quarter of the translucent ring (4,096 of 65,536 total
+slots by default). Each slot gets one staggered spawn opportunity per
+second over the expanded camera region. Drops start 84–132 px above
+ground, fall at 150–210 px/s and drift with wind. They retire before
+slot reuse. Pools smaller than 14 slots have no rain capacity. The
+effect adds no weather scheduler, wetness state or CPU particle readback.
 
 ## 10. Phase 8 — GPU collision and secondary effects
 

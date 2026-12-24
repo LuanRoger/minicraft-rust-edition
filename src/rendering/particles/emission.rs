@@ -19,7 +19,7 @@ pub(super) const STYLES: usize = 3;
 const CELLS: i32 = 8;
 const PAGE: usize = STYLES * (CELLS * CELLS) as usize;
 const PERIOD: u32 = 180;
-const GUARD: f32 = 256.; // 48 px/s * 3.5 s + canopy, altitude and sprite extent.
+const GUARD: f32 = 256.; // Covers leaf travel (18 px/s × 8 s), canopy and rain height.
 const HYSTERESIS: f32 = 64.;
 // The packed page layout is also read by particle_occlusion.wgsl.
 const _: () = assert!(crate::rendering::GRID == 128 && TILE_SIZE == 16 && 2 * RADIUS + 1 == 5);
@@ -41,6 +41,7 @@ impl ParticleEmission {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Site {
+    dust: bool,
     tile: IVec2,
     id: u64,
     style: usize,
@@ -85,6 +86,7 @@ impl Sites {
                     let slot = &mut selected[cell * STYLES + style];
                     if slot.is_none_or(|s| id < s.id) {
                         *slot = Some(Site {
+                            dust: style == 1 && tile.terrain == Terrain::Sand,
                             tile: global,
                             id,
                             style,
@@ -98,14 +100,15 @@ impl Sites {
                     consider(1);
                 }
                 if tile.terrain == Terrain::Grass
-                    && [(-1, 0), (1, 0), (0, -1), (0, 1)]
-                        .into_iter()
-                        .any(|(dx, dy)| {
-                            matches!(
-                                chunk.tile(x + dx, y + dy).terrain,
-                                Terrain::ShallowWater | Terrain::DeepWater
-                            )
-                        })
+                    && (tile.plant.is_some()
+                        || [(-1, 0), (1, 0), (0, -1), (0, 1)]
+                            .into_iter()
+                            .any(|(dx, dy)| {
+                                matches!(
+                                    chunk.tile(x + dx, y + dy).terrain,
+                                    Terrain::ShallowWater | Terrain::DeepWater
+                                )
+                            }))
                 {
                     consider(2);
                 }
@@ -143,6 +146,11 @@ impl Sites {
     }
 }
 
+pub(super) fn daylight(sun: f32) -> f32 {
+    let t = ((sun + 0.2) / 0.45).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
 impl Site {
     fn phase(self) -> u32 {
         // Rehash after selecting the smallest ID in each cell to avoid bias.
@@ -178,9 +186,8 @@ impl Pages {
         mut emit: impl FnMut(usize, u32),
     ) {
         let phase = tick % PERIOD;
-        let daylight = ((sun + 0.2) / 0.45).clamp(0., 1.);
-        let day = daylight * daylight * (3. - 2. * daylight);
-        let chances = [0.55, 0.15 + 0.7 * day, 0.8 * (1. - day)];
+        let day = daylight(sun);
+        let chances = [0.38, 0.06 + 0.44 * day, 0.34 * (1. - day)];
         for (page, records) in self.0.iter().enumerate() {
             let Some(records) = records else { continue };
             let start = records.partition_point(|s| s.phase() < phase);
@@ -191,7 +198,12 @@ impl Pages {
                 .take_while(|(_, s)| s.phase() == phase)
             {
                 let sample = (mix(site.id ^ u64::from(tick) ^ 0x85ebca6b) >> 40) as f32 / 16777216.;
-                if sample < chances[site.style] && bounds.contains(site.center()) {
+                let chance = if site.dust {
+                    0.04 + 0.25 * day
+                } else {
+                    chances[site.style]
+                };
+                if sample < chance && bounds.contains(site.center()) {
                     emit(site.style, (page * PAGE + i) as u32);
                 }
             }
@@ -258,7 +270,11 @@ impl Table {
                 bytes.extend(x.to_le_bytes());
                 bytes.extend(y.to_le_bytes());
                 bytes.extend(site.id.to_le_bytes());
-                let height = if site.style == 0 { TREE_HEIGHT } else { 6. };
+                let height = match site.style {
+                    0 => TREE_HEIGHT,
+                    1 if site.dust => 4.,
+                    _ => 12.,
+                };
                 bytes.extend(height.to_le_bytes());
                 let radius = if site.style == 0 {
                     TREE_RADIUS

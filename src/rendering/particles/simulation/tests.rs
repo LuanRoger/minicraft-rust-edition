@@ -4,7 +4,7 @@ use super::*;
 fn capacity_and_shader_layout() {
     assert_eq!(Particle::SHADER_SIZE.get(), 64);
     assert_eq!(Spawn::SHADER_SIZE.get(), 48);
-    assert_eq!(Input::SHADER_SIZE.get(), 656);
+    assert_eq!(Input::SHADER_SIZE.get(), 720);
     Input::assert_uniform_compat();
     assert_eq!(Capacity::DEFAULT.bytes(), 4 * 1024 * 1024);
     assert_eq!(Capacity::DEFAULT.groups(), 1024);
@@ -41,6 +41,37 @@ fn ground_wind_uses_cloud_direction_without_cloud_displacement_or_clock() {
     assert_eq!(settings.sample(&clouds).ground, ground);
     clouds.wind_speed = 0.0;
     assert_eq!(settings.sample(&clouds).ground, Vec2::ZERO);
+}
+
+#[test]
+fn rain_ramps_on_simulation_ticks_and_preserves_other_budgets() {
+    let mut rain = Rain {
+        target: 1.,
+        ..default()
+    };
+    let mut input = Input {
+        step_count: 4,
+        ..default()
+    };
+    for _ in 0..15 {
+        rain.advance(&mut input);
+    }
+    assert!((rain.current - 0.5).abs() < 0.00001);
+    assert!(
+        input
+            .steps
+            .windows(2)
+            .all(|pair| pair[0].rain < pair[1].rain)
+    );
+    let paused = rain.current;
+    rain.target = 0.;
+    rain.advance(&mut Input::default());
+    assert_eq!(rain.current, paused);
+    for _ in 0..16 {
+        rain.advance(&mut input);
+    }
+    assert_eq!(rain.current, 0.);
+    assert_eq!(Capacity::DEFAULT.budgets(), [32768, 12288, 16384]);
 }
 
 #[test]
@@ -103,7 +134,7 @@ fn gpu_spawns_moves_pauses_expires_and_reuses_slots() {
         None,
         &WgpuSettings::default(),
     ));
-    let capacity = Capacity(6);
+    let capacity = Capacity(14);
     assert!(capacity.supported(&device, &adapter));
     let mut gpu = GpuSimulation::new(&device, capacity, BufferUsages::COPY_SRC, false);
     let mut records = Vec::new();
@@ -174,32 +205,51 @@ fn gpu_spawns_moves_pauses_expires_and_reuses_slots() {
     };
     let mut spawn = step(1);
     spawn.steps[0].emitters[0] = Spawn {
-        count: 5,
-        cursor: 2,
+        count: 9,
+        cursor: 6,
         sites: [UVec4::new(0, 1, 2, 0), UVec4::ZERO],
     };
     spawn.steps[0].emitters[1].count = 1;
     let born = frame(spawn, true);
     assert!(f32::from_bits(born[lifetime]) > 0.);
-    assert!(f32::from_bits(born[3 * stride + lifetime]) > 0.);
-    assert_eq!(born[4 * stride + lifetime], 0);
+    let pollen = 7 * stride;
+    let firefly = 8 * stride;
+    let drop_slot = 13 * stride;
+    assert!(f32::from_bits(born[pollen + lifetime]) > 0.);
+    assert_eq!(born[firefly + lifetime], 0);
+    assert_eq!(born[drop_slot + lifetime], 0);
     assert_ne!(born[seed], born[2 * stride + seed]);
-    assert_ne!(born[seed], born[3 * stride + seed]);
+    assert_ne!(born[seed], born[pollen + seed]);
     assert!((f32::from_bits(born[0]) + 135.).abs() <= 6.);
     assert!((28.5..=44.).contains(&f32::from_bits(born[4])));
-    assert_eq!(&born[6 * stride..], &[0, 2, 0, 0, 0, 0]);
+    assert_eq!(&born[14 * stride..], &[0, 2, 0, 0, 0, 0]);
     assert_eq!(frame(step(0), true), born);
 
+    spawn.steps[0].rain = 1.;
+    spawn.steps[0].night = 0.75;
+    spawn.steps[0].emitters[2].count = 1;
     let moved = frame(spawn, true);
     assert_ne!(&moved[..2], &born[..2]);
     assert_eq!(moved[seed], born[seed]);
-    assert_eq!(&moved[6 * stride..], &[3, 4, 1, 0, 0, 0]);
-    for _ in 0..53 {
+    assert_eq!(&moved[14 * stride..], &[7, 4, 1, 0, 0, 0]);
+    assert_eq!(f32::from_bits(moved[firefly + 15]), 0.75);
+    assert_eq!(f32::from_bits(moved[firefly + 8]), -135.);
+    assert!(f32::from_bits(moved[drop_slot + 5]) <= -150.);
+    let falling = frame(step(4), true);
+    assert!(f32::from_bits(falling[drop_slot + 4]) < f32::from_bits(moved[drop_slot + 4]));
+    assert_eq!(falling[firefly + 15], 0);
+    for _ in 0..13 {
+        frame(step(4), false);
+    }
+    let grounded = frame(step(0), true);
+    assert_eq!(grounded[drop_slot + lifetime], 0);
+    assert!(f32::from_bits(grounded[drop_slot + 4]) <= 0.);
+    for _ in 0..137 {
         frame(step(4), false);
     }
     let expired = frame(step(0), true);
     assert_eq!(expired[lifetime], 0);
-    assert_eq!(expired[3 * stride + lifetime], 0);
+    assert_eq!(expired[pollen + lifetime], 0);
 
     spawn.steps[0].emitters[0] = Spawn {
         count: 1,
@@ -287,6 +337,7 @@ fn gpu_wind_is_coherent_bounded_and_stable_across_frame_grouping() {
             let mut words = [0_f32; 16];
             words[0] = position.x;
             words[1] = position.y;
+            words[4] = 1.;
             words[7] = 10.0;
             words.into_iter().flat_map(f32::to_le_bytes)
         })
