@@ -92,7 +92,8 @@ or resumes simulation; **O** advances one 1/60 s tick while paused. The pause
 log includes cumulative simulation time dropped by the four-tick frame cap.
 Capacity defaults to 65,536 slots (4 MiB of particle state); an even capacity
 from 2 to 262,144 can be set at launch. Unsupported devices log that the
-simulation is off. The Phase 0 `--particle-spike` flag remains available.
+simulation is off. Particles are enabled by default; use `--no-particles`
+to disable them. The Phase 0 compatibility spike has been removed.
 
 The original demo used two emitter rings. Phase 4 partitions them by
 effect and submits staggered fixed-tick requests. One GPU invocation owns each slot for all
@@ -173,13 +174,9 @@ ground scale, altitude gain, gust strength, and each emitter group's drag,
 turbulence, gravity and terminal speed. Target horizontal wind is capped
 at 48 px/s; vertical velocity is clamped to each effect's terminal speed.
 
-`--particle-wind-field` opts into the comparison path. It caches 20 Hz
-samples of the same field in a world-origin-aligned 64 × 64 texture array,
-using RG channels of filterable, storage-capable `Rgba16Float`. Three time
-slices cover a four-tick catch-up frame. It interpolates in space and time
-and blends back to direct evaluation before the texture edge. Devices
-without the required format/limits fall back to direct evaluation. See the
-[wind comparison](benchmark/particles.md#phase-3-wind-comparison).
+The shared wind-texture comparison was removed after the
+[wind comparison](benchmark/particles.md#phase-3-wind-comparison); direct
+evaluation is the sole implementation.
 
 ## 6. Phase 4 — Environmental emission and streaming
 
@@ -283,23 +280,18 @@ With `--particles`, cutout and translucent sprites share the terrain's
 linear lighting functions and textures. The shadow texture stores occlusion
 channels; the GI texture supplies diffuse bounce energy. Neither is
 already-lit scene color. Ambient, direct/visibility, and local/indirect
-irradiance modulate particle albedo once. `--particle-unlit` restores raw
-sprite colors. Phase 6 does not trace rays from individual particles.
+irradiance modulate particle albedo once. The unlit shader variant remains
+available for future debug controls, not as a command-line option. Phase 6
+does not trace rays from individual particles.
 
 The additive shoreline batch pulses in HDR before the existing bloom
-pass and uses the same tonemapping as the scene. `--particle-pixel-glow`
-draws particles after bloom and before tonemapping to compare crisp emission
-without the particle halo. This does not disable bloom for the rest of
-the scene.
+pass and uses the same tonemapping as the scene. The post-bloom comparison
+path has been removed.
 
-`--particle-lights=0|8|32` sets the optional terrain-light budget (default
-zero). The GPU selects nearby active fireflies in disjoint slot stripes.
-Each stripe keeps its previous slot and generation seed with a 12 px
-distance advantage. The resulting texture is a list of source positions
-and powers; terrain evaluates bounded, normal-weighted direct irradiance
-within 20 px. It does not feed the GI solver, cast new shadows, or reflect
-in water. No CPU readback is used. See the
-[night benchmark](benchmark/particles.md#phase-6-lighting-comparison).
+The experimental firefly terrain-light injection was removed. Fireflies
+provide visual emission and bloom only; the
+[night benchmark](benchmark/particles.md#phase-6-lighting-comparison)
+records the historical comparison.
 
 ## 9. Phase 7 — Implement the environmental effects
 
@@ -332,12 +324,12 @@ Use shared simulation/rendering infrastructure with effect-specific parameters a
 - [x] Emit near vegetation and grassy shores. Solar elevation controls spawn probability, live sprite opacity and terrain light power.
 - [x] Combine curl wind and seeded wandering with attraction to the original site. Symmetric cores reuse both rotation fields for home coordinates, preserving the 64-byte record.
 - [x] Retain independent pulse phases and smooth lifetime envelopes.
-- [x] Exercise emission-only and bounded terrain lights with existing bloom. See Phase 6 for the GPU comparison; GI injection remains disabled.
+- [x] Compare emission-only and bounded terrain lights with existing bloom. Terrain-light injection was subsequently removed.
 
 ### 7.4 Rain
 
 - [x] `--particles --particle-rain=0.5` starts with a half-intensity target. `[` and `]` adjust by 25 percentage points. The full ramp takes two simulation seconds. Default target is zero.
-- [x] Align streaks to projected velocity in 11.25° steps. `--particle-rain-flipbook` alternates two streak lengths at 12 Hz.
+- [x] Align streaks to projected velocity in 11.25° steps. The default flipbook alternates two streak lengths at 12 Hz.
 - [x] Stress simulation, ground retirement and translucent overdraw at full intensity. Surface queries and secondary impact events belong to Phase 8.
 
 Rain reserves a quarter of the translucent ring (4,096 of 65,536 total

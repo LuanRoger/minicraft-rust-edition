@@ -148,7 +148,7 @@ fn gpu_impacts_classify_crossings_bound_overflow_and_clear_ripples() {
     ));
     let capacity = Capacity(16_384);
     assert!(capacity.supported(&device, &adapter));
-    let mut gpu = GpuSimulation::new(&device, capacity, BufferUsages::COPY_SRC, false);
+    let mut gpu = GpuSimulation::new(&device, capacity, BufferUsages::COPY_SRC);
     load_surface(&queue, &gpu, IVec2::new(-1, 0), 1);
     load_surface(&queue, &gpu, IVec2::ZERO, 4 | (44 << 8) | (6 << 16));
     let texture = device.create_texture(&TextureDescriptor {
@@ -270,7 +270,7 @@ fn gpu_spawns_moves_pauses_expires_and_reuses_slots() {
     ));
     let capacity = Capacity(14);
     assert!(capacity.supported(&device, &adapter));
-    let mut gpu = GpuSimulation::new(&device, capacity, BufferUsages::COPY_SRC, false);
+    let mut gpu = GpuSimulation::new(&device, capacity, BufferUsages::COPY_SRC);
     for y in -1..=0 {
         for x in -1..=0 {
             load_surface(&queue, &gpu, IVec2::new(x, y), 4);
@@ -441,7 +441,7 @@ fn gpu_wind_is_coherent_bounded_and_stable_across_frame_grouping() {
         None,
         &WgpuSettings::default(),
     ));
-    assert!(Field::supported(&device, &adapter));
+    assert!(Capacity(8).supported(&device, &adapter));
     let capacity = Capacity(8);
     let readback = device.create_buffer(&BufferDescriptor {
         label: Some("test particle wind readback"),
@@ -450,8 +450,8 @@ fn gpu_wind_is_coherent_bounded_and_stable_across_frame_grouping() {
         mapped_at_creation: false,
     });
     let clouds = Clouds::default();
-    let run = |use_field, step_count, wind| {
-        let mut gpu = GpuSimulation::new(&device, capacity, BufferUsages::COPY_SRC, use_field);
+    let run = |step_count, wind| {
+        let mut gpu = GpuSimulation::new(&device, capacity, BufferUsages::COPY_SRC);
         for y in -1..=0 {
             for x in -1..=0 {
                 load_surface(&queue, &gpu, IVec2::new(x, y), 4);
@@ -538,19 +538,15 @@ fn gpu_wind_is_coherent_bounded_and_stable_across_frame_grouping() {
         velocities
     };
     let wind = WindSettings::default().sample(&clouds);
-    let direct = run(false, 1, wind);
-    let field = run(true, 1, wind);
-    for (mode, reference) in [(false, &direct), (true, &field)] {
-        let grouped = run(mode, 4, wind);
+    let direct = run(1, wind);
+    for reference in [&direct] {
+        let grouped = run(4, wind);
         assert!(reference[0].0.distance(reference[1].0) < 0.1);
         assert!(reference[2].0.distance(reference[3].0) < 0.1);
         assert!(reference[0].0.distance(reference[2].0) > 0.1);
         for (&(v, _), (grouped, _)) in reference.iter().zip(grouped) {
             assert!(v.abs_diff_eq(grouped, 0.0001));
         }
-    }
-    for (&(a, _), &(b, _)) in direct.iter().zip(&field) {
-        assert!(a.distance(b) < 0.6);
     }
     let mut settings = WindSettings {
         ground_scale: 1.0,
@@ -564,11 +560,11 @@ fn gpu_wind_is_coherent_bounded_and_stable_across_frame_grouping() {
         gravity: 32.0,
         terminal_speed: 2.0,
     };
-    for (horizontal, vertical) in run(true, 4, settings.sample(&clouds)) {
+    for (horizontal, vertical) in run(4, settings.sample(&clouds)) {
         assert!(horizontal.length() <= 48.0);
         assert!(vertical.abs() <= 2.0);
     }
-    let calm = run(false, 4, Wind::default());
+    let calm = run(4, Wind::default());
     assert!(
         calm.iter()
             .all(|&(horizontal, vertical)| horizontal == Vec2::ZERO && vertical == 0.0)

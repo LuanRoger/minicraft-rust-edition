@@ -4,25 +4,6 @@ import package::shaders::lighting::{ground_normal, light_texel, shade_receiver, 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var atlas: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var tiles: texture_2d<u32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var relief: texture_2d_array<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(10) var particle_lights: texture_2d<f32>;
-
-fn firefly_irradiance(receiver: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
-    let size = textureDimensions(particle_lights);
-    // The material's fallback image is 1×1; it has no contributing lights.
-    if size.y != 2u { return vec3(0.0); }
-    var energy = 0.0;
-    for (var lane = 0i; lane < i32(size.x); lane++) {
-        let source = textureLoad(particle_lights, vec2(lane, 0), 0);
-        let delta = source.xyz - receiver;
-        let d2 = dot(delta, delta);
-        if source.w > 0.0 && d2 < 400.0 {
-            let attenuation = 1.0 - d2 / 400.0;
-            let facing = max(dot(normal, delta) * inverseSqrt(max(0.01, d2)), 0.0);
-            energy += source.w * attenuation * attenuation * facing;
-        }
-    }
-    return vec3(0.43, 0.82, 1.0) * min(energy, 0.45);
-}
 
 fn sprite_normal(encoded: vec3<f32>, flags: u32, strength: f32) -> vec3<f32> {
     var n = encoded * 2.0 - 1.0;
@@ -62,7 +43,6 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     if options.y == 2.0 { return vec4<f32>(normal * 0.5 + 0.5, albedo.a); }
     if options.y == 3.0 { return vec4<f32>(vec3<f32>(height / 44.0), albedo.a); }
     let receiver = vec3<f32>(world, height);
-    let color = shade_receiver(albedo.rgb, normal, receiver,
-        firefly_irradiance(receiver, normal), local_emission(world));
+    let color = shade_receiver(albedo.rgb, normal, receiver, vec3<f32>(0.0), local_emission(world));
     return vec4<f32>(color, albedo.a);
 }

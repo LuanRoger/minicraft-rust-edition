@@ -1,10 +1,7 @@
 use super::{HDR, ParticleView, simulation::GpuSimulation};
 use crate::lighting::{LightMap, gi};
 use bevy::{
-    core_pipeline::{
-        Core2d, Core2dSystems, core_2d::CORE_2D_DEPTH_FORMAT, tonemapping::tonemapping,
-    },
-    post_process::bloom::bloom,
+    core_pipeline::{Core2d, Core2dSystems, core_2d::CORE_2D_DEPTH_FORMAT},
     prelude::*,
     render::{
         Extract, ExtractSchedule, RenderApp, RenderStartup,
@@ -33,20 +30,6 @@ pub(super) struct Presentation {
     pub smooth: bool,
     pub animation_hz: u32,
     pub unlit: bool,
-    pub pixel_glow: bool,
-    pub rain_flipbook: bool,
-    pub lights: u32,
-}
-
-impl Presentation {
-    pub fn enabled(&self) -> bool {
-        self.smooth
-            || self.animation_hz != 0
-            || self.unlit
-            || self.pixel_glow
-            || self.lights != 0
-            || self.rain_flipbook
-    }
 }
 
 #[derive(Resource, Default)]
@@ -68,8 +51,6 @@ fn extract_relief(
 }
 
 pub(super) fn install(app: &mut App, direct: bool, presentation: Presentation) {
-    super::lights::install(app, presentation.lights);
-    let pixel_glow = presentation.pixel_glow;
     let render = app.sub_app_mut(RenderApp);
     render
         .insert_resource(ForceDirect(direct))
@@ -78,20 +59,11 @@ pub(super) fn install(app: &mut App, direct: bool, presentation: Presentation) {
         .init_resource::<ShadowImage>()
         .add_systems(ExtractSchedule, extract_relief)
         .add_systems(RenderStartup, setup.after(super::setup));
-    if pixel_glow {
-        render.add_systems(
-            Core2d,
-            draw.after(bloom)
-                .before(tonemapping)
-                .in_set(Core2dSystems::PostProcess),
-        );
-    } else {
-        render.add_systems(
-            Core2d,
-            draw.after(Core2dSystems::MainPass)
-                .before(Core2dSystems::EarlyPostProcess),
-        );
-    }
+    render.add_systems(
+        Core2d,
+        draw.after(Core2dSystems::MainPass)
+            .before(Core2dSystems::EarlyPostProcess),
+    );
 }
 
 #[derive(Resource)]
@@ -325,10 +297,6 @@ fn prepare_sprites(
                 ("STYLE", style as f64),
                 ("SMOOTH", if presentation.smooth { 1. } else { 0. }),
                 ("ANIMATION_HZ", f64::from(presentation.animation_hz)),
-                (
-                    "RAIN_FLIPBOOK",
-                    if presentation.rain_flipbook { 1. } else { 0. },
-                ),
             ],
             ..default()
         };

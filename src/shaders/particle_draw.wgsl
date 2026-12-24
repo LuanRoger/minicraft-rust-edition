@@ -23,7 +23,6 @@ override STYLE: u32 = CUTOUT;
 override SMOOTH: bool = false;
 override ANIMATION_HZ: u32 = 0u;
 override UNLIT: bool = false;
-override RAIN_FLIPBOOK: bool = false;
 const OPACITY = array(1.0, 0.45, 0.35);
 
 @group(2) @binding(2) var lights: texture_2d<f32>;
@@ -118,9 +117,7 @@ fn sprite_vertex(vertex: u32, particle: Particle) -> VertexOut {
         let increment = 0.19634954;
         angle = round(atan2(motion.x, -motion.y) / increment) * increment;
         layer = 4u;
-        if RAIN_FLIPBOOK {
-            layer += (u32(particle.age * 12.0) + particle.seed) % 2u;
-        }
+        layer += (u32(particle.age * 12.0) + particle.seed) % 2u;
     } else if STYLE == TRANSLUCENT && particle.size == SPLASH_SIZE {
         tint.a *= 1.0 - smoothstep(0.0, particle.lifetime, particle.age);
     } else if STYLE == TRANSLUCENT {

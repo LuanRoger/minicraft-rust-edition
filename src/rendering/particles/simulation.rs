@@ -1,5 +1,5 @@
 use super::emission::{Pages, ParticleEmission, STYLES, Sites, Table};
-use super::wind::{Field, Wind, WindSettings};
+use super::wind::{Wind, WindSettings};
 use crate::{
     lighting::{Clouds, Sky},
     rendering::TerrainCamera,
@@ -26,7 +26,6 @@ const HZ: u32 = 60;
 const NANOS_PER_SECOND: u128 = 1_000_000_000;
 const MAX_STEPS: usize = 4;
 const WORKGROUP: u32 = 64;
-const TICKS_PER_FIELD_SAMPLE: u32 = 3;
 const IMPACT_CAPACITY: u64 = 512;
 const RIPPLE_SIDE: u32 = 160;
 const RIPPLE_FORMAT: TextureFormat = TextureFormat::Rgba32Float;
@@ -61,7 +60,7 @@ fn create_ripple_map(
     commands.insert_resource(RippleMap(images.add(image)));
 }
 
-#[derive(Clone, Copy)]
+#[derive(Resource, Clone, Copy)]
 pub(super) struct Capacity(u32);
 
 impl FromStr for Capacity {
@@ -366,14 +365,11 @@ fn extract(frame: Extract<Res<Frame>>, mut output: ResMut<Frame>) {
     output.clone_from(&**frame);
 }
 
-fn shader(device: &RenderDevice, use_field: bool) -> ShaderModule {
-    let sampling = if use_field {
-        include_str!("../../shaders/particle_wind_field.wgsl")
-    } else {
+fn shader(device: &RenderDevice) -> ShaderModule {
+    let sampling =
         "fn turbulence(position: vec2<f32>, tick: u32, first_tick: u32, seed: u32) -> vec2<f32> {
             return world_curl(position, tick, seed);
-        }"
-    };
+        }";
     let common = concat!(
         include_str!("../../shaders/particle_state.wgsl"),
         "\n",
@@ -404,7 +400,6 @@ pub(super) struct GpuSimulation {
     consume_bindings: Option<BindGroup>,
     resolve_bindings: Option<(TextureView, BindGroup)>,
     rain_tail: u32,
-    wind: Option<Field>,
     uniform: UniformBuffer<Input>,
     bindings: Option<BindGroup>,
     world: Option<(u32, u32)>,
@@ -417,9 +412,8 @@ impl GpuSimulation {
         device: &RenderDevice,
         capacity: Capacity,
         extra_usage: BufferUsages,
-        use_field: bool,
     ) -> Self {
-        let shader = shader(device, use_field);
+        let shader = shader(device);
         let buffer = |label, size| {
             device.create_buffer(&BufferDescriptor {
                 label: Some(label),
@@ -454,7 +448,6 @@ impl GpuSimulation {
             consume_bindings: None,
             resolve_bindings: None,
             rain_tail: 0,
-            wind: use_field.then(|| Field::new(device, &shader)),
             uniform: default(),
             bindings: None,
             world: None,
@@ -489,15 +482,6 @@ impl GpuSimulation {
             .uniform
             .binding()
             .expect("particle input uploaded above");
-        if let Some(wind) = &mut self.wind {
-            wind.encode(
-                device,
-                encoder,
-                uniform.clone(),
-                (input.seed, input.first_tick / TICKS_PER_FIELD_SAMPLE),
-                diagnostics,
-            );
-        }
         let bindings = self.bindings.get_or_insert_with(|| {
             let mut entries = DynamicBindGroupEntries::sequential((
                 self.state.as_entire_binding(),
@@ -505,9 +489,6 @@ impl GpuSimulation {
                 uniform.clone(),
                 self.sites.buffer.as_entire_binding(),
             ));
-            if let Some(wind) = &self.wind {
-                entries = entries.extend_sequential((&wind.view, &wind.sampler));
-            }
             entries = entries.extend_with_indices((
                 (7, self.sites.surface.as_entire_binding()),
                 (8, self.impacts.as_entire_binding()),

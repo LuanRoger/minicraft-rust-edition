@@ -1,5 +1,10 @@
 # Particles Phase 0 — renderer compatibility and baseline
 
+These are historical captures. The compatibility spike, shared wind-field
+experiment, and firefly terrain lights have since been removed; commands
+using their flags no longer reproduce those comparisons. Particles now run
+by default. Use `--no-particles` for a current particle-free comparison.
+
 ## Dependencies and device
 
 `Cargo.lock` pins Bevy 0.20.1 and wgpu 30.0.2. `Cargo.toml` enables the
