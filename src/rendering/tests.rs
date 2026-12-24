@@ -11,6 +11,49 @@ fn tile_data(chunk: &crate::world::Chunk, elevation: bool) -> Vec<TileData> {
 }
 
 #[test]
+fn signed_detail_placements_are_order_independent_and_clear_of_plants() {
+    let settings = Settings::default();
+    let placements = |order: [i32; 2]| {
+        let mut ids = Vec::new();
+        for cx in order {
+            let chunk = generate(&settings, cx, -1).unwrap();
+            let pixels = tile_image(&chunk, false).data.unwrap();
+            for y in 0..SIDE {
+                for x in 0..SIDE {
+                    let start = (2 * y * GRID as i32 + 2 * x) as usize * 8 + 4;
+                    let code = pixels[start];
+                    for offset in [8, GRID as usize * 8, GRID as usize * 8 + 8] {
+                        assert_eq!(code, pixels[start + offset]);
+                    }
+                    if code >> 4 != 0 {
+                        let tile = chunk.tile(x, y);
+                        assert!(tile.plant.is_none());
+                        assert!(matches!(
+                            tile.terrain,
+                            crate::world::Terrain::Grass | crate::world::Terrain::Sand
+                        ));
+                        ids.push((cx * SIDE + x, y - SIDE, code));
+                    }
+                }
+            }
+        }
+        ids.sort_unstable();
+        ids
+    };
+    let ids = placements([-1, 0]);
+    assert!(!ids.is_empty());
+    assert_eq!(ids, placements([0, -1]));
+    let mut points = Vec::new();
+    for (x, y, code) in ids {
+        let index = ((code >> 4) - 1) % 3;
+        let (dx, dy) = [(4, 6), (10, 10), (8, 5)][index as usize];
+        let p = IVec2::new(x * 16 + dx, y * 16 - dy);
+        assert!(points.iter().all(|&q| p.distance_squared(q) > 16 * 16));
+        points.push(p);
+    }
+}
+
+#[test]
 fn packed_slopes_use_neighbor_elevations_across_zero() {
     let settings = Settings::default();
     let center = generate(&settings, 0, 0).unwrap();

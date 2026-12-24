@@ -43,11 +43,27 @@ Extract a coherent frame snapshot into Bevy's render world. Keep large chunk and
 
 ## E1 — Break terrain repetition without hiding the pixel art
 
-- [ ] Evaluate seeded world-space fields at three scales. Start with wavelengths of 32–64 tiles for moisture, 8–16 for vegetation patches and 1–4 for local variants. Give each field an independent seed. Cache slow fields during chunk generation and use world coordinates for border samples.
-- [ ] Build a small palette ramp for each material. Start with dry, neutral and moist grass. Use moisture and shore distance to select a ramp, then preserve each source pixel's shade index. For true-color sprites, try a bounded linear tint first. Compare ±5% luminance against the original. Keep black outlines and small flower highlights stable.
-- [ ] Reduce the regular grass dot pattern by varying the detail mask itself. Prepare sparse, medium and dense variants with matching edge colors. Changing hue alone leaves repeated dots visible. Avoid rotating sprites with baked directional light.
-- [ ] Place detail in clusters. Generate one jittered candidate per global cell, assign a stable priority and reject candidates within a material-specific radius of a higher-priority neighbor. Enumerate a border at least as wide as the exclusion radius. Only the owner chunk emits the winner. Break ties by cell coordinates.
-- [ ] Weight tree density by a broad grove field and clearings by its complement. Bias fallen leaves toward canopies, reeds toward suitable banks, pebbles toward rock and sparse debris toward sand. Keep props outside blocked footprints. Separate decorative density changes from gameplay collision changes.
+Reference pairs: [clearing, grove and shoreline](environment-e1.png), top to bottom.
+Left: terrain albedo at noon. Right: lit at 18:00. Use `--features debug-tools
+-- --e0 shore dusk` with `cargo run --locked`, substituting `clearing` or
+`canopy` and `neutral` for the other captures. Both signed E0 pans matched
+exactly without particles or bloom. Thumbnail recognition still needs human review.
+
+The generator caches signed moisture, patch and variation samples (48, 12 and
+3 tiles) plus a ranked candidate in four bytes per cell, including the halo.
+The worker packs tone, grass mask and detail into the spare blue byte of all
+four quadrants. The original two grass shades remain distinct. The neutral
+capture shows dry/neutral/moist base RGB of 98/167/94, 96/165/96 and 94/162/98.
+Plant art, collision and the existing grove field stay unchanged. Jittered
+details fit entirely within the owner tile, so the terrain mesh handles batching
+and culling without extra instances. The camera currently has fixed logical
+zoom; rank thinning remains open if a downsampled world view is added.
+
+- [x] Evaluate seeded world-space fields at three scales. Start with wavelengths of 32–64 tiles for moisture, 8–16 for vegetation patches and 1–4 for local variants. Give each field an independent seed. Cache slow fields during chunk generation and use world coordinates for border samples.
+- [x] Build a small palette ramp for each material. Start with dry, neutral and moist grass. Use moisture and shore distance to select a ramp, then preserve each source pixel's shade index. For true-color sprites, try a bounded linear tint first. Compare ±5% luminance against the original. Keep black outlines and small flower highlights stable.
+- [x] Reduce the regular grass dot pattern by varying the detail mask itself. Prepare sparse, medium and dense variants with matching edge colors. Changing hue alone leaves repeated dots visible. Avoid rotating sprites with baked directional light.
+- [x] Place detail in clusters. Generate one jittered candidate per global cell, assign a stable priority and reject candidates within a material-specific radius of a higher-priority neighbor. Enumerate a border at least as wide as the exclusion radius. Only the owner chunk emits the winner. Break ties by cell coordinates.
+- [x] Weight tree density by a broad grove field and clearings by its complement. Bias fallen leaves toward canopies, reeds toward suitable banks, pebbles toward rock and sparse debris toward sand. Keep props outside blocked footprints. Separate decorative density changes from gameplay collision changes.
 - [ ] Instance small decorations by atlas and drawing layer. Cull by expanded chunk bounds. On zoom-out, thin by stable candidate rank so surviving details retain their positions.
 
 ### Asset reuse and procedural variation strategy

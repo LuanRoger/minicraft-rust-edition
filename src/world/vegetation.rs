@@ -3,7 +3,7 @@ use fastnoise_lite::FastNoiseLite;
 
 // SplitMix64 finalizer over a signed coordinate pair, with a separate seed
 // stream for plant placement. No mutable RNG or chunk-local state.
-fn priority(seed: i32, x: i32, y: i32) -> u64 {
+pub(super) fn priority(seed: i32, x: i32, y: i32) -> u64 {
     let xy = (u64::from(x as u32) << 32) | u64::from(y as u32);
     let mut n = xy
         ^ (seed as u64)

@@ -56,7 +56,7 @@ fn stage(
     let center = match run.scene.as_str() {
         "shore" => vec2(-1384., 680.),
         "canopy" => vec2(2376., 2904.),
-        "night" => vec2(1720., -360.),
+        "night" | "clearing" => vec2(1720., -360.),
         "negative" => vec2(-1050., -1024.),
         "positive" => vec2(998., 1024.),
         _ => panic!("unknown E0 scene"),
@@ -65,7 +65,12 @@ fn stage(
     time.pause();
     clock.paused = true;
     let night = run.scene == "night";
-    clock.seek(if night { 0. } else { 9. });
+    clock.seek(match run.variant.as_str() {
+        "neutral" => 12.,
+        "dusk" => 18.,
+        _ if night => 0.,
+        _ => 9.,
+    });
     clouds.paused = true;
     clouds.enabled = run.variant != "no-clouds";
     local.bloom = !matches!(run.variant.as_str(), "pan" | "no-bloom");
@@ -97,6 +102,12 @@ fn effects(
     particles.paused = true;
     particles.seed = Some(42);
     match run.variant.as_str() {
+        "neutral" | "dusk" => {
+            particles.enabled = false;
+            if run.variant == "neutral" {
+                lighting.sprite_view = crate::lighting::SpriteView::Albedo;
+            }
+        }
         "full" | "no-clouds" | "no-bloom" | "no-light" | "move-light" => (),
         "no-normals" => lighting.sprite_normals = false,
         "no-slopes" => lighting.slopes = false,

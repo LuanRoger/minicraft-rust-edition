@@ -129,6 +129,75 @@ fn quadrant(chunk: &Chunk, x: i32, y: i32, dx: i32, dy: i32, rock_mask: u8) -> T
     tile
 }
 
+// Low two bits: palette. Next two: grass mask. High nibble: one of five
+// decorations at one of three in-cell offsets. Zero means no decoration.
+fn appearance(chunk: &Chunk, x: i32, y: i32) -> u8 {
+    use Terrain::*;
+    let tile = chunk.tile(x, y);
+    if matches!(tile.terrain, DeepWater | ShallowWater) {
+        return 0;
+    }
+    let field = chunk.surface(x, y);
+    let mut shore = false;
+    let mut canopy = false;
+    let mut stone = false;
+    let mut winner =
+        matches!(tile.terrain, Grass | Sand) && tile.plant.is_none() && field.rank < 44;
+    // Keep offsets in sync with ground_art. Even the closest candidate two
+    // cells away is 26 pixels distant, outside both exclusion radii.
+    let jitter = |variation: i8| (variation.unsigned_abs() % 3) as usize;
+    let offsets = [IVec2::new(4, 6), IVec2::new(10, 10), IVec2::new(8, 5)];
+    let index = jitter(field.variation);
+    let radius = if tile.terrain == Sand { 16 } else { 21 };
+    for (dx, dy) in NEIGHBORS {
+        let other = chunk.tile(x + dx, y + dy);
+        shore |= matches!(other.terrain, DeepWater | ShallowWater);
+        canopy |= matches!(other.plant, Some(Plant::Oak | Plant::Spruce | Plant::Birch));
+        stone |= other.terrain == Rock;
+        if winner && other.plant.is_none() && matches!(other.terrain, Grass | Sand) {
+            let neighbor = chunk.surface(x + dx, y + dy);
+            // Sheet Y runs down. Lexicographic offsets break ties by global cell.
+            let delta = IVec2::new(dx, -dy) * TILE_SIZE as i32
+                + offsets[jitter(neighbor.variation)]
+                - offsets[index];
+            let reach = if other.terrain == Grass { 21 } else { radius };
+            if delta.length_squared() <= reach * reach {
+                winner = (field.rank, 0, 0) < (neighbor.rank, dx, dy);
+            }
+        }
+    }
+    let wet = i16::from(field.moisture) + i16::from(field.variation) / 6 + 64 * i16::from(shore);
+    let tone = if wet < -28 {
+        1
+    } else if wet > 28 {
+        2
+    } else {
+        0
+    };
+    let patch = i16::from(field.patch) + i16::from(field.variation) / 2;
+    let density = if patch < -24 {
+        0
+    } else if patch > 32 {
+        3
+    } else {
+        1 + (field.variation > 0) as u8
+    };
+    let kind = match tile.terrain {
+        Grass | Sand if shore => 1,
+        Grass if canopy => 2,
+        Grass | Sand if stone => 3,
+        Sand if patch > 0 => 4,
+        Grass if patch > 20 => 5,
+        _ => 0,
+    };
+    let detail = if winner && kind != 0 {
+        1 + (kind - 1) * 3 + index as u8
+    } else {
+        0
+    };
+    tone | (density << 2) | (detail << 4)
+}
+
 pub(super) fn visit_tiles(chunk: &Chunk, elevation_view: bool, mut emit: impl FnMut(TileData)) {
     for y in 0..SIDE {
         let mut masks = [0; SIDE as usize];
@@ -153,7 +222,8 @@ pub(super) fn visit_tiles(chunk: &Chunk, elevation_view: bool, mut emit: impl Fn
                                 - chunk.tile(x - dx, y - dy).elevation;
                             (128.0 + 127.5 * delta).round().clamp(0., 255.) as u8
                         };
-                        slopes[x as usize] = Color::srgba_u8(encode(1, 0), encode(0, 1), 0, 0);
+                        slopes[x as usize] =
+                            Color::srgba_u8(encode(1, 0), encode(0, 1), appearance(chunk, x, y), 0);
                     }
                     let mask = &mut masks[x as usize];
                     if dy == -1 && chunk.tile(x, y).terrain == Terrain::Rock {
