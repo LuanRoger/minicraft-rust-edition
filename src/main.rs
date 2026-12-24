@@ -1,5 +1,7 @@
 #[cfg(feature = "debug-tools")]
 mod debug;
+#[cfg(feature = "debug-tools")]
+mod environment;
 mod lighting;
 #[cfg(feature = "debug-tools")]
 mod particle_baseline;
@@ -27,7 +29,9 @@ fn main() {
     #[cfg(feature = "debug-tools")]
     let plugins = plugins.set(debug::log_plugin());
     #[cfg(feature = "debug-tools")]
-    let camera_input = move_camera.run_if(not(resource_exists::<particle_baseline::Site>));
+    let camera_input = move_camera
+        .run_if(not(resource_exists::<particle_baseline::Site>))
+        .run_if(not(resource_exists::<environment::Capture>));
     #[cfg(not(feature = "debug-tools"))]
     let camera_input = move_camera;
 
@@ -52,6 +56,8 @@ fn main() {
     #[cfg(feature = "debug-tools")]
     particle_baseline::install(&mut app);
     rendering::install_particles(&mut app);
+    #[cfg(feature = "debug-tools")]
+    environment::install(&mut app);
     app.run();
 }
 

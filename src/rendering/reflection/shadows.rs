@@ -119,7 +119,8 @@ impl Frame {
             view.map(|n| (n + cell - 1).div_ceil(cell))
         };
         let unit = IVec2::splat(cell as i32);
-        let origin = (camera - (view / 2).as_ivec2()).div_euclid(unit) * unit;
+        let origin =
+            crate::rendering::presentation::view_origin(camera, view).div_euclid(unit) * unit;
         let shapes = settings.definitions.map(|def| {
             let pivot = (def.pivot + Vec2::Y * settings.pivot).clamp(Vec2::splat(0.05), Vec2::ONE);
             Shape {

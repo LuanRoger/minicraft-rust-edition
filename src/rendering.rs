@@ -1,5 +1,5 @@
 mod atlas;
-mod particles;
+pub(crate) mod particles;
 pub mod presentation;
 pub mod reflection;
 #[cfg(feature = "debug-tools")]

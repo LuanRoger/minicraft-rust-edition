@@ -18,11 +18,13 @@ Use independent E numbers so Particle Phase 8 continues to mean GPU collision an
 
 ## E0 — Reproduce the problems and establish the render contract
 
-- [ ] Record the actual Bevy and wgpu versions, enabled features, adapter, backend, texture format capabilities, camera order, render layers, HDR state, MSAA, target dimensions, exposure, bloom, grading and final display conversion. Trace one frame from terrain to UI. Mark each proposed pass as present, missing or experimental.
-- [ ] Save the shoreline view with the isolated cactus, open grass, trees and lake. Add a dense canopy view, a chunk corner at negative coordinates and a dark clearing with a movable test light. Record seed, world origin, camera, zoom, clock tick, weather history and particle seed. Replay from a known reset for stateful effects.
-- [ ] Capture the current renderer with all effects enabled and each suspect effect disabled. Save logical-resolution color before presentation alongside the displayed image. Inspect shadow and rain masks separately.
+See [E0 capture protocol and evidence](environment-e0.md) for replay commands, camera positions, pass inventory and remaining limitations.
+
+- [x] Record the actual Bevy and wgpu versions, enabled features, adapter, backend, texture format capabilities, camera order, render layers, HDR state, MSAA, target dimensions, exposure, bloom, grading and final display conversion. Trace one frame from terrain to UI. Mark each proposed pass as present, missing or experimental.
+- [x] Save the shoreline view with the isolated cactus, open grass, trees and lake. Add a dense canopy view, a chunk corner at negative coordinates and a dark clearing with a movable test light. Record seed, world origin, camera, zoom, clock tick, weather history and particle seed. Replay from a known reset for stateful effects.
+- [x] Capture the current renderer with all effects enabled and each suspect effect disabled. Save logical-resolution color before presentation alongside the displayed image. Inspect shadow and rain masks separately.
 - [ ] Define one world-to-logical-pixel transform. Document axis signs, tile width in logical pixels, texel-center convention and sprite pivots. Use Euclidean division for signed chunk coordinates. Keep simulation continuous and snap only the final raster position. Use camera-relative float coordinates for rendering large worlds and integer global cells for procedural seeds.
-- [ ] Preserve the existing eight-frame water atlas, shared clock, depth data, shoreline cutouts and reflection path where available. Confirm that particle wind, surface queries, impact queues and light sampling actually exist before wiring consumers.
+- [x] Preserve the existing eight-frame water atlas, shared clock, depth data, shoreline cutouts and reflection path where available. Confirm that particle wind, surface queries, impact queues and light sampling actually exist before wiring consumers.
 
 ### Shared inputs and ownership
 
@@ -47,6 +49,66 @@ Extract a coherent frame snapshot into Bevy's render world. Keep large chunk and
 - [ ] Place detail in clusters. Generate one jittered candidate per global cell, assign a stable priority and reject candidates within a material-specific radius of a higher-priority neighbor. Enumerate a border at least as wide as the exclusion radius. Only the owner chunk emits the winner. Break ties by cell coordinates.
 - [ ] Weight tree density by a broad grove field and clearings by its complement. Bias fallen leaves toward canopies, reeds toward suitable banks, pebbles toward rock and sparse debris toward sand. Keep props outside blocked footprints. Separate decorative density changes from gameplay collision changes.
 - [ ] Instance small decorations by atlas and drawing layer. Cull by expanded chunk bounds. On zoom-out, thin by stable candidate rank so surviving details retain their positions.
+
+### Asset reuse and procedural variation strategy
+
+Prioritize the existing sprite atlas and procedural generation
+techniques before introducing new artistic assets.
+
+The initial implementation should demonstrate how much visual
+diversity can be achieved using the existing artwork, GPU shaders,
+deterministic transformations and procedural detail generation.
+
+New manually authored sprites are not required for this phase.
+
+- [ ] **Inspect the existing sprite atlas.** Identify reusable
+  terrain textures, decorative elements, palette ranges and
+  sprites suitable for rotation, mirroring and recoloring.
+  Preserve sprites containing directional lighting or
+  orientation-dependent features.
+
+- [ ] **Implement procedural material variation.** Combine
+  existing albedo textures with multi-scale world-space
+  fields controlling hue, saturation and luminance.
+  Reuse existing elevation and moisture data when available.
+
+- [ ] **Implement deterministic tile transformations.** Use
+  a stable hash derived from the world seed, global tile
+  coordinates and material identity to select compatible
+  rotations, reflections and palette variants.
+
+- [ ] **Generate procedural detail masks.** Create sparse,
+  medium and dense variations of terrain details using
+  deterministic pixel masks. Preserve the source material's
+  palette and logical pixel resolution. Avoid introducing
+  uncorrelated noise across the entire terrain.
+
+- [ ] **Experiment with procedural sprite generation.**
+  Generate small decorative elements such as pebbles,
+  grass tufts, fallen leaves and ground debris using
+  pixel masks, geometric rules and existing palette colors.
+
+- [ ] **Evaluate a generated detail atlas.** For reusable
+  procedural shapes, generate a compact texture atlas
+  during asset initialization. Compare this approach
+  against direct fragment shader evaluation. Avoid
+  regenerating static decorative textures every frame.
+
+- [ ] **Separate base terrain from decorative details.**
+  Preserve terrain classification, collision data and
+  original artwork. Render cosmetic variations independently
+  so their density can be adjusted without modifying
+  gameplay-related world data.
+
+- [ ] **Preserve spatial and temporal consistency.**
+  All procedural variations must remain stable across
+  camera movement, chunk regeneration and chunk boundaries.
+
+- [ ] **Evaluate the need for additional artwork only after
+  the procedural baseline is complete.** Introduce new
+  manually authored sprites only when the existing assets
+  and procedural techniques cannot provide the required
+  visual diversity.
 
 **Gate** — At normal zoom, identify a clearing, a grove and a shoreline by texture alone. At thumbnail size, large regions should read before individual details. Generate adjacent chunks in reversed order and compare sorted placement IDs. Verify the same terrain under neutral light and at dusk.
 

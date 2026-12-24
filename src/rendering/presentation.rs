@@ -11,6 +11,25 @@ const SIZE: UVec2 = UVec2::new(480, 270);
 #[derive(Component)]
 pub struct TerrainCamera;
 
+/// World boundary at the lower-left of an even logical canvas. Keep the
+/// subtraction integral so adjacent cells remain distinct beyond 2^24.
+pub(super) fn view_origin(camera: IVec2, size: UVec2) -> IVec2 {
+    camera - (size / 2).as_ivec2()
+}
+
+#[test]
+fn signed_view_origins_preserve_pixel_offsets() {
+    for x in [-1_024, 1_024, -1_024_000_000, 1_024_000_000] {
+        let center = IVec2::new(x - 26, -1024);
+        let origin = view_origin(center, SIZE);
+        assert_eq!(origin, IVec2::new(x - 266, -1159));
+        assert_eq!(
+            view_origin(center + IVec2::X * 53, SIZE) - origin,
+            IVec2::X * 53
+        );
+    }
+}
+
 #[derive(Resource, Default)]
 pub struct FloorTarget {
     pub(super) image: Handle<Image>,

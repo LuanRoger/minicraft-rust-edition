@@ -374,7 +374,8 @@ fn update(
     }
     let s = settings.uniform();
     let t = (time.elapsed_secs_wrapped() * s.clock.x + s.clock.y) % 3600.;
-    let first = (camera - (view / 2).as_ivec2()).div_euclid(IVec2::splat(CELL_SIZE as i32));
+    let first =
+        super::presentation::view_origin(camera, view).div_euclid(IVec2::splat(CELL_SIZE as i32));
     frame.params = Params {
         waves: s.waves,
         motion: Vec3::new(t, s.drift, s.variation),
