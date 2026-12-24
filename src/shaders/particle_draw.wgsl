@@ -121,6 +121,8 @@ fn sprite_vertex(vertex: u32, particle: Particle) -> VertexOut {
         if RAIN_FLIPBOOK {
             layer += (u32(particle.age * 12.0) + particle.seed) % 2u;
         }
+    } else if STYLE == TRANSLUCENT && particle.size == SPLASH_SIZE {
+        tint.a *= 1.0 - smoothstep(0.0, particle.lifetime, particle.age);
     } else if STYLE == TRANSLUCENT {
         tint.a *= smoothstep(0.0, 0.85, particle.age)
             * smoothstep(0.0, 1.25, particle.lifetime - particle.age);

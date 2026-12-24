@@ -14,6 +14,7 @@ struct Particle {
 
 // The alpha batch reserves the full 8 px frame for streaks.
 const RAIN_SIZE = 8.0;
+const SPLASH_SIZE = 3.0;
 
 fn firefly_pulse(particle: Particle) -> f32 {
     let phase = f32(particle.seed & 65535u) / 65536.0;

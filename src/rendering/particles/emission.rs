@@ -23,6 +23,9 @@ const GUARD: f32 = 256.; // Covers leaf travel (18 px/s × 8 s), canopy and rain
 const HYSTERESIS: f32 = 64.;
 // The packed page layout is also read by particle_occlusion.wgsl.
 const _: () = assert!(crate::rendering::GRID == 128 && TILE_SIZE == 16 && 2 * RADIUS + 1 == 5);
+// Keep packed surface pages and the shader's high-altitude fast path in sync.
+const _: () = assert!(SIDE == 64 && TREE_HEIGHT == 44. && crate::rendering::ROCK_HEIGHT <= 44.);
+const _: () = assert!(Terrain::DeepWater as u8 == 0 && Terrain::ShallowWater as u8 == 1);
 
 #[derive(Resource, Default)]
 pub(crate) struct ParticleEmission {
@@ -66,15 +69,26 @@ pub(crate) struct Sites {
     revision: u32,
     records: Arc<[Site]>,
     occluders: Arc<[u8]>,
+    surface: Arc<[u8]>,
 }
 
 impl Sites {
     pub(crate) fn new(chunk: &Chunk, position: IVec2, seed: i32, revision: u32) -> Self {
         // One deterministic representative per 8x8 tile cell and effect.
         let mut selected = [None::<Site>; PAGE];
+        let mut surface = Vec::with_capacity(Table::SURFACE_STRIDE);
+        surface.extend(position.x.to_le_bytes());
+        surface.extend(position.y.to_le_bytes());
         for y in 0..SIDE {
             for x in 0..SIDE {
                 let tile = chunk.tile(x, y);
+                let (height, radius) = match tile.plant {
+                    Some(Plant::Oak | Plant::Birch | Plant::Spruce) => (TREE_HEIGHT, TREE_RADIUS),
+                    Some(Plant::Cactus) => (TREE_HEIGHT, 4.),
+                    _ if tile.terrain == Terrain::Rock => (crate::rendering::ROCK_HEIGHT, 8.),
+                    _ => (0., 0.),
+                };
+                surface.extend([1 + tile.terrain as u8, height as u8, radius as u8, 0]);
                 if !matches!(tile.terrain, Terrain::Grass | Terrain::Sand) {
                     continue;
                 }
@@ -124,6 +138,7 @@ impl Sites {
             revision,
             records: records.into(),
             occluders: Arc::default(),
+            surface: surface.into(),
         }
     }
 
@@ -166,6 +181,7 @@ impl Site {
 pub(super) struct Pages(
     [Option<Arc<[Site]>>; CAPACITY],
     [Option<Arc<[u8]>>; CAPACITY],
+    [Option<Arc<[u8]>>; CAPACITY],
 );
 
 impl Pages {
@@ -174,6 +190,7 @@ impl Pages {
         for chunk in chunks.filter(|c| c.revision == revision) {
             pages.0[chunk.page] = Some(chunk.records.clone());
             pages.1[chunk.page] = Some(chunk.occluders.clone());
+            pages.2[chunk.page] = Some(chunk.surface.clone());
         }
         pages
     }
@@ -214,6 +231,7 @@ impl Pages {
 pub(super) struct Table {
     pub buffer: Buffer,
     pub occluders: Buffer,
+    pub surface: Buffer,
     uploaded: Pages,
 }
 
@@ -222,6 +240,8 @@ impl Table {
     pub const BYTES: u64 = (PAGE * CAPACITY * Self::STRIDE) as u64;
     const OCCLUDER_STRIDE: usize = (2 + (crate::rendering::GRID as usize).pow(2)) * 4;
     pub const OCCLUDER_BYTES: u64 = (CAPACITY * Self::OCCLUDER_STRIDE) as u64;
+    const SURFACE_STRIDE: usize = (2 + SIDE as usize * SIDE as usize) * 4;
+    pub const SURFACE_BYTES: u64 = (CAPACITY * Self::SURFACE_STRIDE) as u64;
 
     pub fn new(device: &RenderDevice) -> Self {
         Self {
@@ -237,11 +257,28 @@ impl Table {
                 usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
+            surface: device.create_buffer(&BufferDescriptor {
+                label: Some("particle collision surface pages"),
+                size: Self::SURFACE_BYTES,
+                usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
             uploaded: Pages::default(),
         }
     }
 
     pub fn sync(&mut self, queue: &RenderQueue, pages: &Pages) {
+        for (page, (old, next)) in self.uploaded.2.iter_mut().zip(&pages.2).enumerate() {
+            let offset = (page * Self::SURFACE_STRIDE) as u64;
+            if let Some(data) = next {
+                if !old.as_ref().is_some_and(|prev| Arc::ptr_eq(prev, data)) {
+                    queue.write_buffer(&self.surface, offset, data);
+                }
+            } else if old.is_some() {
+                queue.write_buffer(&self.surface, offset, &i32::MAX.to_le_bytes());
+            }
+            old.clone_from(next);
+        }
         for (page, (old, next)) in self.uploaded.1.iter_mut().zip(&pages.1).enumerate() {
             let offset = (page * Self::OCCLUDER_STRIDE) as u64;
             if let Some(data) = next {

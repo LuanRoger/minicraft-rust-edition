@@ -10,8 +10,11 @@ use bevy::{
     render::{
         Extract, ExtractSchedule, Render, RenderApp, RenderSystems,
         diagnostic::{DiagnosticsRecorder, RecordDiagnostics},
+        extract_resource::{ExtractResource, ExtractResourcePlugin},
+        render_asset::RenderAssets,
         render_resource::*,
         renderer::{RenderAdapter, RenderDevice, RenderQueue},
+        texture::GpuImage,
     },
 };
 use std::{str::FromStr, time::Duration};
@@ -24,6 +27,39 @@ const NANOS_PER_SECOND: u128 = 1_000_000_000;
 const MAX_STEPS: usize = 4;
 const WORKGROUP: u32 = 64;
 const TICKS_PER_FIELD_SAMPLE: u32 = 3;
+const IMPACT_CAPACITY: u64 = 512;
+const RIPPLE_SIDE: u32 = 160;
+const RIPPLE_FORMAT: TextureFormat = TextureFormat::Rgba32Float;
+const RIPPLE_USAGE: TextureUsages =
+    TextureUsages::STORAGE_BINDING.union(TextureUsages::TEXTURE_BINDING);
+
+#[derive(Clone, Resource, ExtractResource)]
+#[extract_app(RenderApp)]
+pub(crate) struct RippleMap(pub Handle<Image>);
+
+fn create_ripple_map(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    device: Res<RenderDevice>,
+    adapter: Res<RenderAdapter>,
+    capacity: Res<Simulation>,
+) {
+    if !capacity.capacity.supported(&device, &adapter) {
+        return;
+    }
+    let mut image = Image::new_uninit(
+        Extent3d {
+            width: RIPPLE_SIDE,
+            height: RIPPLE_SIDE,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        RIPPLE_FORMAT,
+        bevy::asset::RenderAssetUsages::RENDER_WORLD,
+    );
+    image.texture_descriptor.usage = RIPPLE_USAGE;
+    commands.insert_resource(RippleMap(images.add(image)));
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct Capacity(u32);
@@ -68,7 +104,13 @@ impl Capacity {
             DownlevelFlags::COMPUTE_SHADERS
                 | DownlevelFlags::VERTEX_STORAGE
                 | DownlevelFlags::FRAGMENT_STORAGE,
-        ) && limits.max_storage_buffers_per_shader_stage >= 3
+        ) && limits.max_storage_buffers_per_shader_stage >= 5
+            && limits.max_storage_textures_per_shader_stage >= 1
+            && adapter
+                .get_texture_format_features(RIPPLE_FORMAT)
+                .allowed_usages
+                .contains(RIPPLE_USAGE)
+            && limits.max_compute_workgroups_per_dimension >= RIPPLE_SIDE.pow(2) / WORKGROUP
             && limits.max_storage_buffer_binding_size
                 >= self.bytes().max(Table::BYTES).max(Table::OCCLUDER_BYTES)
             && limits.max_buffer_size >= self.bytes().max(Table::BYTES).max(Table::OCCLUDER_BYTES)
@@ -227,6 +269,8 @@ impl Simulation {
 }
 
 pub(super) fn install(app: &mut App, capacity: Capacity, rain: f32) {
+    app.add_plugins(ExtractResourcePlugin::<RippleMap>::default())
+        .add_systems(Startup, create_ripple_map);
     app.insert_resource(Rain {
         target: rain,
         ..default()
@@ -336,6 +380,7 @@ fn shader(device: &RenderDevice, use_field: bool) -> ShaderModule {
         include_str!("../../shaders/particle_wind.wgsl"),
         "\n",
         include_str!("../../shaders/particle_simulation.wgsl"),
+        include_str!("../../shaders/particle_impact.wgsl"),
     );
     device
         .wgpu_device()
@@ -351,6 +396,14 @@ pub(super) struct GpuSimulation {
     dropped: Buffer,
     pub(super) capacity: Capacity,
     pipeline: ComputePipeline,
+    consume: ComputePipeline,
+    resolve: ComputePipeline,
+    impacts: Buffer,
+    winners: Buffer,
+    ripples: Buffer,
+    consume_bindings: Option<BindGroup>,
+    resolve_bindings: Option<(TextureView, BindGroup)>,
+    rain_tail: u32,
     wind: Option<Field>,
     uniform: UniformBuffer<Input>,
     bindings: Option<BindGroup>,
@@ -375,14 +428,16 @@ impl GpuSimulation {
                 mapped_at_creation: false,
             })
         };
-        let pipeline = device.create_compute_pipeline(&RawComputePipelineDescriptor {
-            label: Some("particle simulation"),
-            layout: None,
-            module: &shader,
-            entry_point: Some("simulate"),
-            compilation_options: default(),
-            cache: None,
-        });
+        let pipeline = |entry| {
+            device.create_compute_pipeline(&RawComputePipelineDescriptor {
+                label: Some(entry),
+                layout: None,
+                module: &shader,
+                entry_point: Some(entry),
+                compilation_options: default(),
+                cache: None,
+            })
+        };
         Self {
             state: buffer("particle state", capacity.bytes()),
             dropped: buffer(
@@ -390,7 +445,15 @@ impl GpuSimulation {
                 (STYLES * size_of::<[u32; 2]>()) as u64,
             ),
             capacity,
-            pipeline,
+            pipeline: pipeline("simulate"),
+            consume: pipeline("consume_impacts"),
+            resolve: pipeline("resolve_ripples"),
+            impacts: buffer("particle impact queue", 8 + IMPACT_CAPACITY * 32),
+            winners: buffer("ripple bin winners", u64::from(RIPPLE_SIDE.pow(2)) * 4),
+            ripples: buffer("ripple bins", u64::from(RIPPLE_SIDE.pow(2)) * 16),
+            consume_bindings: None,
+            resolve_bindings: None,
+            rain_tail: 0,
             wind: use_field.then(|| Field::new(device, &shader)),
             uniform: default(),
             bindings: None,
@@ -407,13 +470,17 @@ impl GpuSimulation {
         encoder: &mut CommandEncoder,
         input: Input,
         diagnostics: Option<&DiagnosticsRecorder>,
+        ripple_map: Option<&TextureView>,
     ) {
-        if self.world != Some((input.seed, input.revision)) {
+        let reset = self.world != Some((input.seed, input.revision));
+        if reset {
             self.world = Some((input.seed, input.revision));
             encoder.clear_buffer(&self.state, 0, None);
             encoder.clear_buffer(&self.dropped, 0, None);
+            encoder.clear_buffer(&self.ripples, 0, None);
+            self.rain_tail = 0;
         }
-        if input.step_count == 0 {
+        if input.step_count == 0 && !reset {
             return;
         }
         self.uniform.set(input);
@@ -435,26 +502,96 @@ impl GpuSimulation {
             let mut entries = DynamicBindGroupEntries::sequential((
                 self.state.as_entire_binding(),
                 self.dropped.as_entire_binding(),
-                uniform,
+                uniform.clone(),
                 self.sites.buffer.as_entire_binding(),
             ));
             if let Some(wind) = &self.wind {
                 entries = entries.extend_sequential((&wind.view, &wind.sampler));
             }
+            entries = entries.extend_with_indices((
+                (7, self.sites.surface.as_entire_binding()),
+                (8, self.impacts.as_entire_binding()),
+            ));
             device.create_bind_group(
                 "particle simulation",
                 &self.pipeline.get_bind_group_layout(0).into(),
                 &entries,
             )
         });
-        let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor {
-            label: Some("particle simulation"),
-            ..default()
+        encoder.clear_buffer(&self.impacts, 0, Some(4));
+        if reset {
+            encoder.clear_buffer(&self.impacts, 4, Some(4));
+        }
+        {
+            let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor {
+                label: Some("particle simulation"),
+                ..default()
+            });
+            let span = diagnostics.pass_span(&mut pass, "particle_simulation");
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &**bindings, &[]);
+            pass.dispatch_workgroups(self.capacity.groups(), 1, 1);
+            span.end(&mut pass);
+        }
+
+        if input.steps[..input.step_count as usize]
+            .iter()
+            .any(|step| step.rain > 0.)
+        {
+            self.rain_tail = 2 * HZ;
+        }
+        let active = self.rain_tail != 0;
+        self.rain_tail = self.rain_tail.saturating_sub(input.step_count);
+        if !active && !reset {
+            return;
+        }
+        encoder.clear_buffer(&self.winners, 0, None);
+        let consume = self.consume_bindings.get_or_insert_with(|| {
+            device.create_bind_group(
+                "particle impact consumer",
+                &self.consume.get_bind_group_layout(0).into(),
+                &BindGroupEntries::with_indices((
+                    (0, self.state.as_entire_binding()),
+                    (2, uniform.clone()),
+                    (8, self.impacts.as_entire_binding()),
+                    (9, self.winners.as_entire_binding()),
+                )),
+            )
         });
-        let span = diagnostics.pass_span(&mut pass, "particle_simulation");
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &**bindings, &[]);
-        pass.dispatch_workgroups(self.capacity.groups(), 1, 1);
+        let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor::default());
+        let span = diagnostics.pass_span(&mut pass, "particle_impacts");
+        pass.set_pipeline(&self.consume);
+        pass.set_bind_group(0, &**consume, &[]);
+        pass.dispatch_workgroups(IMPACT_CAPACITY as u32 / WORKGROUP, 1, 1);
+        span.end(&mut pass);
+        drop(pass);
+
+        let Some(map) = ripple_map else { return };
+        if self
+            .resolve_bindings
+            .as_ref()
+            .is_none_or(|(view, _)| view.id() != map.id())
+        {
+            self.resolve_bindings = Some((
+                map.clone(),
+                device.create_bind_group(
+                    "particle ripple resolve",
+                    &self.resolve.get_bind_group_layout(0).into(),
+                    &BindGroupEntries::with_indices((
+                        (2, uniform),
+                        (8, self.impacts.as_entire_binding()),
+                        (9, self.winners.as_entire_binding()),
+                        (10, self.ripples.as_entire_binding()),
+                        (11, map),
+                    )),
+                ),
+            ));
+        }
+        let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor::default());
+        let span = diagnostics.pass_span(&mut pass, "particle_ripples");
+        pass.set_pipeline(&self.resolve);
+        pass.set_bind_group(0, &*self.resolve_bindings.as_ref().unwrap().1, &[]);
+        pass.dispatch_workgroups(RIPPLE_SIDE.pow(2) / WORKGROUP, 1, 1);
         span.end(&mut pass);
     }
 }
@@ -465,6 +602,8 @@ pub(super) fn dispatch(
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
     diagnostics: Option<Res<DiagnosticsRecorder>>,
+    ripple_map: Option<Res<RippleMap>>,
+    images: Res<RenderAssets<GpuImage>>,
 ) {
     let Some(mut gpu) = gpu else { return };
     if gpu.last_frame == Some(frame.serial) {
@@ -484,6 +623,9 @@ pub(super) fn dispatch(
         &mut encoder,
         frame.input,
         diagnostics.as_deref(),
+        ripple_map
+            .and_then(|map| images.get(&map.0))
+            .map(|image| &image.texture_view),
     );
     queue.submit([encoder.finish()]);
 }

@@ -119,6 +119,140 @@ fn emission_depends_on_ticks_not_frame_grouping_and_restarts_on_new_seed() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn load_surface(queue: &RenderQueue, gpu: &GpuSimulation, chunk: IVec2, tile: u32) {
+    let ring = chunk.rem_euclid(IVec2::splat(5));
+    let stride = 2 + 64 * 64;
+    let mut page = vec![tile; stride];
+    page[0] = chunk.x as u32;
+    page[1] = chunk.y as u32;
+    let offset = (ring.y * 5 + ring.x) as u64 * stride as u64 * 4;
+    let bytes: Vec<_> = page.into_iter().flat_map(u32::to_le_bytes).collect();
+    queue.write_buffer(&gpu.sites.surface, offset, &bytes);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires native Vulkan compute; uses test-only GPU readback"]
+fn gpu_impacts_classify_crossings_bound_overflow_and_clear_ripples() {
+    use bevy::{
+        render::{
+            renderer::initialize_renderer,
+            settings::{Backends, RenderResources, WgpuSettings},
+        },
+        tasks::block_on,
+    };
+    let RenderResources(device, queue, _, adapter, _) = block_on(initialize_renderer(
+        Backends::VULKAN,
+        None,
+        &WgpuSettings::default(),
+    ));
+    let capacity = Capacity(16_384);
+    assert!(capacity.supported(&device, &adapter));
+    let mut gpu = GpuSimulation::new(&device, capacity, BufferUsages::COPY_SRC, false);
+    load_surface(&queue, &gpu, IVec2::new(-1, 0), 1);
+    load_surface(&queue, &gpu, IVec2::ZERO, 4 | (44 << 8) | (6 << 16));
+    let texture = device.create_texture(&TextureDescriptor {
+        label: None,
+        size: Extent3d {
+            width: RIPPLE_SIDE,
+            height: RIPPLE_SIDE,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format: RIPPLE_FORMAT,
+        usage: RIPPLE_USAGE,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&default());
+    let bin = 159 * 16; // World cell (-1, 0).
+    let first_rain = (8192 + 2 * 3072) * 64;
+    let readback = device.create_buffer(&BufferDescriptor {
+        label: None,
+        size: 152,
+        usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut frame = |tick, revision, drops: &[(f32, f32)]| {
+        let mut particles = Vec::new();
+        for &(x, height) in drops {
+            // Rain slots are interleaved with fireflies.
+            let mut words = [0.0f32; 32];
+            words[0] = x;
+            words[1] = 8.;
+            words[4] = height;
+            words[5] = -180.;
+            words[7] = 1.;
+            particles.extend(words.into_iter().flat_map(f32::to_le_bytes));
+        }
+        if !drops.is_empty() {
+            queue.write_buffer(&gpu.state, first_rain, &particles);
+        }
+        let mut input = Input {
+            step_count: 1,
+            first_tick: tick,
+            revision,
+            region: Vec4::new(-8192., -8192., 8192., 8192.),
+            ..default()
+        };
+        // Enables the impact dispatch; tick 59 avoids replacing our seeded slots.
+        input.steps[0].rain = f32::MIN_POSITIVE;
+        let mut encoder = device.wgpu_device().create_command_encoder(&default());
+        gpu.encode(&device, &queue, &mut encoder, input, None, Some(&view));
+        encoder.copy_buffer_to_buffer(&gpu.impacts, 0, &readback, 0, 104);
+        encoder.copy_buffer_to_buffer(&gpu.ripples, bin, &readback, 104, 16);
+        let splash = (8192 + 2 * (4096 - 256 + tick * 17 % 256)) as u64 * 64;
+        encoder.copy_buffer_to_buffer(&gpu.state, splash + 16, &readback, 120, 32);
+        let submission = queue.submit([encoder.finish()]);
+        let slice = readback.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(MapMode::Read, move |result| tx.send(result).unwrap());
+        let timeout = Duration::from_secs(10);
+        device
+            .poll(PollType::Wait {
+                submission_index: Some(submission),
+                timeout: Some(timeout),
+            })
+            .unwrap();
+        rx.recv_timeout(timeout).unwrap().unwrap();
+        let words: Vec<_> = slice
+            .get_mapped_range()
+            .unwrap()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(u32::from_le_bytes)
+            .collect();
+        readback.unmap();
+        words
+    };
+    frame(58, 0, &[]);
+    let hits = frame(59, 0, &[(-8., 1.), (16.5, 1.), (8., 45.), (5112., 1.)]);
+    assert_eq!(&hits[..2], &[3, 0]);
+    let mut materials: Vec<_> = hits[2..26]
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|hit| {
+            assert_eq!(hit[5], 59);
+            (hit[3], f32::from_bits(hit[2]) as u32)
+        })
+        .collect();
+    materials.sort_unstable();
+    assert_eq!(materials, [(1, 0), (4, 0), (5, 44)]);
+    assert_eq!(f32::from_bits(hits[26]), -8.);
+    assert!(f32::from_bits(hits[28]) > 0.);
+    assert_eq!(f32::from_bits(hits[36]), 3.);
+    assert_eq!(frame(60, 0, &[])[0], 0);
+    assert_eq!(&frame(61, 0, &[(-8., 1.); 520])[..2], &[520, 8]);
+    let reset = frame(62, 1, &[]);
+    assert_eq!(&reset[..2], &[0, 0]);
+    assert_eq!(&reset[26..30], &[0; 4]);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 #[ignore = "requires native Vulkan compute; uses test-only GPU readback"]
 fn gpu_spawns_moves_pauses_expires_and_reuses_slots() {
@@ -137,6 +271,11 @@ fn gpu_spawns_moves_pauses_expires_and_reuses_slots() {
     let capacity = Capacity(14);
     assert!(capacity.supported(&device, &adapter));
     let mut gpu = GpuSimulation::new(&device, capacity, BufferUsages::COPY_SRC, false);
+    for y in -1..=0 {
+        for x in -1..=0 {
+            load_surface(&queue, &gpu, IVec2::new(x, y), 4);
+        }
+    }
     let mut records = Vec::new();
     for id in 1u32..=3 {
         records.extend((-135.0f32).to_le_bytes());
@@ -155,7 +294,7 @@ fn gpu_spawns_moves_pauses_expires_and_reuses_slots() {
     });
     let mut frame = |input: Input, capture: bool| {
         let mut encoder = device.wgpu_device().create_command_encoder(&default());
-        gpu.encode(&device, &queue, &mut encoder, input, None);
+        gpu.encode(&device, &queue, &mut encoder, input, None, None);
         if capture {
             encoder.copy_buffer_to_buffer(&gpu.state, 0, &readback, 0, capacity.bytes());
             encoder.copy_buffer_to_buffer(
@@ -313,6 +452,11 @@ fn gpu_wind_is_coherent_bounded_and_stable_across_frame_grouping() {
     let clouds = Clouds::default();
     let run = |use_field, step_count, wind| {
         let mut gpu = GpuSimulation::new(&device, capacity, BufferUsages::COPY_SRC, use_field);
+        for y in -1..=0 {
+            for x in -1..=0 {
+                load_surface(&queue, &gpu, IVec2::new(x, y), 4);
+            }
+        }
         let mut reset = device.wgpu_device().create_command_encoder(&default());
         gpu.encode(
             &device,
@@ -322,6 +466,7 @@ fn gpu_wind_is_coherent_bounded_and_stable_across_frame_grouping() {
                 seed: 42,
                 ..default()
             },
+            None,
             None,
         );
         queue.submit([reset.finish()]);
@@ -358,6 +503,7 @@ fn gpu_wind_is_coherent_bounded_and_stable_across_frame_grouping() {
                     region: Vec4::new(-512., -512., 512., 512.),
                     ..default()
                 },
+                None,
                 None,
             );
             if first_tick + step_count == 130 {

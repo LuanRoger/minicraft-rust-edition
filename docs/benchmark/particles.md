@@ -252,3 +252,27 @@ give each active lane a longer serial scan; larger budgets cost more
 terrain sampling. Frame pacing varied between 60 and 120 Hz, so compare
 GPU scopes rather than frame intervals. Keep emission-only as the
 default; both injection budgets add measurable work for this scene.
+
+## Phase 8 impact and ripple comparison
+
+```sh
+cargo build --release --locked --features debug-tools
+target/release/minicraft-rust-edition --particles --particle-rain=1 --particle-baseline water
+```
+
+One 30-second capture per revision on RTX 5060/Vulkan after the same
+five-second warmup, seed 42, 25 loaded chunks, 65,536 particle slots,
+942 × 1030 logical target and environment reflections. Phase 7 retired
+rain at height zero; Phase 8 uses part of the same pool for splashes.
+
+| GPU scope (µs, median / p95) | Phase 7 | Phase 8 |
+| --- | ---: | ---: |
+| Simulation (includes surface queries) | 12.54 / 13.06 | 15.36 / 16.38 |
+| Impact consumer | — | 7.17 / 7.42 |
+| Ripple resolve | — | 8.45 / 8.96 |
+| Main opaque 2D (includes water optics) | 214.78 / 218.11 | 229.89 / 233.73 |
+
+The opaque scope does not isolate reflection from refraction, lighting or
+other water shader work. Hardware ray-query cost was not measured. These
+single captures give scope timings, not run-to-run uncertainty or an
+isolated per-impact cost.

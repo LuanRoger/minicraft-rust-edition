@@ -116,7 +116,6 @@ fn integrate(p: ptr<function, Particle>, style: u32, rain: bool, step: u32) {
     (*p).velocity += (goal - (*p).velocity) * (1.0 - exp(-drag * DT));
     (*p).position += (*p).velocity * DT;
     (*p).height += (*p).vertical_velocity * DT;
-    if (*p).height <= 0.0 { (*p).lifetime = 0.0; }
 }
 
 @compute @workgroup_size(64)
@@ -132,7 +131,8 @@ fn simulate(@builtin(global_invocation_id) invocation: vec3<u32>) {
     let total = select(half_pool, (half_pool + 2u - style) / 2u, effect == 1u);
     let budget = select(total, total - total / 4u, style == 1u);
     let local_slot = select(slot, (slot - half_pool) / 2u, effect == 1u);
-    let rain = local_slot >= budget;
+    let secondary = style == 1u && local_slot >= total - splash_slots(total - budget);
+    let rain = local_slot >= budget && !secondary;
     var particle: Particle;
     var dirty = state[slot].lifetime > 0.0;
     if dirty {
@@ -147,18 +147,33 @@ fn simulate(@builtin(global_invocation_id) invocation: vec3<u32>) {
             if particle.age >= particle.lifetime {
                 particle.lifetime = 0.0;
             } else {
-                integrate(&particle, style, rain, step);
+                if secondary {
+                    particle.vertical_velocity -= 92.0 * DT;
+                    particle.position += particle.velocity * DT;
+                    particle.height += particle.vertical_velocity * DT;
+                    if particle.height < particle.rotation { particle.lifetime = 0.0; }
+                } else {
+                    let previous = vec3(particle.position, particle.height);
+                    integrate(&particle, style, rain, step);
+                    if rain || style == 0u {
+                        collide(&particle, previous, rain, input.first_tick + step);
+                    }
+                }
             }
         }
 
+        if secondary { continue; }
         if rain {
             // Each reserved slot gets one opportunity per second. All drops
             // reach the ground before their slot comes around again.
             let tick = input.first_tick + step;
             if (local_slot - budget) % 60u == tick % 60u
                 && random(slot ^ mix_bits(tick), input.seed) < input.steps[step].rain {
-                particle = raindrop(slot, tick);
-                dirty = true;
+                let drop = raindrop(slot, tick);
+                if surface_at(drop.position, true).y != 0.0 {
+                    particle = drop;
+                    dirty = true;
+                }
             }
             continue;
         }

@@ -4,6 +4,7 @@ mod emission;
 mod lights;
 pub(crate) use emission::{ParticleEmission, Sites};
 pub(crate) use lights::ParticleLightMap;
+pub(crate) use simulation::RippleMap;
 mod simulation;
 mod wind;
 

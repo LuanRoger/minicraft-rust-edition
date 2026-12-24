@@ -351,18 +351,18 @@ effect adds no weather scheduler, wetness state or CPU particle readback.
 
 ### 10.1 Surface queries
 
-- [ ] **Reuse terrain/water data.** Determine whether existing per-chunk textures can be addressed from compute. If not, create a compact GPU-visible region lookup and surface texture containing valid/loaded status, water mask, material ID and physical surface height. Use nearest sampling for categorical data. Do not treat normalized procedural elevation as physical height without an explicit conversion.
-- [ ] **Handle streaming boundaries.** Resolve global coordinates to loaded regions, including negative coordinates. Define a safe policy for missing data (retire or suspend particles), rather than treating unloaded terrain as solid land or water.
-- [ ] **Detect crossing between steps.** For downward particles, compare previous and next height against the surface at the corresponding positions. Estimate impact fraction and interpolate the hit position. For rapidly moving particles or changing surface heights, evaluate bounded substeps or segment traversal. Avoid repeated impact events from the same particle.
-- [ ] **Separate material responses.** Land impacts can spawn a small splash or dust effect; water impacts can emit droplets and a ripple event. Leaves may settle or retire. Avoid particle-particle collision and per-particle hardware ray tracing in the baseline.
+- [x] **Reuse terrain/water data.** Stream one packed 32-bit record per tile: terrain material, blocker radius and physical height. Land and water share a flat ground plane; trees, cacti and rocks use the existing caster dimensions.
+- [x] **Handle streaming boundaries.** Reuse the signed chunk ring, with coordinate tags to reject stale pages. Missing surfaces emit no impacts. Drops retire and cannot spawn in unloaded tiles.
+- [x] **Detect crossing between steps.** Probe the fixed-step segment at quarter intervals near surfaces and bisect the first hit four times. Retire the primary drop on contact.
+- [x] **Separate material responses.** Wet tiles emit blue droplets and ripple events; land and raised blockers emit ochre puffs. Leaves retire on the ground plane without secondary events. Collision material is tile-scale; the water shader still clips ripples at the pixel-art shoreline.
 
 ### 10.2 GPU event pipeline
 
-- [ ] **Implement bounded event buffers.** Store impact position, material/effect ID, intensity, timestamp and seed. Use an atomic append counter, capacity check and dropped-event metric. Reset counters in an ordered pass; never consume a counter that may exceed buffer capacity.
-- [ ] **Consume events in a later pass.** Spawn secondary particles only after impact writes are complete. Use separate input/output event buffers or clear ownership rules. Prevent recursive emission chains and reserve a budget for secondary effects.
-- [ ] **Integrate water ripples.** Reuse the existing water shader and world-space sampling. Begin with a bounded list of local ripple events or a GPU ripple texture. A damped radial wave is a suitable visual approximation: `A * exp(-decay * age) * envelope(distance - speed * age) * sin(frequency * (distance - speed * age))`. Limit radius and lifetime, clip to water, and add the perturbation to existing surface normals without replacing the refined wave model.
-- [ ] **Scale ripple evaluation.** Do not loop over every rain impact for every water pixel at high density. Compare spatial bins, splatting into a bounded disturbance texture or a compute-based damped wave field. Use ping-pong textures for neighbor-dependent simulation. Maintain world-space continuity and guard bands across chunks.
-- [ ] **Preserve water optics.** Feed ripple normals into existing specular/refraction/reflection paths where appropriate. Avoid reintroducing the repetitive moving oval highlights or discrete depth bands corrected in the water milestone. Limit perturbation amplitude and benchmark additional reflection cost.
+- [x] **Implement bounded event buffers.** Append into a 512-entry GPU queue, reset the attempt counter before each simulation dispatch, and accumulate overflow until world reset. Cap consumers to the queue length. Which events survive overflow depends on GPU execution order.
+- [x] **Consume events in a later pass.** Reserve up to 512 secondary slots within the rain budget. Busy slots skip the cosmetic spawn; secondary particles never generate events. The default pool reserves 3,584 drop and 512 secondary slots.
+- [x] **Integrate water ripples.** Keep one damped wave per 32 px world cell for up to 0.65 seconds and within a 15 px radius. Water pixels sample neighboring cells across chunk boundaries; absolute source positions reject ring aliases.
+- [x] **Scale ripple evaluation.** Resolve wet impacts into a fixed 160 × 160 grid; a water fragment samples at most four cells regardless of rain density. No neighbor-dependent simulation is needed.
+- [x] **Preserve water optics.** Add bounded ripple slopes to the existing wave normal for refraction, glints and environment reflections. Cached hardware ray hits keep their original ray direction. See the [full-rain comparison](benchmark/particles.md#phase-8-impact-and-ripple-comparison).
 
 Acceptance: rain produces a single correct impact per crossing, water ripples remain confined to wet surfaces, and overflow is handled without corruption or unbounded work.
 

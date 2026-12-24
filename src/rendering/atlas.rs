@@ -37,6 +37,7 @@ pub struct ChunkRenderer<'w> {
     materials: ResMut<'w, Assets<TerrainMaterial>>,
     light: Res<'w, LightMap>,
     particle_lights: Option<Res<'w, ParticleLightMap>>,
+    ripples: Option<Res<'w, RippleMap>>,
     gi: Option<Res<'w, crate::lighting::gi::Frame>>,
     water: ResMut<'w, Assets<WaterMaterial>>,
     floors: ResMut<'w, Assets<FloorMaterial>>,
@@ -79,6 +80,7 @@ impl ChunkRenderer<'_> {
                 sand: SAND.into(),
             });
             let water = self.water.add(WaterMaterial {
+                ripples: self.ripples.as_ref().map(|map| map.0.clone()),
                 indirect: self.gi.as_ref().and_then(|g| g.target.clone()),
                 light: self.light.0.clone(),
                 shadow: self.reflections.shadows.target.clone(),
