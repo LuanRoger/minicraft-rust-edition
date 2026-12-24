@@ -270,14 +270,36 @@ cargo test --locked gpu_occlusion_uses_signed_pages_silhouettes_and_height -- --
 
 ## 8. Phase 6 — Lighting and emission integration
 
-- [ ] **Reuse existing lighting inputs.** Sample ambient, solar/lunar contributions, geometric visibility, cloud transmittance and indirect illumination from the existing renderer. Identify whether textures store irradiance, visibility or already-lit color; never multiply particle albedo by an already-lit scene color as if it were irradiance.
-- [ ] **Define particle shading modes.** Support lit diffuse particles, unlit debug particles and emissive particles. A conceptual linear-space model is `color = albedo * (ambient + direct * visibility + indirect) + emission`. Apply each contribution once and preserve the renderer's alpha/premultiplication convention.
-- [ ] **Account for height limitations.** Ground lighting is a reasonable first approximation for low particles. For airborne particles, compare height-aware cloud attenuation and existing object visibility data. Avoid a hardware ray query for every particle unless an isolated experiment justifies the cost.
-- [ ] **Integrate emissive fireflies.** Write bounded HDR emission before existing bloom/tonemapping. Keep the core sprite pixelated and compare subtle smooth bloom against a fully pixelated variant. Avoid overexposure and double tonemapping.
-- [ ] **Experiment with actual light injection.** Select a small bounded subset of fireflies using stable IDs, proximity and hysteresis; initially compare 0, 8 and 32 contributors. Reuse the existing local-light/GI input representation if it accepts GPU-generated data. Otherwise use a bounded GPU emissive texture or a small independently managed CPU light subset; do not read back every particle or create thousands of light entities. Distinguish visual emission from genuine illumination of nearby surfaces.
-- [ ] **Preserve reflection behavior.** Do not add transient particles to BLAS/TLAS every frame by default. If desired, test a separate bounded emissive contribution to water reflections later and label it as an approximation unless rays actually intersect the particle representation.
+- [x] **Reuse existing lighting inputs.** Sample ambient, solar/lunar contributions, geometric visibility, cloud transmittance and indirect illumination from the existing renderer. Identify whether textures store irradiance, visibility or already-lit color; never multiply particle albedo by an already-lit scene color as if it were irradiance.
+- [x] **Define particle shading modes.** Support lit diffuse particles, unlit debug particles and emissive particles. A conceptual linear-space model is `color = albedo * (ambient + direct * visibility + indirect) + emission`. Apply each contribution once and preserve the renderer's alpha/premultiplication convention.
+- [x] **Account for height limitations.** Project clouds from physical particle height. Fade ground geometric visibility towards fully visible over the first 44 px of height; GI still samples the ground transport field.
+- [x] **Integrate emissive fireflies.** Write bounded HDR emission before existing bloom/tonemapping. Keep the core sprite pixelated, with a post-bloom comparison.
+- [x] **Experiment with actual light injection.** Compare 0, 8 and 32 GPU-selected contributors using a bounded emissive texture. Apply local illumination to terrain separately from visual emission.
+- [x] **Preserve reflection behavior.** Keep transient particles out of BLAS/TLAS, reflection and refraction inputs.
 
 Acceptance: particles respond to day/night and cloud shadows, fireflies remain visible without washing out the scene, and existing water/GI appearance is unchanged when particles are disabled.
+
+With `--particles`, cutout and translucent sprites share the terrain's
+linear lighting functions and textures. The shadow texture stores occlusion
+channels; the GI texture supplies diffuse bounce energy. Neither is
+already-lit scene color. Ambient, direct/visibility, and local/indirect
+irradiance modulate particle albedo once. `--particle-unlit` restores raw
+sprite colors. Phase 6 does not trace rays from individual particles.
+
+The additive shoreline batch pulses in HDR before the existing bloom
+pass and uses the same tonemapping as the scene. `--particle-pixel-glow`
+draws particles after bloom and before tonemapping to compare crisp emission
+without the particle halo. This does not disable bloom for the rest of
+the scene.
+
+`--particle-lights=0|8|32` sets the optional terrain-light budget (default
+zero). The GPU selects nearby active fireflies in disjoint slot stripes.
+Each stripe keeps its previous slot and generation seed with a 12 px
+distance advantage. The resulting texture is a list of source positions
+and powers; terrain evaluates bounded, normal-weighted direct irradiance
+within 20 px. It does not feed the GI solver, cast new shadows, or reflect
+in water. No CPU readback is used. See the
+[night benchmark](benchmark/particles.md#phase-6-lighting-comparison).
 
 ## 9. Phase 7 — Implement the environmental effects
 

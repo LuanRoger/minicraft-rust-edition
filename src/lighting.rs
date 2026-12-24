@@ -253,6 +253,8 @@ pub(crate) struct TerrainMaterial {
     pub shadow: Option<Handle<Image>>,
     #[texture(9)]
     pub indirect: Option<Handle<Image>>,
+    #[texture(10, filterable = false)]
+    pub particle_lights: Option<Handle<Image>>,
 }
 
 impl Material2d for TerrainMaterial {

@@ -117,7 +117,7 @@ struct Input {
 }
 
 #[derive(Resource, Clone, Default)]
-struct Frame {
+pub(super) struct Frame {
     serial: u64,
     input: Input,
     pages: Pages,
@@ -425,7 +425,7 @@ impl GpuSimulation {
     }
 }
 
-fn dispatch(
+pub(super) fn dispatch(
     gpu: Option<ResMut<GpuSimulation>>,
     frame: Res<Frame>,
     device: Res<RenderDevice>,

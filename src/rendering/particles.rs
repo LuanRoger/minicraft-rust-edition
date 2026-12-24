@@ -1,7 +1,9 @@
 use super::TerrainCamera;
 mod drawing;
 mod emission;
+mod lights;
 pub(crate) use emission::{ParticleEmission, Sites};
+pub(crate) use lights::ParticleLightMap;
 mod simulation;
 mod wind;
 
@@ -47,6 +49,14 @@ pub(crate) fn install(app: &mut App) {
                 presentation.smooth = true;
                 continue;
             }
+            "--particle-unlit" => {
+                presentation.unlit = true;
+                continue;
+            }
+            "--particle-pixel-glow" => {
+                presentation.pixel_glow = true;
+                continue;
+            }
             "--particle-visual-hz=12" => {
                 presentation.animation_hz = 12;
                 continue;
@@ -60,6 +70,15 @@ pub(crate) fn install(app: &mut App) {
                 continue;
             }
             _ => {
+                if let Some(value) = arg.strip_prefix("--particle-lights=") {
+                    presentation.lights = match value {
+                        "0" => 0,
+                        "8" => 8,
+                        "32" => 32,
+                        _ => panic!("use --particle-lights=0|8|32"),
+                    };
+                    continue;
+                }
                 let Some(value) = arg.strip_prefix("--particles=") else {
                     continue;
                 };
@@ -76,7 +95,7 @@ pub(crate) fn install(app: &mut App) {
         );
     }
     assert!(
-        !(direct || wind_field || presentation.smooth || presentation.animation_hz != 0)
+        !(direct || wind_field || presentation.enabled())
             || matches!(mode, Some(Mode::Simulation(_))),
         "particle rendering options require --particles"
     );

@@ -22,7 +22,12 @@ const STYLE_COUNT = 3u;
 override STYLE: u32 = CUTOUT;
 override SMOOTH: bool = false;
 override ANIMATION_HZ: u32 = 0u;
+override UNLIT: bool = false;
 const OPACITY = array(1.0, 0.45, 0.35);
+
+@group(2) @binding(2) var lights: texture_2d<f32>;
+@group(2) @binding(3) var object_shadows: texture_2d<f32>;
+@group(2) @binding(4) var transport: texture_2d<f32>;
 
 fn style_of(slot: u32, count: u32) -> u32 {
     let half_pool = count / 2u;
@@ -89,7 +94,8 @@ struct VertexOut {
     @location(0) uv: vec2<f32>,
     @location(1) color: vec4<f32>,
     @location(2) projected: vec2<f32>,
-    @location(3) @interpolate(flat) receiver: vec2<f32>,
+    @location(3) @interpolate(flat) receiver: vec3<f32>,
+    @location(4) @interpolate(flat) pulse: f32,
 }
 
 const CORNERS = array(
@@ -121,7 +127,7 @@ fn sprite_vertex(vertex: u32, particle: Particle) -> VertexOut {
     let projected = projected_center(particle) + offset * radius;
     let clip = view_clip_from_world * vec4(projected, 1.0, 1.0);
     return VertexOut(clip, sample * vec2(0.5, -0.5) + 0.5, particle.color,
-        projected, vec2(particle.position.y, max(0.0, particle.height)));
+        projected, vec3(particle.position, max(0.0, particle.height)), firefly_pulse(particle));
 }
 
 @vertex
@@ -133,7 +139,7 @@ fn vertex_indirect(@builtin(vertex_index) vertex: u32, @builtin(instance_index) 
 
 @vertex
 fn vertex_direct(@builtin(vertex_index) vertex: u32, @builtin(instance_index) index: u32) -> VertexOut {
-    let clipped = VertexOut(vec4(2.0, 2.0, 0.0, 1.0), vec2(0.0), vec4(0.0), vec2(0.0), vec2(0.0));
+    let clipped = VertexOut(vec4(2.0, 2.0, 0.0, 1.0), vec2(0.0), vec4(0.0), vec2(0.0), vec3(0.0), 0.0);
     var slot = index;
     if STYLE != CUTOUT {
         slot = arrayLength(&particles) / 2u + 2u * index + STYLE - TRANSLUCENT;
@@ -153,8 +159,20 @@ fn vertex_direct(@builtin(vertex_index) vertex: u32, @builtin(instance_index) in
 fn fragment_particle(vertex: VertexOut) -> @location(0) vec4<f32> {
     let coverage = textureSample(atlas, atlas_sampler, vertex.uv, i32(STYLE)).r;
     if coverage < 0.5 || any(vertex.uv < vec2(0.0)) || any(vertex.uv >= vec2(1.0))
-        || sprite_occludes(vertex.projected, vertex.receiver.x, vertex.receiver.y) {
+        || sprite_occludes(vertex.projected, vertex.receiver.y, vertex.receiver.z) {
         discard;
     }
-    return vec4(vertex.color.rgb, coverage * vertex.color.a * OPACITY[STYLE]);
+    var rgb = vertex.color.rgb;
+    let alpha = coverage * vertex.color.a * OPACITY[STYLE];
+    if !UNLIT {
+        if STYLE == ADDITIVE {
+            // The HDR contribution peaks at 1.82 after additive blending.
+            rgb *= 5.2 * vertex.pulse;
+        } else {
+            let above_ground = smoothstep(0.0, 44.0, vertex.receiver.z);
+            rgb = shade_with_visibility(rgb, vec3(0.0, 0.0, 1.0), vertex.receiver,
+                vec3(0.0), vec3(0.0), above_ground);
+        }
+    }
+    return vec4(rgb, alpha);
 }

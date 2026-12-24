@@ -17,6 +17,7 @@ const SAMPLE: Duration = Duration::from_secs(30);
 pub(crate) struct Site {
     name: String,
     position: Vec2,
+    hour: f64,
 }
 
 pub(crate) fn install(app: &mut App) {
@@ -25,15 +26,20 @@ pub(crate) fn install(app: &mut App) {
         return;
     }
     let name = args.next().unwrap_or_default();
-    let position = match name.as_str() {
-        "forest" => Vec2::new(-4723., 5632.),
-        "water" => Vec2::new(7565., 6656.),
-        "origin" => Vec2::ZERO,
-        _ => panic!("Usage: --particle-baseline forest|water|origin"),
+    let (position, hour) = match name.as_str() {
+        "forest" => (Vec2::new(-4723., 5632.), 12.),
+        "water" => (Vec2::new(7565., 6656.), 12.),
+        "origin" => (Vec2::ZERO, 12.),
+        "shore-night" => (Vec2::new(-4723., 5632.), 0.),
+        _ => panic!("Usage: --particle-baseline forest|water|origin|shore-night"),
     };
-    app.insert_resource(Site { name, position })
-        .add_systems(PostStartup, stage)
-        .add_systems(Last, capture);
+    app.insert_resource(Site {
+        name,
+        position,
+        hour,
+    })
+    .add_systems(PostStartup, stage)
+    .add_systems(Last, capture);
 }
 
 fn stage(
@@ -46,6 +52,7 @@ fn stage(
     camera.translation.x = site.position.x;
     camera.translation.y = site.position.y;
     clock.paused = true;
+    clock.seek(site.hour);
     clouds.paused = true;
     water.toggle_pause(0.);
 }

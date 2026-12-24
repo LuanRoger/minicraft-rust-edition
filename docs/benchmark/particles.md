@@ -224,3 +224,31 @@ these frame intervals are not evidence of a throughput difference.
 simulation dispatch median, and it added a separate generation pass.
 These results cover the sparse demo; repeat with dense emitters before
 choosing a wind path for a high-occupancy pool.
+
+## Phase 6 lighting comparison
+
+```sh
+cargo build --release --locked --features debug-tools
+for budget in 0 8 32; do
+    target/release/minicraft-rust-edition --particles \
+        --particle-baseline shore-night --particle-lights="$budget"
+done
+```
+
+One 30-second release capture per budget on RTX 5060/Vulkan, seed 42,
+midnight, `(-4723, 5632)`, the same 942 × 1030 logical target and 65,536
+slots as before. The count is an upper bound; this scene does not
+consistently provide 8 or 32 visible fireflies. GI is off, water uses
+environment reflections, and existing bloom is enabled.
+
+| Scope (µs, median / p95) | 0 | 8 | 32 |
+| --- | ---: | ---: | ---: |
+| Light selection | — | 345.09 / 345.60 | 105.98 / 131.33 |
+| Main opaque 2D | 149.25 / 153.60 | 169.22 / 171.78 | 215.55 / 217.86 |
+| Particle draw | 8.96 / 9.73 | 9.22 / 9.73 | 8.96 / 9.73 |
+
+Selection scans disjoint stripes of the additive pool. Smaller budgets
+give each active lane a longer serial scan; larger budgets cost more
+terrain sampling. Frame pacing varied between 60 and 120 Hz, so compare
+GPU scopes rather than frame intervals. Keep emission-only as the
+default; both injection budgets add measurable work for this scene.

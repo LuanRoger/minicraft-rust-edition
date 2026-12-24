@@ -4,6 +4,7 @@ import package::shaders::lighting::clouds::{cloud_density, projected_cloud_densi
 @group(constants::MATERIAL_BIND_GROUP) @binding(8) var object_shadows: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(9) var transport: texture_2d<f32>;
 
+// Shared lighting functions (also compiled by the standalone particle pipeline).
 // Checked by lighting::shader_matches_light_texture_layout.
 const LOCAL_HEADER: i32 = 12;
 const LOCAL_STRIDE: i32 = 11;
@@ -163,6 +164,12 @@ fn directional_visibility(receiver: vec3<f32>, geometry: vec2<f32>) -> vec2<f32>
 // bypasses ambient, direct light and cloud attenuation.
 fn shade_receiver(albedo: vec3<f32>, normal: vec3<f32>, receiver: vec3<f32>,
                   local_light: vec3<f32>, emission: vec3<f32>) -> vec3<f32> {
+    return shade_with_visibility(albedo, normal, receiver, local_light, emission,
+        select(0.0, 1.0, receiver.z > 0.0));
+}
+
+fn shade_with_visibility(albedo: vec3<f32>, normal: vec3<f32>, receiver: vec3<f32>,
+                  local_light: vec3<f32>, emission: vec3<f32>, above_ground: f32) -> vec3<f32> {
     if gi_preview() { return indirect_light(receiver.xy); }
     if light_texel(10).w == 1.0 { return local_irradiance(receiver, normal); }
     if light_texel(10).w == 2.0 { return emission; }
@@ -184,7 +191,7 @@ fn shade_receiver(albedo: vec3<f32>, normal: vec3<f32>, receiver: vec3<f32>,
     if mapping.w >= 4.0 { return vec3<f32>(1.-visibility.w); }
     // The field represents the ground plane. Elevated pixels keep their
     // own cloud projection instead of receiving their own caster's shadow.
-    let geometry = select(visibility.rgb, vec3<f32>(1.0), receiver.z > 0.0);
+    let geometry = mix(visibility.rgb, vec3<f32>(1.0), above_ground);
     let direct = sun * geometry.x * directional(normal, 1) + moon * geometry.y * directional(normal, 3);
     return albedo * (ambient.rgb * geometry.z + direct + local_light + local_irradiance(receiver, normal)
         + indirect_light(receiver.xy)) + emission;

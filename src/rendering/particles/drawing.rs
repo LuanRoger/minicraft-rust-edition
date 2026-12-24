@@ -1,6 +1,10 @@
 use super::{HDR, ParticleView, simulation::GpuSimulation};
+use crate::lighting::{LightMap, gi};
 use bevy::{
-    core_pipeline::{Core2d, Core2dSystems, core_2d::CORE_2D_DEPTH_FORMAT},
+    core_pipeline::{
+        Core2d, Core2dSystems, core_2d::CORE_2D_DEPTH_FORMAT, tonemapping::tonemapping,
+    },
+    post_process::bloom::bloom,
     prelude::*,
     render::{
         Extract, ExtractSchedule, RenderApp, RenderStartup,
@@ -9,7 +13,7 @@ use bevy::{
         render_asset::RenderAssets,
         render_resource::*,
         renderer::{RenderAdapter, RenderContext, RenderDevice, RenderQueue, ViewQuery},
-        texture::GpuImage,
+        texture::{FallbackImage, GpuImage},
         view::{ViewDepthStencilTexture, ViewTarget, ViewUniformOffset, ViewUniforms},
     },
 };
@@ -28,32 +32,60 @@ struct ForceDirect(bool);
 pub(super) struct Presentation {
     pub smooth: bool,
     pub animation_hz: u32,
+    pub unlit: bool,
+    pub pixel_glow: bool,
+    pub lights: u32,
+}
+
+impl Presentation {
+    pub fn enabled(&self) -> bool {
+        self.smooth || self.animation_hz != 0 || self.unlit || self.pixel_glow || self.lights != 0
+    }
 }
 
 #[derive(Resource, Default)]
 struct ReliefAtlas(Handle<Image>);
 
+#[derive(Resource, Default)]
+struct ShadowImage(Option<Handle<Image>>);
+
 fn extract_relief(
     tileset: Extract<Option<Res<crate::rendering::atlas::Tileset>>>,
     mut atlas: ResMut<ReliefAtlas>,
+    reflections: Extract<Res<crate::rendering::reflection::Frame>>,
+    mut shadow: ResMut<ShadowImage>,
 ) {
     if let Some(tileset) = &*tileset {
         atlas.0 = tileset.relief.clone();
     }
+    shadow.0.clone_from(&reflections.shadows.target);
 }
 
 pub(super) fn install(app: &mut App, direct: bool, presentation: Presentation) {
-    app.sub_app_mut(RenderApp)
+    super::lights::install(app, presentation.lights);
+    let pixel_glow = presentation.pixel_glow;
+    let render = app.sub_app_mut(RenderApp);
+    render
         .insert_resource(ForceDirect(direct))
         .insert_resource(presentation)
         .init_resource::<ReliefAtlas>()
+        .init_resource::<ShadowImage>()
         .add_systems(ExtractSchedule, extract_relief)
-        .add_systems(RenderStartup, setup.after(super::setup))
-        .add_systems(
+        .add_systems(RenderStartup, setup.after(super::setup));
+    if pixel_glow {
+        render.add_systems(
+            Core2d,
+            draw.after(bloom)
+                .before(tonemapping)
+                .in_set(Core2dSystems::PostProcess),
+        );
+    } else {
+        render.add_systems(
             Core2d,
             draw.after(Core2dSystems::MainPass)
                 .before(Core2dSystems::EarlyPostProcess),
         );
+    }
 }
 
 #[derive(Resource)]
@@ -92,6 +124,9 @@ fn setup(
                 },
                 count: None,
             },
+            light_texture(2),
+            light_texture(3),
+            light_texture(4),
         ],
     );
     let count = simulation.capacity.get();
@@ -140,21 +175,39 @@ fn setup(
 }
 
 fn shader(device: &RenderDevice) -> ShaderModule {
+    let (_, lighting) = include_str!("../../shaders/lighting.wesl")
+        .split_once("// Shared lighting functions")
+        .expect("particle shader shares the material lighting functions");
     device
         .wgpu_device()
         .create_shader_module(ShaderModuleDescriptor {
             label: Some("particle drawing"),
-            source: ShaderSource::Wgsl(
-                concat!(
+            source: ShaderSource::Wgsl({
+                let particles = concat!(
                     include_str!("../../shaders/particle_state.wgsl"),
                     "\n",
                     include_str!("../../shaders/particle_occlusion.wgsl"),
                     "\n",
                     include_str!("../../shaders/particle_draw.wgsl"),
-                )
-                .into(),
-            ),
+                    "\n",
+                    include_str!("../../shaders/lighting/clouds.wesl"),
+                );
+                format!("{particles}\n// Shared lighting functions{lighting}").into()
+            }),
         })
+}
+
+fn light_texture(binding: u32) -> BindGroupLayoutEntry {
+    BindGroupLayoutEntry {
+        binding,
+        visibility: ShaderStages::FRAGMENT,
+        ty: BindingType::Texture {
+            sample_type: TextureSampleType::Float { filterable: false },
+            view_dimension: TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    }
 }
 
 fn view_layout(device: &RenderDevice) -> BindGroupLayout {
@@ -292,7 +345,10 @@ fn prepare_sprites(
                 module: shader,
                 entry_point: Some("fragment_particle"),
                 compilation_options: PipelineCompilationOptions {
-                    constants: &[("STYLE", style as f64)],
+                    constants: &[
+                        ("STYLE", style as f64),
+                        ("UNLIT", u8::from(presentation.unlit) as f64),
+                    ],
                     ..default()
                 },
                 targets: &[Some(ColorTargetState {
@@ -510,10 +566,23 @@ fn draw(
     {
         cached.view = None;
     }
+    let Some(light) = assets.images.get(&assets.light.0) else {
+        return;
+    };
+    let fallback = &assets.fallback.d2.texture_view;
+    let image = |handle: Option<&Handle<Image>>| {
+        handle
+            .and_then(|id| assets.images.get(id))
+            .map_or(fallback, |image| &image.texture_view)
+    };
+    let shadow = image(assets.shadow.0.as_ref());
+    let transport = image(assets.gi.target.as_ref());
+    let textures = [&relief.texture_view, &light.texture_view, shadow, transport];
+    let ids = textures.map(TextureView::id);
     if cached
         .relief
         .as_ref()
-        .is_some_and(|(id, _)| *id != relief.texture_view.id())
+        .is_some_and(|(previous, _)| *previous != ids)
     {
         cached.relief = None;
     }
@@ -523,13 +592,16 @@ fn draw(
     } = &mut *cached;
     let (_, relief_binding) = relief_cache.get_or_insert_with(|| {
         (
-            relief.texture_view.id(),
+            ids,
             device.create_bind_group(
                 "particle relief",
                 &drawing.relief_layout,
                 &BindGroupEntries::sequential((
                     simulation.sites.occluders.as_entire_binding(),
-                    &relief.texture_view,
+                    textures[0],
+                    textures[1],
+                    textures[2],
+                    textures[3],
                 )),
             ),
         )
@@ -585,10 +657,14 @@ struct DrawAssets<'w> {
     views: Res<'w, ViewUniforms>,
     images: Res<'w, RenderAssets<GpuImage>>,
     atlas: Res<'w, ReliefAtlas>,
+    light: Res<'w, LightMap>,
+    shadow: Res<'w, ShadowImage>,
+    gi: Res<'w, gi::Frame>,
+    fallback: Res<'w, FallbackImage>,
 }
 
 #[derive(Default)]
 struct Bindings {
     view: Option<(BufferId, BindGroup)>,
-    relief: Option<(TextureViewId, BindGroup)>,
+    relief: Option<([TextureViewId; 4], BindGroup)>,
 }

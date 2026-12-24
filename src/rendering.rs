@@ -5,7 +5,7 @@ pub mod reflection;
 #[cfg(feature = "debug-tools")]
 pub(crate) use particles::WindSettings;
 pub(crate) use particles::install as install_particles;
-pub(crate) use particles::{ParticleEmission, Sites};
+pub(crate) use particles::{ParticleEmission, ParticleLightMap, Sites};
 pub use presentation::TerrainCamera;
 #[cfg(test)]
 mod tests;

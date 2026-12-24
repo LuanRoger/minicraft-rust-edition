@@ -11,3 +11,11 @@ struct Particle {
     seed: u32,
     color: vec4<f32>,
 }
+
+fn firefly_pulse(particle: Particle) -> f32 {
+    let phase = f32(particle.seed & 65535u) / 65536.0;
+    let wave = 0.5 + 0.5 * sin(6.2831853 * (phase + 0.7 * particle.age));
+    let fade = smoothstep(0.0, 0.2, particle.age)
+        * smoothstep(0.0, 0.3, particle.lifetime - particle.age);
+    return (0.5 + 0.5 * wave) * fade;
+}
