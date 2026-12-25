@@ -188,6 +188,14 @@ fn shade_with_visibility(albedo: vec3<f32>, normal: vec3<f32>, receiver: vec3<f3
     if mapping.w == 3.0 { return vec3<f32>(visibility.z); }
     if mapping.w == 8.0 { return vec3<f32>(sun,moon,0.); }
     if mapping.w == 9.0 { return vec3<f32>(sun*visibility.x,moon*visibility.y,0.); }
+    if mapping.w == 12.0 {
+        let marker = 1.-visibility.w;
+        if marker > 0.9 { return vec3(1.,0.,0.); }
+        if marker > 0.4 { return vec3(1.,1.,0.); }
+        if marker > 0.1 { return vec3(0.,1.,1.); }
+        return albedo*0.45 + vec3(0.,1.-min(visibility.x,visibility.y),0.);
+    }
+    if mapping.w == 13.0 { return vec3(1.-above_ground); }
     if mapping.w >= 4.0 { return vec3<f32>(1.-visibility.w); }
     // The field represents the ground plane. Elevated pixels keep their
     // own cloud projection instead of receiving their own caster's shadow.

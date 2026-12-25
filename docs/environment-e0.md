@@ -84,8 +84,8 @@ World +X east, +Y north; image +Y down. One tile spans 16 logical pixels;
 64 tiles span 1024. For even canvas extent `S`, raster position is
 `S/2 + (world - round(camera)) * (1,-1)`. Pixel centers are `i + 0.5`.
 Keep motion continuous until rasterization. Chunk meshes pivot at their
-center; sprite shadow pivots use the midpoint of the lowest opaque row in
-top-down 16×16 source coordinates with per-profile Y overrides. For signed
+center; E2 upright pivots use (8,15.5) in top-down 16×16 source pixels;
+rock and ridge ground footprints use (8,8). For signed
 integer cells use `div_euclid(64)` and `rem_euclid(64)`; streaming floors
 the floating quotient. Hash global cells independently of the view.
 The continuous camera uses f64. At rasterization, subtract the nearest

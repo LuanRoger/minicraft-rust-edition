@@ -166,6 +166,7 @@ pub(super) fn shadow_controls(ui: &mut egui::Ui, settings: &mut Settings, frame:
             ("Width", &mut settings.width, 0.25, 2.),
             ("Contact radius", &mut settings.radius, 0.25, 2.),
             ("Contact strength", &mut settings.contact, 0., 2.),
+            ("Proximity AO", &mut settings.proximity, 0., 1.),
             ("Horizon fade (Z)", &mut settings.horizon, 0.04, 0.6),
             ("Min penumbra (px)", &mut settings.minimum, 0., 2.),
             ("Max penumbra (px)", &mut settings.softness, 0., 2.),
@@ -206,17 +207,24 @@ pub(super) fn shadow_controls(ui: &mut egui::Ui, settings: &mut Settings, frame:
             (0, "Lit"),
             (1, "Solar visibility"),
             (2, "Lunar visibility"),
-            (3, "Contact"),
+            (3, "Ambient visibility"),
             (4, "Pivots"),
             (5, "Footprints"),
             (6, "Height"),
             (7, "Silhouette"),
             (8, "Clouds R/G"),
             (9, "Combined R/G"),
+            (10, "Proximity AO"),
+            (11, "Contact"),
+            (12, "Anchor overlay"),
+            (13, "Ground receivers"),
         ] {
             ui.selectable_value(&mut settings.view, view, label);
         }
     });
+    if settings.view == 12 {
+        ui.label("16×16 px · trim (0,0) · no flips · cyan bounds, yellow support, red pivot, green projection");
+    }
     ui.vertical(|ui| {
         ui.label(egui::RichText::new("Shadow statistics").strong());
         ui.label(frame.shadow_stats());

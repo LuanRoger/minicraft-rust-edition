@@ -87,6 +87,9 @@ fn stage(
     });
     clouds.paused = true;
     clouds.enabled = run.variant != "no-clouds";
+    if run.variant == "overcast" {
+        clouds.coverage = 1.;
+    }
     local.bloom = !matches!(run.variant.as_str(), "pan" | "no-bloom");
     local.enabled = run.variant != "no-light";
     if night {
@@ -137,9 +140,19 @@ fn effects(
         "no-foam" => water.foam = false,
         "no-highlights" => water.highlights = false,
         "no-caustics" => water.caustics = false,
-        "contact-mask" => shadows.view = 3,
+        "contact-mask" => shadows.view = 11,
+        "ao-mask" => shadows.view = 10,
+        "anchors" => shadows.view = 12,
+        "receivers" => shadows.view = 13,
+        "weights" => shadows.view = 6,
+        "no-ao" => shadows.proximity = 0.,
         "no-shadows" => shadows.mode = shadows::Mode::Off,
-        "no-contact" => shadows.contact = 0.,
+        "no-contact" | "overcast" => shadows.contact = 0.,
+        "projection" => {
+            shadows.contact = 0.;
+            shadows.proximity = 0.;
+            shadows.view = 1;
+        }
         "shadow-mask" => shadows.view = 1,
         "no-reflection" => water.reflections.mode = reflection::Mode::Off,
         "no-rain" => particles.effects[3] = false,

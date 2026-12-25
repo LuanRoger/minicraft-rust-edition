@@ -232,7 +232,7 @@ impl Frame {
             total - visible,
             frame.size.x,
             frame.size.y,
-            (pixels * 4 + 1792 + total as u32 * 16) / 1024
+            (pixels * 4 + shadows::MASK_BYTES + total as u32 * 16) / 1024
         )
     }
 }

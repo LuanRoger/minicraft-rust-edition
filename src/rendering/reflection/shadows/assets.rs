@@ -2,6 +2,8 @@ use super::*;
 use std::sync::LazyLock;
 
 pub const COUNT: usize = 7;
+pub(super) const PAD: usize = 4;
+pub(super) const SIDE: usize = 16 + 2 * PAD;
 #[cfg(feature = "debug-tools")]
 pub const NAMES: [&str; COUNT] = [
     "Oak",
@@ -28,14 +30,53 @@ pub(super) struct AssetsData {
     pub definitions: [Definition; COUNT],
 }
 
-fn estimate(mask: &[u8; 256]) -> Vec2 {
-    let Some(bottom) = mask.iter().rposition(|a| *a >= 128).map(|i| i / 16) else {
-        return Vec2::splat(0.5);
-    };
-    let row = &mask[bottom * 16..bottom * 16 + 16];
-    let left = row.iter().position(|a| *a >= 128).unwrap();
-    let right = row.iter().rposition(|a| *a >= 128).unwrap();
-    Vec2::new((left + right + 1) as f32 * 0.5, bottom as f32 + 0.5) / 16.
+impl AssetsData {
+    // Static occupancy kernels travel with each instance. A four-pixel
+    // apron reaches across chunk edges without sampling the water halo.
+    pub(super) fn texture(&self) -> Vec<u8> {
+        let mut data = Vec::with_capacity(COUNT * SIDE * SIDE * 2);
+        for (kind, def) in self.definitions.iter().enumerate() {
+            let height = |p: Vec2| {
+                if kind == 6 {
+                    return if p.abs().max_element() <= 8. {
+                        def.height
+                    } else {
+                        0.
+                    };
+                }
+                let r2 = (p / def.footprint).length_squared();
+                if kind == 5 {
+                    def.height * (1. - r2).max(0.).sqrt()
+                } else if r2 <= 1. {
+                    def.height
+                } else {
+                    0.
+                }
+            };
+            for y in 0..SIDE {
+                for x in 0..SIDE {
+                    let p = vec2(x as f32, y as f32) + 0.5 - PAD as f32;
+                    let alpha = if p.min_element() >= 0. && p.max_element() < 16. {
+                        self.masks[kind][p.y as usize * 16 + p.x as usize]
+                    } else {
+                        0
+                    };
+                    let delta = p - def.pivot * 16.;
+                    let receiver = height(delta);
+                    let mut sum = 0.;
+                    for i in 0..8 {
+                        let axis = Vec2::from_angle(i as f32 * std::f32::consts::FRAC_PI_4);
+                        for distance in [1., 2., 4.] {
+                            let rise = height(delta + (axis * distance).round()) - receiver;
+                            sum += (rise / distance).clamp(0., 1.) / distance;
+                        }
+                    }
+                    data.extend([alpha, (255. * sum / 14.).round() as u8]);
+                }
+            }
+        }
+        data
+    }
 }
 
 pub(super) static ASSETS: LazyLock<AssetsData> = LazyLock::new(|| {
@@ -68,25 +109,23 @@ pub(super) static ASSETS: LazyLock<AssetsData> = LazyLock::new(|| {
         }
     }
     masks[6].fill(255);
+    // Untrimmed source pixels, +Y down. The four upright base rows
+    // terminate at y=15.5; rocks and connected cliffs have a plan footprint.
     let defs = [
-        (16., 5., 3., 0.25, 0.82, None),
-        (12., 4., 2., 0.20, 0.78, None),
-        (15., 4., 2.5, 0.23, 0.84, None),
-        (10., 2.5, 1.5, 0.18, 0.78, None),
-        (4., 4., 2., 0.15, 0.58, Some(0.88)),
-        (3., 3., 2., 0.2, 0.74, Some(0.88)),
-        (8., 8., 2., 0.18, 0.80, Some(0.5)),
+        (15.5, 16., 28., 3., 1.8, 0.25, 0.82),
+        (15.5, 12., 28., 3., 1.8, 0.20, 0.78),
+        (15.5, 15., 28., 3., 1.8, 0.23, 0.84),
+        (15.5, 10., 20., 2.5, 1.5, 0.18, 0.78),
+        (15.5, 4., 8., 2., 1.5, 0.15, 0.58),
+        (8., 3., 6., 7., 6., 0.2, 0.74),
+        (8., 8., 16., 8., 2., 0.18, 0.80),
     ];
     let definitions = std::array::from_fn(|i| {
-        let (height, x, y, contact, opacity, pivot_y) = defs[i];
-        let mut pivot = estimate(&masks[i]);
-        if let Some(y) = pivot_y {
-            pivot.y = y;
-        }
+        let (base, height, reach, x, y, contact, opacity) = defs[i];
         Definition {
-            pivot,
+            pivot: vec2(8., base) / 16.,
             height,
-            reach: height * 2.,
+            reach,
             footprint: Vec2::new(x, y),
             contact,
             opacity,
@@ -105,10 +144,25 @@ mod tests {
         assert_eq!(ASSETS.masks[0], ASSETS.masks[2]);
         assert_ne!(ASSETS.masks[0], ASSETS.masks[3]);
         assert_ne!(ASSETS.masks[3], ASSETS.masks[4]);
-        for mask in &ASSETS.masks[..6] {
+        for (kind, mask) in ASSETS.masks[..6].iter().enumerate() {
             assert!(mask.contains(&0) && mask.contains(&255));
-            let pivot = estimate(mask) * 16.;
+            let pivot = ASSETS.definitions[kind].pivot * 16.;
             assert_eq!(mask[pivot.y as usize * 16 + pivot.x as usize], 255);
+            if kind < 5 {
+                assert_eq!(
+                    mask.iter().rposition(|&a| a > 0).unwrap() / 16,
+                    pivot.y as usize
+                );
+            }
         }
+    }
+
+    #[test]
+    fn proximity_reaches_across_tile_edges_and_stops_after_four_pixels() {
+        let data = ASSETS.texture();
+        let below = |d: usize| data[((PAD + 15 + d) * SIDE + PAD + 8) * 2 + 1];
+        assert!(below(2) > below(4) && below(4) > 0);
+        assert_eq!(data[1], 0);
+        assert_eq!(below(0), 0);
     }
 }

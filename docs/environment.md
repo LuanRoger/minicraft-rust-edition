@@ -163,11 +163,30 @@ assets; defer additional artwork until a specific missing silhouette appears.
 
 ## E2 — Correct object grounding, projected shadows and occlusion
 
+[Shoreline diagnostics at 4×](environment-e2.png), left to right by row:
+lit and anchor overlay; height weights and ground receivers; contact and
+proximity; solar visibility without either ambient term and overcast without
+contact. Reproduce with `cargo run --locked --features debug-tools -- --e0
+shore anchors`, replacing `anchors` with `full`, `weights`, `receivers`,
+`contact-mask`, `ao-mask`, `projection` or `overcast`. F6 exposes the same
+shadow diagnostics. Cyan marks bounds, yellow the support, red the pivot
+and green the projection. The center cactus has zero weight on its last
+opaque row and projection coverage on that row and the next sand pixel.
+
+Run `cargo test --locked --features debug-tools offscreen_shadow -- --ignored`
+on Vulkan. At the same negative tile the test checks cactus, oak, birch and
+isolated rock with both ambient masks off: 360 one-degree samples at five
+elevations, repeated with a shifted view and 35% light weight (14,400 samples).
+It checks the support pixel and, for upright shadows through 60°, two pixels
+on either side along the light axis. The attenuation run isolates geometry;
+the overcast capture exercises the actual cloud field. The frozen E0 pans
+check the composite across signed chunk boundaries.
+
 ### E2.1 · Diagnose the cactus first
 
-- [ ] Render an overlay of sprite bounds, atlas trim offset, opaque base pixels, world pivot, projected base, height weights and receiver mask. Compare an isolated cactus, a rock and two tree variants at the same coordinates. Inspect vertical UV inversion, atlas padding, flips and mismatched pixel units.
-- [ ] Author a ground anchor in untrimmed source pixels for each variant. Transform it with the same trim, scale and flip operations as the visible sprite. Derive the caster from the final world anchor. Keep the cactus base at height zero even when its source rectangle contains transparent rows.
-- [ ] Draw a compact contact mask beneath the opaque footprint, starting with 1–2 logical pixels of falloff. Keep it visible under overcast ambient light. A contact mask must never conceal a detached projection during testing.
+- [x] Render an overlay of sprite bounds, atlas trim offset, opaque base pixels, world pivot, projected base, height weights and receiver mask. Compare an isolated cactus, a rock and two tree variants at the same coordinates. Inspect vertical UV inversion, atlas padding, flips and mismatched pixel units.
+- [x] Author a ground anchor in untrimmed source pixels for each variant. Transform it with the same trim, scale and flip operations as the visible sprite. Derive the caster from the final world anchor. Keep the cactus base at height zero even when its source rectangle contains transparent rows.
+- [x] Draw a compact contact mask beneath the opaque footprint, starting with 1–2 logical pixels of falloff. Keep it visible under overcast ambient light. A contact mask must never conceal a detached projection during testing.
 
 ### E2.2 · Project a silhouette with bounded length
 
@@ -182,16 +201,22 @@ projected  = ground_anchor + footprint_offset + direction * length * height_weig
 visibility = smoothstep(0.02, 0.15, L.z) * cloud_transmittance
 ```
 
-- [ ] Use a positive cap per caster. Start near 1.25 sprite heights for cacti and 1.75 for trees. Evaluate the smooth cap on CPU per profile when convenient. Skip projection below the horizon. At zenith the directional displacement approaches zero.
-- [ ] Set height weight to zero on the support pixels. A cactus uses a narrow base and distinct arms. A tree uses a grounded trunk and broader canopy. A rock uses a shallow dome. Avoid adding the original vertical sprite offset a second time.
-- [ ] Rasterize connected strips or a small grid with interpolated atlas UVs and alpha cutoff. Split discontinuities between trunk and canopy if necessary. Inspect edge-on collapse when the light aligns with the footprint axis. Use a finite footprint or crossed cutouts for that case. Avoid forward scattering individual source texels.
-- [ ] Combine overlapping opacity masks with max coverage where supported, or an equivalent bounded union. Apply the resulting visibility once to direct light. Keep separate masks for independent light directions. Treat the existing hardware box approximation as a debug comparison.
-- [ ] Include offscreen casters up to the maximum projected reach. Use receiver masks to prevent shadows crossing elevated walls incorrectly. If water receives shadows, attenuate its direct reflection term consistently with the light model.
+- [x] Use a positive cap per caster. Start near 1.25 sprite heights for cacti and 1.75 for trees. Evaluate the smooth cap on CPU per profile when convenient. Skip projection below the horizon. At zenith the directional displacement approaches zero.
+- [x] Set height weight to zero on the support pixels. A cactus uses a narrow base and distinct arms. A tree uses a grounded trunk and broader canopy. A rock uses a shallow dome. Avoid adding the original vertical sprite offset a second time.
+- [x] Rasterize connected strips or a small grid with interpolated atlas UVs and alpha cutoff. Split discontinuities between trunk and canopy if necessary. Inspect edge-on collapse when the light aligns with the footprint axis. Use a finite footprint or crossed cutouts for that case. Avoid forward scattering individual source texels.
+- [x] Combine overlapping opacity masks with max coverage where supported, or an equivalent bounded union. Apply the resulting visibility once to direct light. Keep separate masks for independent light directions. Treat the existing hardware box approximation as a debug comparison.
+- [x] Include offscreen casters up to the maximum projected reach. Use receiver masks to prevent shadows crossing elevated walls incorrectly. If water receives shadows, attenuate its direct reflection term consistently with the light model.
 
 ### E2.3 · Ambient occlusion
 
-- [ ] Bake a small proximity term from ground occupancy and relative height. Sample 8 directions at 1, 2 and 4 logical pixels as a starting point. Weight near obstacles more heavily. Allocate a halo covering the largest tap, independent of the water texture's one-tile halo.
-- [ ] Apply a capped reduction to ambient illumination only. Combine contact and proximity using the stronger occlusion initially. Recompute changed bounds expanded by the kernel radius, including neighboring chunks.
+- [x] Bake a small proximity term from ground occupancy and relative height. Sample 8 directions at 1, 2 and 4 logical pixels as a starting point. Weight near obstacles more heavily. Allocate a halo covering the largest tap, independent of the water texture's one-tile halo.
+- [x] Apply a capped reduction to ambient illumination only. Combine contact and proximity using the stronger occlusion initially. Recompute changed bounds expanded by the kernel radius, including neighboring chunks.
+
+The RG8 mask atlas stores silhouette and proximity in seven 24×24 layers.
+Each profile uses a four-pixel apron. Redrawing instance bounds across chunk
+edges replaces a separate per-chunk AO cache. Overlapping profiles use max
+coverage with contact, capped at 35% ambient loss. This approximates joint
+occlusion by the strongest caster. The sun and moon use independent channels.
 
 **Gate** — Sweep azimuth through 360° at elevations of 3°, 10°, 30°, 60° and 89°. With contact disabled, the projected base must meet the support within one logical pixel whenever visible. Verify no direction flips, detached rectangles, seam clipping or abrupt length changes. Repeat under cloud cover and with the camera moving.
 

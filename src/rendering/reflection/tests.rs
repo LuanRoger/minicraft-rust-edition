@@ -411,5 +411,54 @@ fn offscreen_shadow_occludes_land_only_toward_the_light() {
                 assert!(sample(sun, 0)[3 * 8 + 4] > 0, "{kind:?} {x}");
             }
         }
+        if !matches!(kind, Kind::Tree | Kind::Birch | Kind::Cactus | Kind::Rock) {
+            continue;
+        }
+        // Compare raw projection at the same support pixel with all ambient
+        // terms off. The shifted view straddles the negative tile boundary.
+        for (offset, transmission) in [(IVec2::ZERO, 1.), (IVec2::new(2, -1), 0.35)] {
+            frame.update(
+                &mut default(),
+                shadows::Settings {
+                    contact: 0.,
+                    proximity: 0.,
+                    ..settings
+                },
+                (&Sky::default(), true),
+                (UVec2::splat(8), center + offset),
+            );
+            let index = ((3 + offset.y) * 8 + 4 - offset.x) as usize;
+            for degrees in [3_f32, 10., 30., 60., 89.] {
+                let (z, horizontal) = degrees.to_radians().sin_cos();
+                for angle in 0..360 {
+                    let xy = Vec2::from_angle((angle as f32).to_radians()) * horizontal;
+                    frame.params.sun = xy.extend(z).extend(transmission);
+                    frame.params.moon = Vec4::ZERO;
+                    let mut encoder = raw.create_command_encoder(&default());
+                    pass.draw(&device, &queue, &mut encoder, &frame, &output, &casters);
+                    let patch =
+                        read_patch::<4>(&device, &queue, encoder, texture.as_image_copy(), 0);
+                    assert!(
+                        patch[index] > 0,
+                        "detached {kind:?} el={degrees} az={angle}, offset={offset}"
+                    );
+                    if kind != Kind::Rock && degrees <= 60. {
+                        // The upright silhouette must cover two pixels down-light
+                        // and leave the opposite point clear, including axis crossings.
+                        let delta = (xy.normalize() * 2.).round().as_ivec2();
+                        let step = delta.x - 8 * delta.y;
+                        assert!(
+                            patch[(index as i32 - step) as usize] > 0,
+                            "missing projection {kind:?} el={degrees} az={angle}"
+                        );
+                        assert_eq!(
+                            patch[(index as i32 + step) as usize],
+                            0,
+                            "reversed projection {kind:?} el={degrees} az={angle}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }

@@ -1,6 +1,8 @@
 pub(crate) mod assets;
 pub(super) mod gpu;
 use assets::{ASSETS, COUNT, Definition};
+#[cfg(feature = "debug-tools")]
+pub(super) const MASK_BYTES: u32 = (assets::SIDE * assets::SIDE * COUNT * 2) as u32;
 
 use crate::lighting::{CelestialLight, Sky};
 use bevy::{
@@ -32,6 +34,7 @@ pub(crate) struct Settings {
     pub softness: f32,
     pub cutoff: f32,
     pub contact: f32,
+    pub proximity: f32,
     pub radius: f32,
     pub definitions: [Definition; COUNT],
     pub view: u32,
@@ -46,11 +49,12 @@ impl Default for Settings {
             opacity: 1.,
             width: 1.,
             pivot: 0.,
-            horizon: 0.20,
+            horizon: 0.15,
             minimum: 0.,
             softness: 1.25,
             cutoff: 0.5,
             contact: 1.,
+            proximity: 0.45,
             radius: 1.,
             definitions: ASSETS.definitions,
             view: 0,
@@ -68,6 +72,28 @@ mod tests {
         assert_eq!(settings.mode, Mode::Projected);
         assert_eq!(settings.height, 1.55);
         assert_eq!(settings.length, 1.0);
+    }
+
+    #[test]
+    fn horizon_fade_and_caster_caps_are_bounded() {
+        let settings = Settings::default();
+        for definition in settings.definitions {
+            assert!(definition.reach > 0.);
+        }
+        assert_eq!(settings.definitions[3].reach, 20.);
+        let mut previous = 0.;
+        for degrees in -5..=90 {
+            let (z, x) = (degrees as f32).to_radians().sin_cos();
+            let mut sun = Sky::default().sun;
+            sun.direction = Vec3::new(x, 0., z);
+            let weight = source(sun, true, settings.horizon).w;
+            assert!(weight >= previous && weight <= 1.);
+            if degrees <= 0 {
+                assert_eq!(weight, 0.);
+            }
+            previous = weight;
+        }
+        assert_eq!(previous, 1.);
     }
 }
 
@@ -128,7 +154,7 @@ impl Frame {
                     pivot.x,
                     pivot.y,
                     def.height * settings.height,
-                    def.reach * settings.length,
+                    (def.reach * settings.length).max(0.01),
                 ),
                 footprint: Vec4::new(
                     def.footprint.x * settings.radius,
@@ -144,7 +170,12 @@ impl Frame {
             moon: source(sky.moon, directional, settings.horizon) * Vec4::new(1., 1., 1., 0.65),
             origin_size: IVec4::new(origin.x, origin.y, size.x as i32, size.y as i32),
             settings: Vec4::new(cell as f32, reach, settings.softness, settings.minimum),
-            options: Vec4::new(settings.width, settings.cutoff, 0., self.view as f32),
+            options: Vec4::new(
+                settings.width,
+                settings.cutoff,
+                settings.proximity,
+                self.view as f32,
+            ),
             shapes,
         };
         if size == self.size {
