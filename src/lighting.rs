@@ -208,6 +208,8 @@ pub(crate) struct Lighting {
     pub sprite_normals: bool,
     pub sprite_strength: f32,
     pub sprite_view: SpriteView,
+    pub detail_limit: f32,
+    pub detail_density: f32,
     pub night_sky: f32,
 }
 
@@ -234,6 +236,8 @@ impl Default for Lighting {
             sprite_normals: true,
             sprite_strength: 0.35,
             sprite_view: SpriteView::Lit,
+            detail_limit: 44.,
+            detail_density: 1.,
             night_sky: 1.0,
         }
     }
@@ -372,7 +376,7 @@ fn upload(
             0.
         },
         lighting.sprite_view as u8 as f32,
-        0.,
+        lighting.detail_limit * lighting.detail_density,
         0.,
     );
     let daylight = smoothstep(-0.12, 0.35, sky.sun.direction.z);

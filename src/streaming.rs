@@ -28,6 +28,7 @@ pub(crate) struct WorldConfig {
 #[derive(Resource, Default)]
 pub(crate) struct Stream {
     center: Option<IVec2>,
+    pub(crate) origin: IVec2,
     pub(crate) revision: u32,
     pub(crate) loaded: HashMap<IVec2, (Entity, world::Chunk)>,
     pending: HashMap<IVec2, Task<Result<PreparedChunk, world::GenerationError>>>,
@@ -79,11 +80,21 @@ fn prepare(
 
 pub(crate) fn stream_chunks(
     mut commands: Commands,
-    camera: Single<&Transform, With<rendering::TerrainCamera>>,
+    mut camera: Single<&mut Transform, With<rendering::TerrainCamera>>,
     config: Res<WorldConfig>,
     mut stream: ResMut<Stream>,
     mut renderer: rendering::ChunkRenderer,
-    particles: Option<Res<rendering::ParticleEmission>>,
+    (particles, clouds): (
+        Option<Res<rendering::ParticleEmission>>,
+        Option<ResMut<crate::lighting::Clouds>>,
+    ),
+    mut lights: Query<
+        &mut Transform,
+        (
+            With<crate::lighting::local::LocalLight>,
+            Without<rendering::TerrainCamera>,
+        ),
+    >,
 ) {
     if let Err(error) = config.settings.validate() {
         if config.is_changed() {
@@ -91,9 +102,18 @@ pub(crate) fn stream_chunks(
         }
         return;
     }
-    let limit = Vec2::splat(CAMERA_LIMIT);
-    let focus = camera.translation.truncate().clamp(-limit, limit) / CHUNK_SIZE;
-    let center = focus.floor().as_ivec2();
+    let limit = IVec2::splat(CAMERA_LIMIT as i32);
+    let global = (camera
+        .translation
+        .truncate()
+        .floor()
+        .as_ivec2()
+        .as_i64vec2()
+        + stream.origin_pixels().as_i64vec2())
+    .clamp(-limit.as_i64vec2(), limit.as_i64vec2())
+    .as_ivec2();
+    let center = global.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
+    let focus = global.as_vec2() / CHUNK_SIZE;
     #[cfg(feature = "debug-tools")]
     if config.is_changed() {
         stream.chunk_timings = debug::ChunkTimings::default();
@@ -109,6 +129,36 @@ pub(crate) fn stream_chunks(
             stream.revision = stream.revision.wrapping_add(1);
         }
         stream.evict(&mut commands, center, config.is_changed());
+        // Recenter infrequently, in whole particle page rings. Keep resident
+        // meshes and pending global generation jobs across this transition.
+        let span = 25 * (2 * RADIUS + 1);
+        let next = (center + span / 2).div_euclid(IVec2::splat(span)) * span;
+        if next != stream.origin {
+            let shift = next - stream.origin;
+            stream.origin = next;
+            camera.translation = (global - stream.origin_pixels()).as_vec2().extend(0.);
+            for mut light in &mut lights {
+                light.translation -= (shift.as_vec2() * CHUNK_SIZE).extend(0.);
+            }
+            for (entity, _) in stream.loaded.values() {
+                commands
+                    .entity(*entity)
+                    .queue(move |mut chunk: EntityWorldMut| {
+                        chunk.get_mut::<Transform>().unwrap().translation -=
+                            (shift.as_vec2() * CHUNK_SIZE).extend(0.);
+                        chunk
+                            .get_mut::<rendering::reflection::Shore>()
+                            .unwrap()
+                            .shift(shift);
+                        if let Some(mut sites) = chunk.get_mut::<rendering::Sites>() {
+                            sites.shift(shift);
+                        }
+                    });
+            }
+            if let Some(mut clouds) = clouds {
+                clouds.origin = stream.origin_pixels();
+            }
+        }
         stream.center = Some(center);
     } else if stream.loaded.len() == CAPACITY {
         return;
@@ -119,6 +169,10 @@ pub(crate) fn stream_chunks(
 }
 
 impl Stream {
+    pub(crate) fn origin_pixels(&self) -> IVec2 {
+        self.origin * CHUNK_SIZE as i32
+    }
+
     #[cfg(feature = "debug-tools")]
     pub(crate) fn pending_count(&self) -> usize {
         self.pending.len()
@@ -139,7 +193,7 @@ impl Stream {
 
     fn apply_ready(&mut self, commands: &mut Commands, renderer: &mut rendering::ChunkRenderer) {
         self.pending.retain(|&p, task| {
-            let ready = match check_ready(task) {
+            let mut ready = match check_ready(task) {
                 None => return true,
                 Some(Ok(ready)) => ready,
                 Some(Err(error)) => {
@@ -147,10 +201,12 @@ impl Stream {
                     return false;
                 }
             };
-            let origin = (p.as_vec2() + 0.5) * CHUNK_SIZE;
+            let origin = ((p - self.origin).as_vec2() + 0.5) * CHUNK_SIZE;
             let entity = renderer.spawn(commands, origin, ready.tiles, ready.water);
+            ready.shore.shift(self.origin);
             commands.entity(entity).insert(ready.shore);
-            if let Some(sites) = ready.sites {
+            if let Some(mut sites) = ready.sites {
+                sites.shift(self.origin);
                 commands.entity(entity).insert(sites);
             }
             self.loaded.insert(p, (entity, ready.chunk));

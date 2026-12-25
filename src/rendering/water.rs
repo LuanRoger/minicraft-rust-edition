@@ -127,6 +127,7 @@ pub(super) struct Surface {
     intensity: f32,
     frame_rate: f32,
     sand_layer: u32,
+    pub(super) extra_frames: u32,
     foam: Vec4,
     coast: Vec4,
     absorption: Vec3,
@@ -213,6 +214,7 @@ impl WaterSettings {
                 super::presentation::FLOOR_PADDING as f32,
             ),
             sand_layer: super::SAND.into(),
+            extra_frames: super::EXTRA_FRAMES.into(),
             foam: Vec4::new(
                 self.foam_width,
                 if self.foam { self.foam_intensity } else { 0. },

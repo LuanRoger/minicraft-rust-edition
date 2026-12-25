@@ -31,9 +31,9 @@ pub(super) fn panel(
         .default_height(640.)
         .vscroll(true)
         .show(contexts.ctx_mut()?, |ui| {
-            let pos = camera.translation;
-            ui.label(format!("Camera: {:.0}, {:.0} px", pos.x, pos.y));
-            let chunk = (pos.truncate() / CHUNK_SIZE).floor().as_ivec2();
+            let pos = camera.translation.truncate().as_ivec2() + stream.origin_pixels();
+            ui.label(format!("Camera: {}, {} px", pos.x, pos.y));
+            let chunk = pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
             ui.label(format!("Chunk: {}, {}", chunk.x, chunk.y));
             ui.small(format!("Generator bounds: ±{CHUNK_LIMIT} chunks per axis"));
             ui.checkbox(&mut overlay.0, "Chunk boundaries");

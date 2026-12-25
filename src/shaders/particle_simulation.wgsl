@@ -20,6 +20,8 @@ struct Input {
     steps: array<Step, 4>,
     lifetime_scale: vec4<f32>,
     count_lifecycle: u32,
+    ordered_impacts: u32,
+    shift: vec2<f32>,
 }
 
 fn lifetime_multiplier(effect: u32) -> f32 {
@@ -146,6 +148,7 @@ fn simulate(@builtin(global_invocation_id) invocation: vec3<u32>) {
     var retired = 0u;
     if dirty {
         particle = state[slot];
+        particle.position -= input.shift;
         if any(particle.position < input.region.xy) || any(particle.position > input.region.zw) {
             particle.lifetime = 0.0;
             retired += 1u;
@@ -166,7 +169,7 @@ fn simulate(@builtin(global_invocation_id) invocation: vec3<u32>) {
                     let previous = vec3(particle.position, particle.height);
                     integrate(&particle, style, rain, step);
                     if rain || style == 0u {
-                        collide(&particle, previous, rain, input.first_tick + step);
+                        collide(&particle, previous, rain, input.first_tick + step, slot);
                     }
                 }
             }

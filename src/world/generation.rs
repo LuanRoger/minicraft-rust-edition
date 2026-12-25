@@ -84,7 +84,7 @@ pub fn generate_with_neighbors(
                 moisture: sample(&moisture),
                 patch: sample(&patch),
                 variation: sample(&variation),
-                rank: priority(settings.seed ^ 0x4d04, x, y) as u8,
+                rank: priority(settings.seed ^ 0x4d04 ^ row.terrain[col] as i32, x, y) as u8,
             };
         }
         rows.push(row);

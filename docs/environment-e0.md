@@ -31,6 +31,7 @@ repeat on slow devices before trusting differences.
 | night | 1720, −360 | Grass clearing; warm light at camera center, `move-light` shifts it 48 px east |
 | negative | −1050, −1024 | Cross x = −1024 at a chunk corner |
 | positive | 998, 1024 | Cross x = 1024 at a chunk corner |
+| far-west / far-east | (B − 26, B) | B = ±999990 × 1024; repeat near the signed world limits |
 
 `full` uses the default renderer plus rain and the night fixture. Hardware
 reflection and experimental GI stay off. `shadow-mask` and `contact-mask`
@@ -38,9 +39,11 @@ select existing solar visibility and contact views. `hide-rain` suppresses
 style 3 opacity while simulation continues; `no-rain` suppresses spawning.
 `shore full` captures `hide-rain` in the same process without stepping.
 `rain-coverage.png` is a binary image difference including postprocessing,
-not raw drop alpha. It covered 3,148 pixels in the final batch. Separate
-processes yielded slightly different particle images even with fixed seeds;
-do not attribute every changed pixel across launches to the toggled effect.
+not raw drop alpha. Captures use direct slot order and rank impacts by
+tick and source slot before allocating secondary particles. This avoids
+atomic queue order changing alpha blends. The script compares a fresh
+shoreline replay to the first capture. This check covers the reference
+workload below queue capacity, not overflow or live indirect draws.
 
 ## Frame contract
 
@@ -85,9 +88,14 @@ center; sprite shadow pivots use the midpoint of the lowest opaque row in
 top-down 16×16 source coordinates with per-profile Y overrides. For signed
 integer cells use `div_euclid(64)` and `rem_euclid(64)`; streaming floors
 the floating quotient. Hash global cells independently of the view.
-For large coordinates subtract the camera in high precision before narrowing
-to float. Current Bevy transforms and several shaders still carry absolute
-f32 positions; these near-origin runs do not establish distant-world precision.
+The continuous camera uses f64. At rasterization, subtract the nearest
+125-chunk grid origin in integer pixels before conversion to f32. Global
+chunk keys and emitter identities stay fixed. Rebase resident transforms,
+blockers, cloud coordinates, particle pages, particles and ripples together.
+125 chunks span whole surface and ripple rings. A round-trip unit test
+checks a resident mesh across the origin switch. The pan captures cross
+chunk boundaries inside each render region; they do not establish continuous
+wave or wind phase across an origin switch.
 
 ## Frozen pan results
 
@@ -98,10 +106,11 @@ Count a pixel once if any 8-bit RGB channel differs.
 
 | Boundary | No particles or bloom | Frozen particles and bloom |
 |---|---:|---:|
-| −1024 | 0 | 2 |
+| −1024 | 0 | 0 |
 | +1024 | 0 | 0 |
+| −1,023,989,760 | 0 | 0 |
+| +1,023,989,760 | 0 | 0 |
 
-The negative full run differed by at most three 8-bit codes. Earlier runs
-matched exactly. The deterministic gate passed on both boundaries. This
+The deterministic gate passed on all four boundaries. This
 tests the logical composite with environment reflections and cannot detect
 changes hidden by quantization or occlusion.

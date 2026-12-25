@@ -12,6 +12,7 @@ struct Surface {
     intensity: f32,
     frame_rate: f32,
     sand_layer: u32,
+    extra_frames: u32,
     foam: vec4<f32>,
     coast: vec4<f32>,
     absorption: vec3<f32>,
@@ -163,8 +164,7 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     if layer < 4u {
         let frame = u32(globals.time * settings.frame_rate) % 8u;
         if frame > 0u {
-            // The final 28 layers hold the seven additional four-piece frames.
-            layer += textureNumLayers(atlas) - (8u - frame) * 4u;
+            layer += settings.extra_frames + (frame - 1u) * 4u;
         }
     }
     let piece = textureDimensions(atlas);

@@ -40,8 +40,14 @@ pub(crate) fn install(app: &mut App) {
         pending: 0,
         panned: false,
     })
-    .add_systems(PostStartup, (stage, effects, report_device))
+    .add_systems(PostStartup, (stage, effects, report_device, set_zoom))
     .add_systems(Update, capture);
+}
+
+fn set_zoom(run: Res<Capture>, mut zoom: ResMut<crate::rendering::presentation::Zoom>) {
+    if run.variant == "overview" {
+        zoom.0 = -1;
+    }
 }
 
 fn stage(
@@ -59,6 +65,14 @@ fn stage(
         "night" | "clearing" => vec2(1720., -360.),
         "negative" => vec2(-1050., -1024.),
         "positive" => vec2(998., 1024.),
+        "far-west" | "far-east" => {
+            let sign = if run.scene == "far-west" { -1 } else { 1 };
+            // Set an exact integer origin before adding the sub-chunk offset.
+            commands.queue(move |world: &mut World| {
+                world.resource_mut::<Stream>().origin = IVec2::splat(sign * 999_990);
+            });
+            vec2(-26., 0.)
+        }
         _ => panic!("unknown E0 scene"),
     };
     camera.translation = center.extend(0.);
@@ -66,7 +80,7 @@ fn stage(
     clock.paused = true;
     let night = run.scene == "night";
     clock.seek(match run.variant.as_str() {
-        "neutral" => 12.,
+        "neutral" | "overview" | "bare" => 12.,
         "dusk" => 18.,
         _ if night => 0.,
         _ => 9.,
@@ -101,10 +115,15 @@ fn effects(
 ) {
     particles.paused = true;
     particles.seed = Some(42);
+    // Fixed slot order makes overlapping alpha blends reproducible.
+    particles.direct = true;
     match run.variant.as_str() {
-        "neutral" | "dusk" => {
+        "neutral" | "overview" | "bare" | "dusk" => {
             particles.enabled = false;
-            if run.variant == "neutral" {
+            if run.variant == "bare" {
+                lighting.detail_density = 0.;
+            }
+            if run.variant != "dusk" {
                 lighting.sprite_view = crate::lighting::SpriteView::Albedo;
             }
         }
@@ -196,7 +215,12 @@ fn capture(
         particles.opacity[3] = 0.;
         run.variant = "hide-rain".into();
         run.frames = 180;
-    } else if !run.panned && matches!(run.scene.as_str(), "negative" | "positive") {
+    } else if !run.panned
+        && matches!(
+            run.scene.as_str(),
+            "negative" | "positive" | "far-west" | "far-east"
+        )
+    {
         camera.translation.x += 53.;
         run.panned = true;
         run.frames = 180;

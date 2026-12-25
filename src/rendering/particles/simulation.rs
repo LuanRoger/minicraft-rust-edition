@@ -179,6 +179,8 @@ struct Input {
     steps: [Step; MAX_STEPS],
     lifetime_scale: Vec4,
     count_lifecycle: u32,
+    ordered_impacts: u32,
+    shift: Vec2,
 }
 
 #[derive(Resource, Clone, Default)]
@@ -308,7 +310,7 @@ pub(super) fn install(app: &mut App, capacity: Capacity, rain: f32) {
 
 fn prepare(
     time: Res<Time<Real>>,
-    world: (Res<WorldConfig>, Res<Stream>),
+    (config, stream, mut previous): (Res<WorldConfig>, Res<Stream>, Local<IVec2>),
     (wind, clouds, mut water): (Res<WindSettings>, Res<Clouds>, ResMut<WaterSettings>),
     (mut rain, mut settings): (ResMut<Rain>, ResMut<Settings>),
     mut simulation: ResMut<Simulation>,
@@ -328,17 +330,21 @@ fn prepare(
         settings.step = false;
     }
     frame.input = simulation.advance(
-        settings.seed.unwrap_or(world.0.settings.seed as u32),
-        world.1.revision,
+        settings.seed.unwrap_or(config.settings.seed as u32),
+        stream.revision,
         time.delta(),
         settings.enabled && single_step,
     );
     frame.input.wind = wind.sample(&clouds);
+    let origin = stream.origin_pixels();
+    frame.input.shift = (origin - *previous).as_vec2();
+    *previous = origin;
     rain.advance(&mut frame.input);
     frame.input.lifetime_scale = Vec4::from_array(settings.lifetime);
     #[cfg(feature = "debug-tools")]
     {
         frame.input.count_lifecycle = u32::from(tools.collect);
+        frame.input.ordered_impacts = u32::from(settings.direct && settings.paused);
     }
     let step_count = frame.input.step_count as usize;
     for step in &mut frame.input.steps[..step_count] {
@@ -375,6 +381,7 @@ fn emit(
 ) {
     let (transform, camera) = *camera;
     let size = camera.physical_target_size().unwrap_or_default().as_vec2();
+    region.shift(frame.input.shift);
     let bounds = region.bounds(transform.translation.truncate(), size);
     // Let particles born near the edge finish moving before retirement.
     let outer = bounds.inflate(192.);
@@ -509,7 +516,7 @@ impl GpuSimulation {
             encoder.clear_buffer(&self.ripples, 0, None);
             self.rain_tail = 0;
         }
-        if input.step_count == 0 && !reset {
+        if input.step_count == 0 && !reset && input.shift == Vec2::ZERO {
             return;
         }
         self.uniform.set(input);
@@ -648,7 +655,10 @@ pub(super) fn dispatch(
         gpu.world = None;
     }
     gpu.sites.sync(&queue, &frame.pages);
-    if frame.input.step_count == 0 && gpu.world == Some((frame.input.seed, frame.input.revision)) {
+    if frame.input.step_count == 0
+        && frame.input.shift == Vec2::ZERO
+        && gpu.world == Some((frame.input.seed, frame.input.revision))
+    {
         return;
     }
     // Submit once before camera rendering. A substep only touches the slot owned

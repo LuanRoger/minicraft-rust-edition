@@ -100,6 +100,23 @@ fn quadrant(chunk: &Chunk, x: i32, y: i32, dx: i32, dy: i32, rock_mask: u8) -> T
     if base == ROCK {
         return TileData::from_tileset_index(rock_layer(rock_mask, col, row));
     }
+    // Only unlit grass and sand interiors are orientation-independent.
+    // Transform quadrant addresses and their local UVs together.
+    if matches!(base, GRASS | SAND)
+        && [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .into_iter()
+            .all(|(i, j)| chunk.tile(x + i, y + j).terrain == terrain)
+    {
+        let hash = chunk.surface(x, y).rank;
+        let (h, v, d) = (hash & 4 != 0, hash & 2 != 0, hash & 1 != 0);
+        let (mut u, mut w) = (col ^ u16::from(h), row ^ u16::from(v));
+        if d {
+            std::mem::swap(&mut u, &mut w);
+        }
+        let mut tile = TileData::from_tileset_index(base + w * 2 + u);
+        tile.orientation = TileOrientation::from_bools(h, v, d);
+        return tile;
+    }
     // Only one side draws each edge: water over land, sand over grass.
     let horizontal = material(chunk.tile(x + dx, y).terrain);
     let vertical = material(chunk.tile(x, y + dy).terrain);
@@ -166,7 +183,13 @@ fn appearance(chunk: &Chunk, x: i32, y: i32) -> u8 {
             }
         }
     }
-    let wet = i16::from(field.moisture) + i16::from(field.variation) / 6 + 64 * i16::from(shore);
+    // Keep local palette jitter weaker than the broad moisture field.
+    let wet = i16::from(field.moisture)
+        + i16::from(field.variation) / 6
+        + 64 * i16::from(shore)
+        + ((0.5 - tile.elevation) * 48.) as i16
+        + i16::from(field.rank >> 4)
+        - 8;
     let tone = if wet < -28 {
         1
     } else if wet > 28 {
@@ -214,16 +237,19 @@ pub(super) fn visit_tiles(chunk: &Chunk, elevation_view: bool, mut emit: impl Fn
                 } else {
                     // One tile of artistic relief over the full elevation range.
                     // Central differences use the generator halo on both axes.
-                    // Pack signed slopes in the unused tint bytes; alpha zero
-                    // distinguishes these from elevation-view grayscale.
+                    // RG slopes, B appearance, A rank. Reserve 255 for elevation.
                     if dy == -1 {
                         let encode = |dx, dy| {
                             let delta = chunk.tile(x + dx, y + dy).elevation
                                 - chunk.tile(x - dx, y - dy).elevation;
                             (128.0 + 127.5 * delta).round().clamp(0., 255.) as u8
                         };
-                        slopes[x as usize] =
-                            Color::srgba_u8(encode(1, 0), encode(0, 1), appearance(chunk, x, y), 0);
+                        slopes[x as usize] = Color::srgba_u8(
+                            encode(1, 0),
+                            encode(0, 1),
+                            appearance(chunk, x, y),
+                            chunk.surface(x, y).rank.min(254),
+                        );
                     }
                     let mask = &mut masks[x as usize];
                     if dy == -1 && chunk.tile(x, y).terrain == Terrain::Rock {

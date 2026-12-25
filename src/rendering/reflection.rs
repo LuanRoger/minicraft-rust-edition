@@ -110,6 +110,13 @@ pub(crate) enum BlockerKind {
 }
 
 impl Shore {
+    pub(crate) fn shift(&mut self, chunks: IVec2) {
+        self.chunk -= chunks;
+        for object in &mut self.objects {
+            object.tile -= chunks * SIDE;
+        }
+    }
+
     // XY center, planar radius and height for optional short local-light rays.
     pub(crate) fn local_blockers(&self) -> impl Iterator<Item = (BlockerKind, Vec4)> + '_ {
         self.objects.iter().filter_map(|p| {

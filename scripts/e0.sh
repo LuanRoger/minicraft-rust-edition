@@ -11,7 +11,7 @@ capture() {
     test -s "$out/$1-$2-logical.png"
     test -s "$out/$1-$2-window.png"
 }
-for site in negative positive; do
+for site in negative positive far-west far-east; do
     for variant in pan full; do
         capture "$site" "$variant"
         base="$out/$site-$variant"
@@ -37,3 +37,6 @@ for variant in full no-clouds no-shadows no-contact shadow-mask contact-mask no-
 done
 magick "$out/shore-"{full,hide-rain}"-logical.png" -compose difference -composite \
     -colorspace gray -threshold 0 "$out/rain-coverage.png"
+cp "$out/shore-full-logical.png" "$out/replay.png"
+capture shore full
+magick compare -metric AE "$out/replay.png" "$out/shore-full-logical.png" null:

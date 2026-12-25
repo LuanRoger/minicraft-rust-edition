@@ -40,14 +40,15 @@ fn main() {
         .init_resource::<WorldConfig>()
         .init_resource::<Stream>()
         .add_systems(Startup, rendering::presentation::setup)
-        .add_systems(Update, rendering::presentation::fit_canvas)
+        .init_resource::<rendering::presentation::Zoom>()
         .add_systems(Startup, rendering::load_tileset)
         .add_systems(
             Update,
             (
                 camera_input,
-                rendering::presentation::fit_floor,
                 stream_chunks,
+                rendering::presentation::fit_canvas,
+                rendering::presentation::fit_floor,
             )
                 .chain(),
         );
@@ -64,7 +65,9 @@ fn main() {
 fn move_camera(
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time>,
-    mut position: Local<Vec2>,
+    mut position: Local<bevy::math::DVec2>,
+    stream: Res<Stream>,
+    mut zoom: ResMut<rendering::presentation::Zoom>,
     mut camera: Single<&mut Transform, With<rendering::TerrainCamera>>,
     #[cfg(feature = "debug-tools")] input: Res<bevy_egui::input::EguiWantsInput>,
 ) {
@@ -73,10 +76,19 @@ fn move_camera(
         return;
     }
     use KeyCode::*;
+    if keys.just_pressed(Minus) {
+        zoom.0 = (zoom.0 - 1).max(-1);
+    } else if keys.just_pressed(Equal) {
+        zoom.0 = (zoom.0 + 1).min(2);
+    } else if keys.just_pressed(Digit0) {
+        zoom.0 = 0;
+    }
     let held = |key| f32::from(keys.pressed(key));
     let direction = Vec2::new(held(KeyD) - held(KeyA), held(KeyW) - held(KeyS));
-    *position += direction.normalize_or_zero() * 480.0 * time.delta_secs();
-    let limit = Vec2::splat(CAMERA_LIMIT);
+    *position += direction.as_dvec2().normalize_or_zero() * 480.0 * time.delta_secs_f64();
+    let limit = bevy::math::DVec2::splat(f64::from(CAMERA_LIMIT));
     *position = position.clamp(-limit, limit);
-    camera.translation = position.round().extend(0.0);
+    camera.translation = (position.round().as_ivec2() - stream.origin_pixels())
+        .as_vec2()
+        .extend(0.);
 }

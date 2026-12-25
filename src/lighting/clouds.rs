@@ -26,6 +26,7 @@ pub(crate) struct Clouds {
     pub wind_angle: f32,
     pub view: CloudView,
     displacement: DVec2,
+    pub(crate) origin: IVec2,
 }
 
 impl Default for Clouds {
@@ -44,6 +45,7 @@ impl Default for Clouds {
             wind_angle: 25.0,
             view: CloudView::Composite,
             displacement: DVec2::ZERO,
+            origin: IVec2::ZERO,
         }
     }
 }
@@ -63,7 +65,8 @@ impl Clouds {
         // Keep the uploaded offset precise on long runs. The shader wraps
         // the noise lattice at the same period, including the second octave.
         const PERIOD: f64 = 4096.0;
-        let offset = (self.displacement / f64::from(self.scale)).rem_euclid(DVec2::splat(PERIOD));
+        let offset = ((self.displacement - self.origin.as_dvec2()) / f64::from(self.scale))
+            .rem_euclid(DVec2::splat(PERIOD));
         let enabled = f32::from(self.enabled);
         [
             Vec4::new(

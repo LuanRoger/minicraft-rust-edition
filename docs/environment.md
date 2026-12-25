@@ -23,7 +23,7 @@ See [E0 capture protocol and evidence](environment-e0.md) for replay commands, c
 - [x] Record the actual Bevy and wgpu versions, enabled features, adapter, backend, texture format capabilities, camera order, render layers, HDR state, MSAA, target dimensions, exposure, bloom, grading and final display conversion. Trace one frame from terrain to UI. Mark each proposed pass as present, missing or experimental.
 - [x] Save the shoreline view with the isolated cactus, open grass, trees and lake. Add a dense canopy view, a chunk corner at negative coordinates and a dark clearing with a movable test light. Record seed, world origin, camera, zoom, clock tick, weather history and particle seed. Replay from a known reset for stateful effects.
 - [x] Capture the current renderer with all effects enabled and each suspect effect disabled. Save logical-resolution color before presentation alongside the displayed image. Inspect shadow and rain masks separately.
-- [ ] Define one world-to-logical-pixel transform. Document axis signs, tile width in logical pixels, texel-center convention and sprite pivots. Use Euclidean division for signed chunk coordinates. Keep simulation continuous and snap only the final raster position. Use camera-relative float coordinates for rendering large worlds and integer global cells for procedural seeds.
+- [x] Define one world-to-logical-pixel transform. Document axis signs, tile width in logical pixels, texel-center convention and sprite pivots. Use Euclidean division for signed chunk coordinates. Keep simulation continuous and snap only the final raster position. Use camera-relative float coordinates for rendering large worlds and integer global cells for procedural seeds.
 - [x] Preserve the existing eight-frame water atlas, shared clock, depth data, shoreline cutouts and reflection path where available. Confirm that particle wind, surface queries, impact queues and light sampling actually exist before wiring consumers.
 
 ### Shared inputs and ownership
@@ -47,24 +47,37 @@ Reference pairs: [clearing, grove and shoreline](environment-e1.png), top to bot
 Left: terrain albedo at noon. Right: lit at 18:00. Use `--features debug-tools
 -- --e0 shore dusk` with `cargo run --locked`, substituting `clearing` or
 `canopy` and `neutral` for the other captures. Both signed E0 pans matched
-exactly without particles or bloom. Thumbnail recognition still needs human review.
+exactly without particles or bloom. At [thumbnail size](environment-e1-thumbnail.png)
+the clearing has a continuous pale green center, the grove has many dark
+clusters and the lake breaks up the shore. A 40×14 reduction of each noon
+crop had 15, 46 and 16 dark samples respectively (RGB sum below 285,
+excluding blue-dominant pixels); the shore had 150 blue-dominant samples
+versus zero and one inland.
 
 The generator caches signed moisture, patch and variation samples (48, 12 and
 3 tiles) plus a ranked candidate in four bytes per cell, including the halo.
 The worker packs tone, grass mask and detail into the spare blue byte of all
 four quadrants. The original two grass shades remain distinct. The neutral
-capture shows dry/neutral/moist base RGB of 98/167/94, 96/165/96 and 94/162/98.
-Plant art, collision and the existing grove field stay unchanged. Jittered
-details fit entirely within the owner tile, so the terrain mesh handles batching
-and culling without extra instances. The camera currently has fixed logical
-zoom; rank thinning remains open if a downsampled world view is added.
+capture shows dry/neutral/moist base RGB of 98/167/95, 96/165/96 and 94/162/97.
+Plant art, collision and the existing grove field stay unchanged. Five 8×8
+detail layers share the terrain atlas. Packed tile records select their layer,
+offset and global rank. All opaque pixels fit inside the owner tile, so the
+existing chunk draw and bounds cover every instance without a second draw.
+`-` zooms out, `=` zooms in and `0` restores automatic integer scale.
+Zoom-out reduces the rank cutoff from 44 to 22. F6 → Ground detail density
+scales the cutoff without regenerating terrain. Compare `neutral` and
+`overview` against the same `bare` capture to isolate decorations.
+`--e0 clearing overview` retained 99 of 163 changed pixels at the same coordinates;
+grove retained 120/192 and shore 103/162, with zero new positions in all three
+aligned 480×270 crops. The overview allows half-scale presentation on small
+windows; larger windows retain integer scaling.
 
 - [x] Evaluate seeded world-space fields at three scales. Start with wavelengths of 32–64 tiles for moisture, 8–16 for vegetation patches and 1–4 for local variants. Give each field an independent seed. Cache slow fields during chunk generation and use world coordinates for border samples.
 - [x] Build a small palette ramp for each material. Start with dry, neutral and moist grass. Use moisture and shore distance to select a ramp, then preserve each source pixel's shade index. For true-color sprites, try a bounded linear tint first. Compare ±5% luminance against the original. Keep black outlines and small flower highlights stable.
 - [x] Reduce the regular grass dot pattern by varying the detail mask itself. Prepare sparse, medium and dense variants with matching edge colors. Changing hue alone leaves repeated dots visible. Avoid rotating sprites with baked directional light.
 - [x] Place detail in clusters. Generate one jittered candidate per global cell, assign a stable priority and reject candidates within a material-specific radius of a higher-priority neighbor. Enumerate a border at least as wide as the exclusion radius. Only the owner chunk emits the winner. Break ties by cell coordinates.
 - [x] Weight tree density by a broad grove field and clearings by its complement. Bias fallen leaves toward canopies, reeds toward suitable banks, pebbles toward rock and sparse debris toward sand. Keep props outside blocked footprints. Separate decorative density changes from gameplay collision changes.
-- [ ] Instance small decorations by atlas and drawing layer. Cull by expanded chunk bounds. On zoom-out, thin by stable candidate rank so surviving details retain their positions.
+- [x] Instance small decorations by atlas and drawing layer. Cull by expanded chunk bounds. On zoom-out, thin by stable candidate rank so surviving details retain their positions.
 
 ### Asset reuse and procedural variation strategy
 
@@ -77,50 +90,70 @@ deterministic transformations and procedural detail generation.
 
 New manually authored sprites are not required for this phase.
 
-- [ ] **Inspect the existing sprite atlas.** Identify reusable
+**Atlas audit.** Each 16×16 interior has 246 base and ten accent pixels:
+grass `#60a560/#8ed38e`, sand `#e2e26f/#b7b75b`, dirt `#816953/#533b25`,
+rock `#c2c2c2/#949494`. Water repeats the pattern across eight blue frames.
+Only plain grass and sand surrounded on four sides by the same material
+use all eight square symmetries. The global cell hash includes seed and
+material. Its low bits transform quadrant addresses and UVs together; high
+bits perturb palette thresholds alongside elevation and moisture. Preserve
+authored transitions, rock relief, submerged dirt, water animation and plant
+silhouettes. Use fern and oak foliage, trunk, rock, dirt and sand swatches
+for procedural details. The current regions read distinctly with those
+assets; defer additional artwork until a specific missing silhouette appears.
+
+- [x] **Inspect the existing sprite atlas.** Identify reusable
   terrain textures, decorative elements, palette ranges and
   sprites suitable for rotation, mirroring and recoloring.
   Preserve sprites containing directional lighting or
   orientation-dependent features.
 
-- [ ] **Implement procedural material variation.** Combine
+- [x] **Implement procedural material variation.** Combine
   existing albedo textures with multi-scale world-space
   fields controlling hue, saturation and luminance.
   Reuse existing elevation and moisture data when available.
 
-- [ ] **Implement deterministic tile transformations.** Use
+- [x] **Implement deterministic tile transformations.** Use
   a stable hash derived from the world seed, global tile
   coordinates and material identity to select compatible
   rotations, reflections and palette variants.
 
-- [ ] **Generate procedural detail masks.** Create sparse,
+- [x] **Generate procedural detail masks.** Create sparse,
   medium and dense variations of terrain details using
   deterministic pixel masks. Preserve the source material's
   palette and logical pixel resolution. Avoid introducing
   uncorrelated noise across the entire terrain.
 
-- [ ] **Experiment with procedural sprite generation.**
+- [x] **Experiment with procedural sprite generation.**
   Generate small decorative elements such as pebbles,
   grass tufts, fallen leaves and ground debris using
   pixel masks, geometric rules and existing palette colors.
 
-- [ ] **Evaluate a generated detail atlas.** For reusable
+- [x] **Evaluate a generated detail atlas.** For reusable
   procedural shapes, generate a compact texture atlas
   during asset initialization. Compare this approach
   against direct fragment shader evaluation. Avoid
   regenerating static decorative textures every frame.
 
-- [ ] **Separate base terrain from decorative details.**
+  A temporary fragment implementation evaluated the same stem and fleck
+  masks, selected sRGB swatches and decoded them directly. All three seed-42
+  `neutral` captures matched the atlas exactly (ImageMagick `compare -metric AE`,
+  zero differences per 942×1030 logical image). Keep the atlas: five RGBA8
+  layers cost 1,280 bytes plus 1,280 bytes of matching relief allocation.
+  A single exact load replaces the shape branches and palette conversion.
+  This comparison establishes visual equivalence; GPU time was not measured.
+
+- [x] **Separate base terrain from decorative details.**
   Preserve terrain classification, collision data and
   original artwork. Render cosmetic variations independently
   so their density can be adjusted without modifying
   gameplay-related world data.
 
-- [ ] **Preserve spatial and temporal consistency.**
+- [x] **Preserve spatial and temporal consistency.**
   All procedural variations must remain stable across
   camera movement, chunk regeneration and chunk boundaries.
 
-- [ ] **Evaluate the need for additional artwork only after
+- [x] **Evaluate the need for additional artwork only after
   the procedural baseline is complete.** Introduce new
   manually authored sprites only when the existing assets
   and procedural techniques cannot provide the required

@@ -48,6 +48,41 @@ fn streaming_app() -> (App, Entity) {
 }
 
 #[test]
+fn rebasing_preserves_loaded_geometry_and_one_pixel_camera_steps() {
+    let (mut app, camera) = streaming_app();
+    let edge = 63 * CHUNK_SIZE as i32;
+    app.world_mut()
+        .get_mut::<Transform>(camera)
+        .unwrap()
+        .translation
+        .x = (edge - 1) as f32;
+    update_until(&mut app, |_, stream| stream.loaded.len() == CAPACITY);
+    let key = IVec2::new(62, 0);
+    let entity = app.world().resource::<Stream>().loaded[&key].0;
+    let relative = |app: &App| {
+        app.world().get::<Transform>(entity).unwrap().translation.x
+            - app.world().get::<Transform>(camera).unwrap().translation.x
+    };
+    let before = relative(&app);
+    app.world_mut()
+        .get_mut::<Transform>(camera)
+        .unwrap()
+        .translation
+        .x += 1.;
+    app.update();
+    assert_eq!(relative(&app), before - 1.);
+    assert_eq!(app.world().resource::<Stream>().origin.x, 125);
+    app.world_mut()
+        .get_mut::<Transform>(camera)
+        .unwrap()
+        .translation
+        .x -= 1.;
+    app.update();
+    assert_eq!(relative(&app), before);
+    assert_eq!(app.world().resource::<Stream>().origin.x, 0);
+}
+
+#[test]
 fn crossing_zero_unloads_chunks_and_regeneration_rejects_old_results() {
     let (mut app, camera) = streaming_app();
     app.init_resource::<rendering::ParticleEmission>();

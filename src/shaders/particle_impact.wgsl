@@ -5,6 +5,7 @@ struct Impact {
     intensity: f32,
     tick: u32,
     seed: u32,
+    slot: u32,
 }
 
 struct Impacts {
@@ -37,7 +38,7 @@ fn surface_at(position: vec2<f32>, rain: bool) -> vec2<f32> {
     return select(vec2(0.0, material), vec2(f32((data >> 8u) & 255u), 5.0), blocker);
 }
 
-fn collide(p: ptr<function, Particle>, previous: vec3<f32>, rain: bool, tick: u32) {
+fn collide(p: ptr<function, Particle>, previous: vec3<f32>, rain: bool, tick: u32, slot: u32) {
     let next = vec3((*p).position, (*p).height);
     if !rain {
         if next.z <= 0.0 || surface_at(next.xy, false).y == 0.0 {
@@ -78,7 +79,7 @@ fn collide(p: ptr<function, Particle>, previous: vec3<f32>, rain: bool, tick: u3
         let event = atomicAdd(&impacts.attempted, 1u);
         if event < arrayLength(&impacts.events) {
             impacts.events[event] = Impact(hit.xy, hit_surface.x, u32(hit_surface.y),
-                clamp(-(*p).vertical_velocity / 210.0, 0.0, 1.0), tick, (*p).seed);
+                clamp(-(*p).vertical_velocity / 210.0, 0.0, 1.0), tick, (*p).seed, slot);
         } else {
             atomicAdd(&impacts.dropped, 1u);
         }
@@ -93,21 +94,31 @@ fn splash_slots(rain_slots: u32) -> u32 {
 @compute @workgroup_size(64)
 fn consume_impacts(@builtin(global_invocation_id) id: vec3<u32>) {
     let index = id.x;
-    if index >= min(atomicLoad(&impacts.attempted), arrayLength(&impacts.events)) { return; }
+    let count = min(atomicLoad(&impacts.attempted), arrayLength(&impacts.events));
+    if index >= count { return; }
     let hit = impacts.events[index];
+    var rank = index;
+    if input.ordered_impacts != 0u {
+        // Paused direct replay only. One impact per slot per tick.
+        rank = 0u;
+        for (var i = 0u; i < count; i++) {
+            let other = impacts.events[i];
+            rank += u32(other.tick < hit.tick || (other.tick == hit.tick && other.slot < hit.slot));
+        }
+    }
     let wet = hit.material <= 2u;
     if wet {
         let cell = vec2<i32>(floor(hit.position / 32.0));
         let ring = (cell % 160 + 160) % 160;
-        // Highest intensity wins; event index breaks ties and stays below 512.
-        let key = (u32(hit.intensity * 255.0) << 10u) | (index + 1u);
+        // Intensity, then rank, then the original queue address for resolve.
+        let key = (u32(hit.intensity * 255.0) << 19u) | (rank << 10u) | (index + 1u);
         atomicMax(&winners[ring.y * 160 + ring.x], key);
     }
     let half_pool = arrayLength(&state) / 2u;
     let alpha = (half_pool + 1u) / 2u;
     let budget = splash_slots(alpha / 4u);
-    if index >= budget { return; }
-    let lane = (input.first_tick * 17u + index) % budget;
+    if rank >= budget { return; }
+    let lane = (input.first_tick * 17u + rank) % budget;
     let slot = half_pool + 2u * (alpha - budget + lane);
     if state[slot].lifetime > 0.0 { return; }
     let angle = random(hit.seed, 99u) * 6.2831853;
@@ -129,6 +140,8 @@ fn resolve_ripples(@builtin(global_invocation_id) id: vec3<u32>) {
         let age = f32(input.first_tick + input.step_count - 1u - hit.tick) * DT;
         ripple = vec4(hit.position, hit.intensity, age);
     } else if ripple.z > 0.0 {
+        // Rebases are whole 160-bin rings, so the owning index is unchanged.
+        ripple = vec4(ripple.xy - input.shift, ripple.zw);
         ripple.w += f32(input.step_count) * DT;
         if ripple.w >= 0.65 { ripple.z = 0.0; }
     }

@@ -8,6 +8,9 @@ use bevy::{
 
 const SIZE: UVec2 = UVec2::new(480, 270);
 
+#[derive(Resource, Default)]
+pub(crate) struct Zoom(pub i32);
+
 #[derive(Component)]
 pub struct TerrainCamera;
 
@@ -43,6 +46,7 @@ pub(super) const FLOOR_PADDING: u32 = 4;
 // Parent the source camera to the terrain camera so both see the same
 // rounded transform, including the frame that crosses a chunk boundary.
 pub fn fit_floor(
+    zoom: Res<Zoom>,
     mut commands: Commands,
     window: Single<&Window, With<PrimaryWindow>>,
     terrain: Single<Entity, With<TerrainCamera>>,
@@ -50,7 +54,7 @@ pub fn fit_floor(
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<super::WaterMaterial>>,
 ) {
-    let (_, view) = grid_layout(window.physical_size());
+    let (_, view) = grid_layout(window.physical_size(), zoom.0);
     let size = view + UVec2::splat(2 * FLOOR_PADDING);
     if size == floor.size {
         return;
@@ -80,7 +84,7 @@ pub fn fit_floor(
             .id()
     });
     commands.entity(camera).insert((
-        Projection::Orthographic(fit(size, 1)),
+        Projection::Orthographic(fit(size, 1.)),
         RenderTarget::Image(floor.image.clone().into()),
     ));
 }
@@ -139,15 +143,20 @@ pub fn setup(
     commands.spawn((Canvas, Sprite::from_image(handle), layer));
 }
 
-fn grid_layout(size: UVec2) -> (u32, UVec2) {
+fn grid_layout(size: UVec2, zoom: i32) -> (f32, UVec2) {
     let size = size.max(UVec2::ONE);
-    let scale = (size / SIZE).min_element().max(1);
-    let pixels = (size + UVec2::splat(scale - 1)) / scale;
+    let base = (size / SIZE).min_element().max(1);
+    let scale = if zoom < 0 && base == 1 && size.max_element() <= 1536 {
+        0.5
+    } else {
+        (base as i32 + zoom).max(1) as f32
+    };
+    let pixels = (size.as_vec2() / scale).ceil().as_uvec2();
     // Even target dimensions align world pixels to texel centers.
     (scale, pixels + pixels % 2)
 }
 
-fn fit(size: UVec2, scale: u32) -> OrthographicProjection {
+fn fit(size: UVec2, scale: f32) -> OrthographicProjection {
     let size = size.max(UVec2::ONE);
     // Use physical pixels independently of the logical window scale. On odd
     // surfaces the center must fall between pixels, even with mirrored UVs.
@@ -157,12 +166,14 @@ fn fit(size: UVec2, scale: u32) -> OrthographicProjection {
             height: size.y as f32,
         },
         viewport_origin: (size / 2).as_vec2() / size.as_vec2(),
-        scale: 1. / scale as f32,
+        scale: 1. / scale,
         ..OrthographicProjection::default_2d()
     }
 }
 
 pub fn fit_canvas(
+    zoom: Res<Zoom>,
+    mut lighting: ResMut<crate::lighting::Lighting>,
     window: Single<&Window, With<PrimaryWindow>>,
     mut screen: Single<&mut Projection, With<Screen>>,
     mut canvas: Query<&mut Sprite, With<Canvas>>,
@@ -170,8 +181,13 @@ pub fn fit_canvas(
     mut last: Local<Option<UVec2>>,
 ) {
     let size = window.physical_size();
-    if *last != Some(size) {
-        let (scale, target) = grid_layout(size);
+    if *last != Some(size) || zoom.is_changed() {
+        let (scale, target) = grid_layout(size, zoom.0);
+        lighting.detail_limit = if scale < grid_layout(size, 0).0 {
+            22.
+        } else {
+            44.
+        };
         **screen = Projection::Orthographic(fit(size, scale));
         if let Ok(mut sprite) = canvas.single_mut()
             && let Some(mut image) = images.get_mut(&sprite.image)
@@ -190,7 +206,8 @@ pub fn fit_canvas(
 #[test]
 fn floor_camera_tracks_grid_resizes_without_accumulating_views() {
     let mut app = App::new();
-    app.init_resource::<FloorTarget>()
+    app.init_resource::<Zoom>()
+        .init_resource::<FloorTarget>()
         .init_resource::<Assets<Image>>()
         .init_resource::<Assets<super::WaterMaterial>>()
         .add_systems(Update, fit_floor);
@@ -252,10 +269,57 @@ fn floor_camera_tracks_grid_resizes_without_accumulating_views() {
 }
 
 #[test]
+fn zoom_resizes_the_logical_canvas_without_a_window_resize() {
+    let mut app = App::new();
+    app.init_resource::<Zoom>()
+        .init_resource::<crate::lighting::Lighting>()
+        .init_resource::<Assets<Image>>()
+        .add_systems(Update, fit_canvas);
+    let mut window = Window::default();
+    window.resolution.set_physical_resolution(960, 540);
+    app.world_mut().spawn((window, PrimaryWindow));
+    app.world_mut().spawn((Camera2d, Screen));
+    let image = app
+        .world_mut()
+        .resource_mut::<Assets<Image>>()
+        .add(Image::default());
+    let id = app
+        .world_mut()
+        .spawn((Canvas, Sprite::from_image(image)))
+        .id();
+    for (level, width, rank) in [
+        (0, 480., 44.),
+        (-1, 960., 22.),
+        (1, 320., 44.),
+        (0, 480., 44.),
+    ] {
+        app.world_mut().resource_mut::<Zoom>().0 = level;
+        app.update();
+        assert_eq!(
+            app.world()
+                .get::<Sprite>(id)
+                .unwrap()
+                .custom_size
+                .unwrap()
+                .x,
+            width
+        );
+        assert_eq!(
+            app.world()
+                .resource::<crate::lighting::Lighting>()
+                .detail_limit,
+            rank
+        );
+    }
+}
+
+#[test]
 fn integer_fit_uses_physical_pixels_even_at_fractional_dpi() {
     use bevy::camera::CameraProjection;
     let mut app = App::new();
-    app.init_resource::<Assets<Image>>()
+    app.init_resource::<Zoom>()
+        .init_resource::<crate::lighting::Lighting>()
+        .init_resource::<Assets<Image>>()
         .add_systems(Update, fit_canvas);
     let window = app
         .world_mut()
@@ -296,7 +360,7 @@ fn integer_fit_uses_physical_pixels_even_at_fractional_dpi() {
             t.update(size.x as f32 / dpi, size.y as f32 / dpi);
             assert_eq!(t.scale * scale, 1.);
             assert_eq!((t.area.min * scale).round(), -(size / 2).as_vec2());
-            let (_, target) = grid_layout(size);
+            let (_, target) = grid_layout(size, 0);
             let safe_size = size.max(UVec2::ONE);
             assert!((target * scale as u32).cmpge(safe_size).all());
             assert!(

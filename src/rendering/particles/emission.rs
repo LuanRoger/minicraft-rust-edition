@@ -33,6 +33,11 @@ pub(crate) struct ParticleEmission {
 }
 
 impl ParticleEmission {
+    pub(super) fn shift(&mut self, delta: Vec2) {
+        if let Some(center) = &mut self.center {
+            *center -= delta;
+        }
+    }
     #[cfg(feature = "debug-tools")]
     pub(super) fn current_bounds(&self, size: Vec2) -> Option<Rect> {
         self.center.map(|center| {
@@ -79,6 +84,25 @@ pub(crate) struct Sites {
 }
 
 impl Sites {
+    pub(crate) fn shift(&mut self, chunks: IVec2) {
+        if chunks == IVec2::ZERO {
+            return;
+        }
+        // IDs stay global. Both GPU page headers and emitter positions are local.
+        for record in Arc::make_mut(&mut self.records) {
+            record.tile -= chunks * SIDE;
+        }
+        for page in [&mut self.surface, &mut self.occluders] {
+            let bytes = Arc::make_mut(page);
+            for (axis, offset) in chunks.to_array().into_iter().enumerate() {
+                let tag = &mut bytes[axis * 4..axis * 4 + 4];
+                let value = i32::from_le_bytes(tag[..].try_into().unwrap()) - offset;
+                tag.copy_from_slice(&value.to_le_bytes());
+            }
+        }
+        debug_assert_eq!(chunks % (2 * RADIUS + 1), IVec2::ZERO);
+    }
+
     #[cfg(feature = "debug-tools")]
     pub(super) fn debug_sites(&self) -> impl Iterator<Item = (Vec2, usize)> + '_ {
         self.records.iter().map(|site| (site.center(), site.style))

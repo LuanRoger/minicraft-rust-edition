@@ -31,22 +31,19 @@ fn ground_art(source: vec3<f32>, layer: u32, p: vec2<u32>, code: u32) -> vec3<f3
         }
     }
     let tone = code & 3u;
-    if tone == 1u { art *= vec3(1.05, 1.025, 0.95); }
-    if tone == 2u { art *= vec3(0.95, 0.96, 1.04); }
-    let id = code >> 4u;
-    if id == 0u { return art; }
+    // Warm dry ground, cooler moist ground. Keep each linear channel within 5%.
+    let luma = dot(art, vec3(0.2126, 0.7152, 0.0722));
+    let chroma = art - vec3(luma);
+    if tone == 1u { art = clamp(art * vec3(1.05, 1.025, 0.95) - chroma * 0.015, art * 0.95, art * 1.05); }
+    if tone == 2u { art = clamp(art * vec3(0.95, 0.96, 1.04) + chroma * 0.015, art * 0.95, art * 1.05); }
+    let id = (code >> 4u) & 15u;
+    if id == 0u || f32(code >> 8u) >= light_texel(8).z { return art; }
     let kind = (id - 1u) / 3u;
     let center = array<vec2<i32>,3>(vec2(4, 6), vec2(10, 10), vec2(8, 5))[(id - 1u) % 3u];
-    let d = vec2<i32>(p) - center;
-    let blade = kind == 0u || kind == 4u;
-    if blade {
-        let length = select(2, 4, kind == 0u);
-        if d.y <= 0 && d.y >= -length && (d.x == 0 || (d.x == -2 && d.y > -length + 1)) {
-            return select(vec3(0.055, 0.21, 0.055), vec3(0.24, 0.47, 0.09), d.y < -1);
-        }
-    } else if (d.y == 0 && abs(d.x) <= 1) || (d.y == -1 && d.x == 1) {
-        let color = array<vec3<f32>,3>(vec3(0.33,0.24,0.055), vec3(0.29,0.27,0.23), vec3(0.51,0.32,0.14))[kind - 1u];
-        return color * select(1.0, 1.5, d.y < 0);
+    let uv = vec2<i32>(p) - center + vec2<i32>(3, 4);
+    if all(uv >= vec2<i32>(0)) && all(uv < vec2<i32>(8)) {
+        let detail = textureLoad(atlas, uv, 130u + kind, 0);
+        return select(art, detail.rgb, detail.a > 0.5);
     }
     return art;
 }
@@ -60,7 +57,7 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let tile = textureLoad(tiles, vec2<u32>(q.x, grid.y - 1u - q.y), 0);
     if (tile.a & 1u) == 0u { discard; }
     // The elevation inspector keeps the original packed grayscale tint.
-    if tile.b >= 256u { return vec4<f32>(vec3<f32>(f32(tile.g & 255u) / 255.0), 1.0); }
+    if (tile.b >> 8u) == 255u { return vec4<f32>(vec3<f32>(f32(tile.g & 255u) / 255.0), 1.0); }
     var pixel = pos % piece;
     if (tile.a & 8u) != 0u { pixel.x = piece.x - 1u - pixel.x; }
     if (tile.a & 4u) != 0u { pixel.y = piece.y - 1u - pixel.y; }

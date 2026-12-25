@@ -47,7 +47,7 @@ struct ChunkOverlay(bool);
 fn draw_chunk_boundaries(overlay: Res<ChunkOverlay>, stream: Res<Stream>, mut gizmos: Gizmos) {
     if overlay.0 {
         for position in stream.loaded.keys() {
-            let center = (position.as_vec2() + 0.5) * CHUNK_SIZE;
+            let center = ((*position - stream.origin).as_vec2() + 0.5) * CHUNK_SIZE;
             gizmos.rect_2d(center, Vec2::splat(CHUNK_SIZE), Color::srgb(1.0, 0.35, 0.8));
         }
     }

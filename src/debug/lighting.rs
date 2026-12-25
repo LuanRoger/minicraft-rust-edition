@@ -281,6 +281,7 @@ pub(super) fn controls(ui: &mut egui::Ui, clock: &mut WorldClock, sky: &Sky, lig
         light.slopes,
         egui::Slider::new(&mut light.strength, 0.0..=4.0).text("Slope strength"),
     );
+    ui.add(egui::Slider::new(&mut light.detail_density, 0.0..=1.0).text("Ground detail density"));
     ui.checkbox(&mut light.sprite_normals, "Sprite normals");
     ui.add_enabled(
         light.sprite_normals,
