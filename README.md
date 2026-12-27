@@ -1,7 +1,7 @@
 # Minicraft Rust Edition
 
 An independent Rust and Bevy experiment in top-down procedural terrain.
-The first milestone is an explorable surface with a free camera.
+Explore the surface on foot, swim across water, or scout with a free camera.
 
 ## Run
 
@@ -12,7 +12,10 @@ cargo run --locked
 cargo run --locked --features debug-tools
 ```
 
-- **WASD** pans the camera. Coordinates are in world pixels, with north positive.
+- **WASD** moves the player. The camera follows. Trees, cacti and rock block
+  movement. Entering water automatically switches to slower swimming.
+- **C** detaches the camera for fast **WASD** scouting. Press **C** again
+  to return to the player. Coordinates are in world pixels, with north positive.
 - The adaptive, integer-scaled pixel grid fills the window. Resizing changes
   the visible terrain area. Debug windows stay at window resolution.
 - Water uses sky reflections by default. With `debug-tools`, choose **Off**,
