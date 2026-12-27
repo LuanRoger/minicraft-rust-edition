@@ -1,9 +1,34 @@
 use super::*;
 
 #[test]
+fn surface_fields_agree_on_signed_margins_and_change_with_seed() {
+    let settings = Settings::default();
+    let west = generate(&settings, -1, -1).unwrap();
+    let east = generate(&settings, 0, -1).unwrap();
+    let north = generate(&settings, -1, 0).unwrap();
+    for i in -1..=SIDE {
+        for j in [-1, 0] {
+            assert_eq!(west.surface(SIDE + j, i), east.surface(j, i));
+            assert_eq!(west.surface(i, SIDE + j), north.surface(i, j));
+        }
+    }
+    let changed = generate(
+        &Settings {
+            seed: 123,
+            ..settings
+        },
+        -1,
+        -1,
+    )
+    .unwrap();
+    assert_ne!(west.surface(10, 10), changed.surface(10, 10));
+}
+
+#[test]
 fn chunk_storage_keeps_one_margin_and_no_per_tile_alignment_gaps() {
     let chunk = generate(&Settings::default(), 0, 0).unwrap();
-    let fields = size_of::<f32>() + size_of::<Terrain>() + size_of::<Option<Plant>>();
+    let fields =
+        size_of::<f32>() + size_of::<Terrain>() + size_of::<Option<Plant>>() + size_of::<Surface>();
     assert_eq!(Chunk::BYTES_PER_CELL, fields);
     assert_eq!(
         chunk.allocated_tile_bytes(),

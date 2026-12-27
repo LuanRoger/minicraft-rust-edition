@@ -144,6 +144,16 @@ struct Row {
     elevation: [f32; STRIDE],
     terrain: [Terrain; STRIDE],
     plants: [Option<Plant>; STRIDE],
+    surface: [Surface; STRIDE],
+}
+
+/// Independent signed-cell fields shared by the chunk and its halo.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Surface {
+    pub moisture: i8,
+    pub patch: i8,
+    pub variation: i8,
+    pub rank: u8,
 }
 
 #[derive(Debug, PartialEq)]
@@ -154,9 +164,13 @@ pub struct Chunk {
 impl Chunk {
     pub const BYTES_PER_CELL: usize = size_of::<Row>() / STRIDE;
 
-    /// Heap payload reserved for terrain, elevation and plants, including padding.
+    /// Heap payload reserved for all cell fields, including padding.
     pub fn allocated_tile_bytes(&self) -> usize {
         self.rows.capacity() * size_of::<Row>()
+    }
+
+    pub fn surface(&self, x: i32, y: i32) -> Surface {
+        self.rows[(y + 1) as usize].surface[(x + 1) as usize]
     }
 
     /// Coordinates are local to the chunk, including one neighbor on each edge.

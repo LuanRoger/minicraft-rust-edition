@@ -1,0 +1,282 @@
+use super::{Clouds, Sky, moisture::Soil, smoothstep};
+use bevy::prelude::*;
+use std::time::Duration;
+
+pub(crate) const HZ: u32 = 60;
+pub(crate) const STEPS: usize = 4;
+const DT: f32 = 1. / HZ as f32;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Conditions {
+    pub coverage: f32,
+    pub thickness: f32,
+    pub wind: f32,
+    pub rain: f32,
+    pub humidity: f32,
+}
+
+impl Conditions {
+    fn storm(seconds: f32) -> Self {
+        let ramp = |from, to| smoothstep(from, to, seconds);
+        let front = ramp(10., 25.) - ramp(65., 89.);
+        let wind = ramp(10., 25.) - ramp(55., 84.);
+        Self {
+            coverage: 0.20 + 0.65 * front + 0.10 * (ramp(25., 35.) - ramp(55., 65.)),
+            thickness: 0.36 + 0.58 * (ramp(22., 34.) - ramp(65., 84.)),
+            wind: 7. + 16. * wind,
+            rain: 0.27 * ramp(25., 32.) + 0.73 * ramp(32., 36.) - ramp(55., 64.),
+            humidity: 0.35 + 0.62 * (ramp(16., 40.) - ramp(73., 110.)),
+        }
+    }
+
+    fn follow(&mut self, target: Self) {
+        let approach = |value: &mut f32, goal: f32, tau: f32| {
+            *value += (goal - *value) * (1. - (-DT / tau).exp());
+            if (*value - goal).abs() < 0.0001 {
+                *value = goal;
+            }
+        };
+        approach(&mut self.coverage, target.coverage, 1.15);
+        approach(&mut self.thickness, target.thickness, 1.4);
+        approach(&mut self.wind, target.wind, 0.9);
+        approach(&mut self.rain, target.rain, 0.42);
+        approach(&mut self.humidity, target.humidity, 2.);
+    }
+}
+
+#[derive(Resource, Clone, Copy, PartialEq)]
+pub(crate) struct Weather {
+    pub automatic: bool,
+    pub paused: bool,
+    pub step: bool,
+    pub tick: u64,
+    remainder: u128,
+    pub target: Conditions,
+    pub current: Conditions,
+    pub sway: bool,
+    pub wave_wind: bool,
+    pub moisture: bool,
+    pub pools: bool,
+    pub mist: bool,
+    pub scattering: bool,
+    pub(super) soil: Soil,
+    pub samples: [Sample; STEPS],
+    pub steps: usize,
+}
+
+impl Default for Weather {
+    fn default() -> Self {
+        let clear = Conditions::storm(0.);
+        Self {
+            automatic: true,
+            paused: false,
+            step: false,
+            tick: 0,
+            remainder: 0,
+            target: clear,
+            current: clear,
+            sway: true,
+            wave_wind: true,
+            moisture: true,
+            pools: true,
+            mist: true,
+            scattering: false,
+            soil: default(),
+            samples: default(),
+            steps: 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(crate) struct Sample {
+    pub gust: Vec4,
+    pub rain: f32,
+    pub cloud: Vec3,
+}
+
+impl Weather {
+    #[cfg(feature = "debug-tools")]
+    pub(crate) fn replay(&mut self, clouds: &mut Clouds) {
+        // Keep the comparison settings, including wind direction and the floating origin.
+        *self = Self {
+            sway: self.sway,
+            wave_wind: self.wave_wind,
+            moisture: self.moisture,
+            pools: self.pools,
+            mist: self.mist,
+            scattering: self.scattering,
+            ..default()
+        };
+        clouds.displacement = default();
+        clouds.paused = false;
+        self.update_clouds(clouds);
+    }
+
+    pub fn manual(&mut self, clouds: &Clouds, rain: f32) {
+        self.automatic = false;
+        self.current.coverage = clouds.coverage;
+        self.current.wind = clouds.wind_speed;
+        self.current.thickness = clouds.solar_strength;
+        self.current.rain = rain;
+        self.target = self.current;
+    }
+
+    pub(super) fn advance(&mut self, delta: Duration, clouds: &mut Clouds, sun: f32) {
+        self.steps = if self.paused {
+            usize::from(std::mem::take(&mut self.step))
+        } else {
+            self.remainder += delta.as_nanos() * u128::from(HZ);
+            let ticks = self.remainder / 1_000_000_000;
+            self.remainder %= 1_000_000_000;
+            ticks.min(STEPS as u128) as usize
+        };
+        for i in 0..self.steps {
+            self.advance_one(clouds);
+            self.soil.advance(self.tick, self.current, sun);
+            self.samples[i] = self.sample(clouds);
+        }
+    }
+
+    pub(crate) fn sample(&self, clouds: &Clouds) -> Sample {
+        let [plane, shape, _] = clouds.texels();
+        Sample {
+            gust: clouds.gust(),
+            rain: self.current.rain,
+            cloud: plane.xy().extend(shape.x),
+        }
+    }
+
+    pub(crate) fn advance_one(&mut self, clouds: &mut Clouds) {
+        self.tick += 1;
+        if self.automatic {
+            let t = (self.tick % (300 * u64::from(HZ))) as f32 / HZ as f32;
+            self.target = Conditions::storm(t);
+        }
+        self.current.follow(self.target);
+        self.update_clouds(clouds);
+        clouds.advance(1. / f64::from(HZ));
+    }
+
+    fn update_clouds(&self, clouds: &mut Clouds) {
+        clouds.coverage = self.current.coverage;
+        clouds.wind_speed = self.current.wind;
+        clouds.solar_strength = self.current.thickness;
+    }
+
+    pub(crate) fn mist_depth(&self, sky: &Sky) -> f32 {
+        if !self.mist {
+            return 0.;
+        }
+        let elevation = sky.sun.direction.z;
+        let low = 1. - smoothstep(0.12, 0.52, elevation.abs());
+        let dew = smoothstep(0.35, 0.96, self.current.humidity);
+        low * (0.15 + 0.45 * dew) + 0.14 * dew
+    }
+
+    pub(crate) fn shafts(&self, sky: &Sky) -> bool {
+        self.scattering && self.mist_depth(sky) > 0.01 && sky.sun.intensity > 0.01
+    }
+
+    pub(super) fn apply(&self, sky: &mut Sky) {
+        let overcast = smoothstep(0.48, 0.86, self.current.coverage) * self.current.thickness;
+        sky.ambient *= Vec3::ONE.lerp(Vec3::new(0.76, 0.89, 1.12), overcast);
+        sky.zenith = sky.zenith.lerp(sky.horizon * 0.54, overcast);
+        sky.stops -= 0.18 * overcast;
+        sky.saturation -= 0.19 * overcast;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(feature = "debug-tools")]
+    #[test]
+    fn replay_clears_history_without_moving_the_world_or_changing_effects() {
+        let mut clouds = Clouds {
+            origin: IVec2::new(-5120, 5120),
+            wind_angle: 155.,
+            ..default()
+        };
+        let mut weather = Weather {
+            sway: false,
+            mist: false,
+            pools: false,
+            scattering: true,
+            ..default()
+        };
+        weather.replay(&mut clouds);
+        let initial = (weather, clouds);
+        for _ in 0..2701 {
+            weather.advance(Duration::from_nanos(16_666_667), &mut clouds, 0.9);
+        }
+        assert!(weather.soil.texels()[0].x > 0.9);
+        assert_ne!(clouds.gust(), initial.1.gust());
+        weather.paused = true;
+        clouds.paused = true;
+        weather.replay(&mut clouds);
+        assert!((weather, clouds) == initial);
+        assert!(!weather.sway && !weather.mist && !weather.pools && weather.scattering);
+        assert_eq!(clouds.origin, IVec2::new(-5120, 5120));
+        assert_eq!(clouds.wind_angle, 155.);
+        assert_eq!(clouds.coverage, 0.2);
+    }
+
+    #[test]
+    fn mist_needs_low_light_or_humidity_and_shafts_need_sun() {
+        let mut weather = Weather {
+            scattering: true,
+            ..default()
+        };
+        let mut sky = Sky::default();
+        assert_eq!(weather.mist_depth(&sky), 0.);
+        assert!(!weather.shafts(&sky));
+        sky.sun.direction.z = 0.1;
+        let clear = weather.mist_depth(&sky);
+        weather.current.humidity = 1.;
+        assert!(weather.mist_depth(&sky) > clear && weather.shafts(&sky));
+        sky.sun.intensity = 0.;
+        assert!(!weather.shafts(&sky));
+        weather.mist = false;
+        assert_eq!(weather.mist_depth(&sky), 0.);
+    }
+
+    #[test]
+    fn storm_replay_is_independent_of_frame_grouping_and_pause() {
+        let run = |fps: u64| {
+            let mut weather = Weather::default();
+            let mut clouds = Clouds::default();
+            let mut past = Duration::ZERO;
+            let mut samples = Vec::new();
+            for frame in 1..=fps * 120 {
+                let now = Duration::from_secs_f64(frame as f64 / fps as f64);
+                weather.advance(now - past, &mut clouds, 0.9);
+                past = now;
+                if frame % (fps * 5) == 0 {
+                    samples.push((weather.current, clouds.gust(), weather.soil.texels()));
+                }
+            }
+            assert_eq!(weather.tick, 7200);
+            weather.paused = true;
+            weather.advance(Duration::from_secs(10), &mut clouds, 0.9);
+            assert_eq!(weather.tick, 7200);
+            weather.step = true;
+            weather.advance(Duration::ZERO, &mut clouds, 0.9);
+            assert_eq!(weather.tick, 7201);
+            samples
+        };
+        let replay = run(60);
+        assert_eq!(replay, run(30));
+        assert_eq!(replay, run(120));
+        assert_eq!(replay[4].0.rain, 0.);
+        assert!(replay[6].0.rain > 0.65);
+        assert!(replay[10].0.rain > 0.99);
+        assert!(replay[14].0.rain < 0.001 && replay[14].0.humidity > 0.95);
+        assert!(replay[23].0.coverage < 0.21);
+        assert_eq!(replay[1].2[0], Vec4::ZERO);
+        let wet = replay[8].2[0];
+        assert!(wet.x > 0.9 && wet.w > 0.3, "{wet:?}");
+        assert!(replay[16].2[0].x > 0.6 && replay[16].2[0].w < replay[12].2[0].w);
+    }
+}

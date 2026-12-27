@@ -33,6 +33,11 @@ pub(crate) struct ParticleEmission {
 }
 
 impl ParticleEmission {
+    pub(super) fn shift(&mut self, delta: Vec2) {
+        if let Some(center) = &mut self.center {
+            *center -= delta;
+        }
+    }
     #[cfg(feature = "debug-tools")]
     pub(super) fn current_bounds(&self, size: Vec2) -> Option<Rect> {
         self.center.map(|center| {
@@ -79,6 +84,25 @@ pub(crate) struct Sites {
 }
 
 impl Sites {
+    pub(crate) fn shift(&mut self, chunks: IVec2) {
+        if chunks == IVec2::ZERO {
+            return;
+        }
+        // IDs stay global. Both GPU page headers and emitter positions are local.
+        for record in Arc::make_mut(&mut self.records) {
+            record.tile -= chunks * SIDE;
+        }
+        for page in [&mut self.surface, &mut self.occluders] {
+            let bytes = Arc::make_mut(page);
+            for (axis, offset) in chunks.to_array().into_iter().enumerate() {
+                let tag = &mut bytes[axis * 4..axis * 4 + 4];
+                let value = i32::from_le_bytes(tag[..].try_into().unwrap()) - offset;
+                tag.copy_from_slice(&value.to_le_bytes());
+            }
+        }
+        debug_assert_eq!(chunks % (2 * RADIUS + 1), IVec2::ZERO);
+    }
+
     #[cfg(feature = "debug-tools")]
     pub(super) fn debug_sites(&self) -> impl Iterator<Item = (Vec2, usize)> + '_ {
         self.records.iter().map(|site| (site.center(), site.style))
@@ -94,7 +118,8 @@ impl Sites {
             .filter_map(move |(index, tile)| {
                 let local = IVec2::new(index as i32 % SIDE, index as i32 / SIDE);
                 let center = ((chunk * SIDE + local).as_vec2() + 0.5) * TILE_SIZE as f32;
-                (tile[1] != 0 && bounds.contains(center)).then_some((center, tile[1], tile[2]))
+                (tile[0] > 2 && tile[1] != 0 && bounds.contains(center))
+                    .then_some((center, tile[1], tile[2]))
             })
     }
     pub(crate) fn new(chunk: &Chunk, position: IVec2, seed: i32, revision: u32) -> Self {
@@ -106,13 +131,15 @@ impl Sites {
         for y in 0..SIDE {
             for x in 0..SIDE {
                 let tile = chunk.tile(x, y);
-                let (height, radius) = match tile.plant {
-                    Some(Plant::Oak | Plant::Birch | Plant::Spruce) => (TREE_HEIGHT, TREE_RADIUS),
-                    Some(Plant::Cactus) => (TREE_HEIGHT, 4.),
-                    _ if tile.terrain == Terrain::Rock => (crate::rendering::ROCK_HEIGHT, 8.),
-                    _ => (0., 0.),
+                let (height, radius, profile) = match tile.plant {
+                    Some(Plant::Oak | Plant::Birch | Plant::Spruce) => {
+                        (TREE_HEIGHT, TREE_RADIUS, 1)
+                    }
+                    Some(Plant::Cactus) => (32., 4., 2),
+                    _ if tile.terrain == Terrain::Rock => (crate::rendering::ROCK_HEIGHT, 8., 3),
+                    _ => (0., 0., 0),
                 };
-                surface.extend([1 + tile.terrain as u8, height as u8, radius as u8, 0]);
+                surface.extend([1 + tile.terrain as u8, height as u8, radius as u8, profile]);
                 if !matches!(tile.terrain, Terrain::Grass | Terrain::Sand) {
                     continue;
                 }
@@ -137,7 +164,7 @@ impl Sites {
                 if tile.plant.is_some() || tile.terrain == Terrain::Sand {
                     consider(1);
                 }
-                if tile.terrain == Terrain::Grass
+                if matches!(tile.terrain, Terrain::Grass | Terrain::Sand)
                     && (tile.plant.is_some()
                         || [(-1, 0), (1, 0), (0, -1), (0, 1)]
                             .into_iter()
@@ -174,10 +201,30 @@ impl Sites {
         let mut page = Vec::with_capacity(Table::OCCLUDER_STRIDE);
         page.extend(position.x.to_le_bytes());
         page.extend(position.y.to_le_bytes());
-        for tile in data.as_chunks::<8>().0 {
+        let surface = Arc::make_mut(&mut self.surface);
+        for (i, tile) in data.as_chunks::<8>().0.iter().enumerate() {
             // Keep the atlas quadrant and orientation, omitting packed color/slope.
             page.extend_from_slice(&tile[..2]);
             page.extend_from_slice(&tile[6..]);
+            // Water needs no height. Reuse those bits for four border quadrant
+            // indices, including the exact land material behind the cutout.
+            let x = i % crate::rendering::GRID as usize;
+            let y = i / crate::rendering::GRID as usize;
+            let offset = 8 + (y / 2 * SIDE as usize + x / 2) * 4;
+            if surface[offset] <= 2 && (4..crate::rendering::PLANTS as u8).contains(&tile[0]) {
+                let layer = u16::from_le_bytes([tile[0], tile[1]]);
+                let code = if layer >= crate::rendering::WATER_ON_GRASS {
+                    10 + layer - crate::rendering::WATER_ON_GRASS
+                } else if layer >= crate::rendering::WATER_ON_SAND {
+                    1 + layer - crate::rendering::WATER_ON_SAND
+                } else {
+                    1 + layer - 4
+                };
+                let bytes = &mut surface[offset..offset + 4];
+                let word = u32::from_le_bytes(bytes.try_into().unwrap());
+                let shift = 8 + 5 * ((y % 2) * 2 + x % 2);
+                bytes.copy_from_slice(&(word | (u32::from(code) << shift)).to_le_bytes());
+            }
         }
         debug_assert_eq!(page.len(), Table::OCCLUDER_STRIDE);
         self.occluders = page.into();
@@ -209,6 +256,14 @@ pub(super) struct Pages(
 );
 
 impl Pages {
+    pub(super) fn surface_mask(&self) -> u32 {
+        const _: () = assert!(CAPACITY <= u32::BITS as usize);
+        self.2
+            .iter()
+            .enumerate()
+            .fold(0, |mask, (i, page)| mask | (u32::from(page.is_some()) << i))
+    }
+
     pub(super) fn collect<'a>(chunks: impl Iterator<Item = &'a Sites>, revision: u32) -> Self {
         let mut pages = Self::default();
         for chunk in chunks.filter(|c| c.revision == revision) {
@@ -266,9 +321,25 @@ impl Table {
     const OCCLUDER_STRIDE: usize = (2 + (crate::rendering::GRID as usize).pow(2)) * 4;
     pub const OCCLUDER_BYTES: u64 = (CAPACITY * Self::OCCLUDER_STRIDE) as u64;
     const SURFACE_STRIDE: usize = (2 + SIDE as usize * SIDE as usize) * 4;
-    pub const SURFACE_BYTES: u64 = (CAPACITY * Self::SURFACE_STRIDE) as u64;
+    const ROW_OFFSET: u64 = (CAPACITY * Self::SURFACE_STRIDE) as u64;
+    pub const SURFACE_BYTES: u64 = Self::ROW_OFFSET + 56 * 4;
 
     pub fn new(device: &RenderDevice) -> Self {
+        let surface = device.create_buffer(&BufferDescriptor {
+            label: Some("particle collision pages and coverage masks"),
+            size: Self::SURFACE_BYTES,
+            usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
+            mapped_at_creation: true,
+        });
+        let rows = crate::rendering::reflection::shadows::assets::rain_rows();
+        {
+            let mut bytes = surface
+                .slice(Self::ROW_OFFSET..)
+                .get_mapped_range_mut()
+                .unwrap();
+            bytes.copy_from_slice(rows.map(u32::to_le_bytes).as_flattened());
+        }
+        surface.unmap();
         Self {
             buffer: device.create_buffer(&BufferDescriptor {
                 label: Some("particle emission sites"),
@@ -282,12 +353,7 @@ impl Table {
                 usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
-            surface: device.create_buffer(&BufferDescriptor {
-                label: Some("particle collision surface pages"),
-                size: Self::SURFACE_BYTES,
-                usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
+            surface,
             uploaded: Pages::default(),
         }
     }

@@ -9,6 +9,9 @@ import package::shaders::lighting::clouds::{cloud_density, projected_cloud_densi
 const LOCAL_HEADER: i32 = 12;
 const LOCAL_STRIDE: i32 = 11;
 const GI_MAPPING: i32 = 101;
+const WIND: i32 = 103;
+const SOIL: i32 = 108;
+const AIR: i32 = 121;
 
 fn light_texel(index: i32) -> vec4<f32> {
     return textureLoad(lights, vec2<i32>(index, 0), 0);
@@ -46,8 +49,9 @@ fn indirect_light(world: vec2<f32>) -> vec3<f32> {
 // core/blocker count and eight optional cylindrical blockers per source.
 fn local_base(i: i32) -> i32 { return LOCAL_HEADER + 1 + i * LOCAL_STRIDE; }
 
-fn local_visible(receiver: vec3<f32>, delta: vec3<f32>, base: i32) -> bool {
+fn local_visibility(receiver: vec3<f32>, delta: vec3<f32>, base: i32) -> f32 {
     let count = i32(light_texel(base + 2).y);
+    var shade = 0.0;
     for (var j = 0; j < count; j++) {
         let blocker = light_texel(base + 3 + j);
         let offset = blocker.xy - receiver.xy;
@@ -55,11 +59,13 @@ fn local_visible(receiver: vec3<f32>, delta: vec3<f32>, base: i32) -> bool {
         // Avoid self-shadow on the receiving object or the emitter.
         if t <= 0.0 || t >= 1.0 || dot(offset, offset) <= blocker.z * blocker.z { continue; }
         let separation = offset - delta.xy * t;
-        if dot(separation, separation) < blocker.z * blocker.z && receiver.z + delta.z*t < blocker.w {
-            return false;
+        if receiver.z + delta.z*t < blocker.w {
+            // Penumbra grows with receiver distance from the blocker.
+            let width = 0.4 + 2.0*t;
+            shade = max(shade, 1.0 - smoothstep(blocker.z - width, blocker.z + width, length(separation)));
         }
     }
-    return true;
+    return 1.0 - shade * light_texel(base + 2).w;
 }
 
 fn local_irradiance(receiver: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
@@ -74,27 +80,51 @@ fn local_irradiance(receiver: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
         let falloff = 1.0 - d2 / (source.w * source.w);
         let facing = dot(delta, normal) * inverseSqrt(max(d2, 1.0));
         if falloff <= 0.0 || facing <= 0.0 { continue; }
-        if local_visible(receiver, delta, base) {
-            let power = light_texel(base + 1);
-            sum += power.rgb * (power.w * facing * pow(falloff, header.w));
-        }
+        let visibility = local_visibility(receiver, delta, base);
+        let power = light_texel(base + 1);
+        sum += power.rgb * (power.w * facing * pow(falloff, header.w) * visibility);
     }
     return sum;
 }
 
-// Pixel-snapped emissive diamonds. Emission remains independent of irradiance.
+// Emission is separate from irradiance. Tiny lights have one sharp core;
+// the lantern has a three-pixel wick inside a warm pane.
 fn local_emission(world: vec2<f32>) -> vec3<f32> {
     let header = light_texel(LOCAL_HEADER);
     var emission = vec3<f32>(0.0);
     for (var i = 0; i < i32(header.x); i++) {
         let base = local_base(i);
-        let offset = abs(world - round(light_texel(base).xy));
+        let pixel = floor(world) - floor(light_texel(base).xy);
         let radius = light_texel(base + 2).x;
-        if radius > 0.0 && offset.x + offset.y <= radius {
-            emission += header.y * light_texel(base + 1).rgb;
+        if radius <= 0.0 || any(abs(pixel) > vec2(radius+2.0)) { continue; }
+        let power = header.y * light_texel(base + 1).rgb;
+        if radius >= 2.0 {
+            if abs(pixel.x) <= 1.0 && abs(pixel.y) <= 1.0 {
+                emission += power * select(0.50, 1.45, pixel.x == 0.);
+            }
+        } else if all(pixel == vec2(0.)) {
+            emission += power;
         }
     }
     return emission;
+}
+
+fn lantern_frame(world: vec2<f32>, scene: vec3<f32>) -> vec3<f32> {
+    let header = light_texel(LOCAL_HEADER);
+    for (var i = 0; i < i32(header.x); i++) {
+        let base = local_base(i);
+        let style = light_texel(base+2);
+        if style.x < 2.0 { continue; }
+        let p = floor(world) - floor(light_texel(base).xy);
+        let x = abs(p.x);
+        let rail = (x == 2. && abs(p.y) < 2.) || (x <= 2. && abs(p.y) == 2.);
+        let cap = (x <= 1. && p.y == 3.) || (x == 0. && p.y == 4.);
+        if rail || cap || (x == 0. && p.y < -2. && p.y >= -5.) || (x <= 1. && p.y == -6.) {
+            let brass = select(vec3(0.032,0.013,0.009),vec3(0.42,0.17,0.047),p.y == 2. || p.y == -2.);
+            return mix(scene, brass, style.z);
+        }
+    }
+    return scene;
 }
 
 // Intersect small luminous spheres analytically, stopping at any hardware hit.
@@ -116,11 +146,18 @@ fn reflected_emitters(origin: vec3<f32>, ray: vec3<f32>, limit: f32) -> vec3<f32
 
 fn cloud_transmission(receiver: vec3<f32>, index: i32, strength: f32, plane: vec4<f32>, shape: vec4<f32>) -> f32 {
     if strength == 0.0 || all(light_texel(index + 1).rgb == vec3<f32>(0.0)) { return 1.0; }
-    return 1.0 - strength * projected_cloud_density(receiver, light_texel(index).xyz, plane, shape);
+    let density = projected_cloud_density(receiver, light_texel(index).xyz, plane, shape);
+    // The slider specifies opacity through a full cloud. Interpolate optical depth.
+    return exp(log(max(0.001, 1.0 - strength)) * density);
 }
 
 fn directional(normal: vec3<f32>, index: i32) -> vec3<f32> {
-    return light_texel(index + 1).rgb * max(0.0, dot(normal, light_texel(index).xyz));
+    var diffuse = max(0.0, dot(normal, light_texel(index).xyz));
+    if light_texel(7).w != 0.0 {
+        let band = diffuse * 3.0;
+        diffuse = (floor(band) + smoothstep(0.38, 0.62, fract(band))) / 3.0;
+    }
+    return light_texel(index + 1).rgb * diffuse;
 }
 
 // Sky radiance is not direct light at the receiver. Sample the reflected
@@ -188,6 +225,14 @@ fn shade_with_visibility(albedo: vec3<f32>, normal: vec3<f32>, receiver: vec3<f3
     if mapping.w == 3.0 { return vec3<f32>(visibility.z); }
     if mapping.w == 8.0 { return vec3<f32>(sun,moon,0.); }
     if mapping.w == 9.0 { return vec3<f32>(sun*visibility.x,moon*visibility.y,0.); }
+    if mapping.w == 12.0 {
+        let marker = 1.-visibility.w;
+        if marker > 0.9 { return vec3(1.,0.,0.); }
+        if marker > 0.4 { return vec3(1.,1.,0.); }
+        if marker > 0.1 { return vec3(0.,1.,1.); }
+        return albedo*0.45 + vec3(0.,1.-min(visibility.x,visibility.y),0.);
+    }
+    if mapping.w == 13.0 { return vec3(1.-above_ground); }
     if mapping.w >= 4.0 { return vec3<f32>(1.-visibility.w); }
     // The field represents the ground plane. Elevated pixels keep their
     // own cloud projection instead of receiving their own caster's shadow.

@@ -24,6 +24,8 @@ struct Visual {
     size: vec4<f32>,
     opacity: vec4<f32>,
     mode: vec4<f32>,
+    streaks: u32,
+    impacts: u32,
 }
 @group(2) @binding(5) var<uniform> visual: Visual;
 const OPACITY = array(1.0, 0.45, 0.35);
@@ -112,18 +114,27 @@ fn sprite_vertex(vertex: u32, particle: Particle) -> VertexOut {
     var angle = 0.0;
     var layer = STYLE;
     var tint = particle.color;
+    var shutter = 1.0;
+    var tail = vec2(0.0);
     var effect = STYLE;
     if STYLE == CUTOUT {
         angle = particle.rotation;
         if (particle.seed & 1u) != 0u { layer = 3u; }
     } else if STYLE == TRANSLUCENT && particle.size == RAIN_SIZE {
+        if visual.streaks == 0u { tint.a = 0.0; }
         effect = 3u;
         let motion = particle.velocity + vec2(0.0, particle.vertical_velocity);
-        let increment = 0.19634954;
+        // A fixed 31 ms shutter trails the simulated tip. Reserve the long
+        // mask for the sparse foreground band.
+        let foreground = (particle.seed & 15u) == 0u;
+        shutter = clamp(length(motion) * 0.031 / 5.0, 0.8, 1.3);
+        tail = round(-motion * (0.0155 * visual.size.w));
+        tint.a *= select(0.85, 1.18, foreground);
+        let increment = 0.1308997;
         angle = round(atan2(motion.x, -motion.y) / increment) * increment;
-        layer = 4u;
-        layer += (u32(particle.age * 12.0) + particle.seed) % 2u;
+        layer = select(5u, 4u, foreground);
     } else if STYLE == TRANSLUCENT && particle.size == SPLASH_SIZE {
+        if visual.impacts == 0u { tint.a = 0.0; }
         effect = 3u;
         tint.a *= 1.0 - smoothstep(0.0, particle.lifetime, particle.age);
     } else if STYLE == TRANSLUCENT {
@@ -149,8 +160,13 @@ fn sprite_vertex(vertex: u32, particle: Particle) -> VertexOut {
     // Keep the raster square fixed on the pixel grid in snapped mode.
     // Rotate the lookup inside it, using transparent padding outside the mask.
     let offset = select(corner * 1.41421356, rotation * corner, smooth_presentation);
-    let sample = select(transpose(rotation) * offset, corner, smooth_presentation);
-    let projected = projected_center(particle) + offset * radius;
+    var sample = select(transpose(rotation) * offset, corner, smooth_presentation) / vec2(1.0, shutter);
+    if !smooth_presentation && effect == 3u && particle.size == RAIN_SIZE {
+        // Stagger the pixel at which each one-pixel streak steps sideways.
+        // Otherwise a four-pixel streak loses all lean below about 14°.
+        sample.x += (f32(particle.seed & 255u) / 255.0 - 0.5) * 0.225;
+    }
+    let projected = projected_center(particle) + tail + offset * radius;
     let clip = view_clip_from_world * vec4(projected, 1.0, 1.0);
     return VertexOut(clip, sample * vec2(0.5, -0.5) + 0.5, tint,
         projected, vec3(particle.position, max(0.0, particle.height)), firefly_pulse(particle), layer);
@@ -183,6 +199,7 @@ fn vertex_direct(@builtin(vertex_index) vertex: u32, @builtin(instance_index) in
 
 @fragment
 fn fragment_particle(vertex: VertexOut) -> @location(0) vec4<f32> {
+    if light_texel(8).y >= 5.0 { discard; }
     if vertex.color.a <= 0.0 { discard; }
     if STYLE == CUTOUT && vertex.color.a < 1.0 {
         let pixel = vec2<u32>(vertex.position.xy) % 2u;
@@ -190,14 +207,16 @@ fn fragment_particle(vertex: VertexOut) -> @location(0) vec4<f32> {
         if vertex.color.a <= threshold { discard; }
     }
     let coverage = textureSample(atlas, atlas_sampler, vertex.uv, i32(vertex.layer)).r;
+    let foot = select(vertex.receiver.y, vertex.projected.y, vertex.layer == 5u);
     if coverage < 0.5 || any(vertex.uv < vec2(0.0)) || any(vertex.uv >= vec2(1.0))
-        || sprite_occludes(vertex.projected, vertex.receiver.y, vertex.receiver.z) {
+        || sprite_occludes(vertex.projected, foot, vertex.receiver.z) {
         discard;
     }
     var rgb = vertex.color.rgb;
     let alpha = coverage * vertex.color.a * OPACITY[STYLE];
     if visual.mode.z == 0.0 {
         if STYLE == ADDITIVE {
+            if light_texel(LOCAL_HEADER).y == 0.0 { discard; }
             // The HDR contribution peaks at 1.82 after additive blending.
             rgb *= 5.2 * vertex.pulse * visual.mode.w;
         } else {

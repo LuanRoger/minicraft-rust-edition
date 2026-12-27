@@ -1,5 +1,5 @@
 mod atlas;
-mod particles;
+pub(crate) mod particles;
 pub mod presentation;
 pub mod reflection;
 #[cfg(feature = "debug-tools")]
@@ -44,7 +44,9 @@ const PLANTS: u16 = WATER_ON_GRASS + 9;
 const WHITE: u16 = PLANTS + 7 * 4;
 // Frame zero stays at WATER so the existing packed shore indices stay valid.
 const EXTRA_FRAMES: u16 = WHITE + 1;
-const ATLAS_LAYERS: u16 = EXTRA_FRAMES + 7 * 4;
+const DETAILS: u16 = EXTRA_FRAMES + 7 * 4;
+const ATLAS_LAYERS: u16 = DETAILS + 5;
+const _: () = assert!(DETAILS == 130 && PLANTS == 73);
 
 fn plant_layer(plant: Plant) -> u16 {
     PLANTS

@@ -26,7 +26,7 @@ fn sites_are_stable_bounded_and_classified_at_signed_coordinates() {
                 assert_eq!(site.dust, tile.terrain == Terrain::Sand);
             }
             2 => {
-                assert_eq!(tile.terrain, Terrain::Grass);
+                assert!(matches!(tile.terrain, Terrain::Grass | Terrain::Sand));
                 assert!(
                     tile.plant.is_some()
                         || [(-1, 0), (1, 0), (0, -1), (0, 1)]

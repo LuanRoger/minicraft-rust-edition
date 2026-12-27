@@ -1,6 +1,7 @@
 use super::{
-    CHUNK_LIMIT, Chunk, GenerationError, OCTAVES, Row, SIDE, STRIDE, Settings, Terrain, classify,
-    vegetation::plant_at,
+    CHUNK_LIMIT, Chunk, GenerationError, OCTAVES, Row, SIDE, STRIDE, Settings, Surface, Terrain,
+    classify,
+    vegetation::{plant_at, priority},
 };
 use fastnoise_lite::{DomainWarpType, FastNoiseLite, FractalType, NoiseType};
 
@@ -57,6 +58,14 @@ pub fn generate_with_neighbors(
         return Err(GenerationError::ChunkOutOfRange { x, y });
     }
     let ground = Ground::new(settings);
+    let field = |salt, wavelength: f32| {
+        let mut noise = FastNoiseLite::with_seed(settings.seed ^ salt);
+        noise.set_frequency(Some(wavelength.recip()));
+        noise
+    };
+    let moisture = field(0x4d01, 48.);
+    let patch = field(0x4d02, 12.);
+    let variation = field(0x4d03, 3.);
     let (left, bottom) = (x * SIDE - 1, y * SIDE - 1);
     let mut rows = Vec::with_capacity(STRIDE);
     for y in bottom..bottom + STRIDE as i32 {
@@ -64,9 +73,19 @@ pub fn generate_with_neighbors(
             elevation: [0.0; STRIDE],
             terrain: [Terrain::DeepWater; STRIDE],
             plants: [None; STRIDE],
+            surface: [Surface::default(); STRIDE],
         };
         for col in 0..STRIDE {
-            (row.elevation[col], row.terrain[col]) = ground.sample(left + col as i32, y);
+            let x = left + col as i32;
+            (row.elevation[col], row.terrain[col]) = ground.sample(x, y);
+            let sample =
+                |field: &FastNoiseLite| (field.get_noise_2d(x as f32, y as f32) * 127.) as i8;
+            row.surface[col] = Surface {
+                moisture: sample(&moisture),
+                patch: sample(&patch),
+                variation: sample(&variation),
+                rank: priority(settings.seed ^ 0x4d04 ^ row.terrain[col] as i32, x, y) as u8,
+            };
         }
         rows.push(row);
     }

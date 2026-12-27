@@ -13,7 +13,11 @@ use crate::rendering::{
 use bevy::{
     asset::RenderAssetUsages,
     prelude::*,
-    render::{Render, RenderApp, RenderSystems, render_resource::*, renderer::RenderDevice},
+    render::{
+        Render, RenderApp, RenderSystems,
+        render_resource::*,
+        renderer::{RenderAdapter, RenderDevice},
+    },
 };
 use std::sync::Arc;
 
@@ -62,9 +66,20 @@ pub(super) fn install(app: &mut App) {
     );
 }
 
-fn configure(device: Res<RenderDevice>, mut frame: ResMut<Frame>) {
+fn configure(device: Res<RenderDevice>, adapter: Res<RenderAdapter>, mut frame: ResMut<Frame>) {
     let limits = device.limits();
-    frame.supported = limits.max_compute_invocations_per_workgroup >= 64
+    frame.supported = adapter
+        .get_downlevel_capabilities()
+        .flags
+        .contains(DownlevelFlags::COMPUTE_SHADERS)
+        && adapter
+            .get_texture_format_features(TextureFormat::Rgba16Float)
+            .allowed_usages
+            .contains(TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING)
+        && limits.max_compute_invocations_per_workgroup >= 64
+        && limits.max_compute_workgroup_size_x >= 64
+        && limits.max_compute_workgroups_per_dimension >= 1024
+        && limits.max_buffer_size >= 768 * 768 * 8 * 16
         && limits.max_storage_buffers_per_shader_stage >= 4
         && limits.max_storage_textures_per_shader_stage >= 1
         && limits.max_storage_buffer_binding_size >= 768 * 768 * 8 * 16;
@@ -124,7 +139,7 @@ fn prepare(
     camera: Single<&Transform, With<TerrainCamera>>,
     floor: Res<FloorTarget>,
     shores: Query<(Entity, Ref<Shore>)>,
-    mut sources: Local<Vec<Entity>>,
+    (mut sources, mut emitters): (Local<Vec<Entity>>, Local<Vec<local::Emitter>>),
     mut targets: Targets,
 ) {
     let size = domain_size(&settings, frame.supported, floor.size);
@@ -134,6 +149,7 @@ fn prepare(
             frame.mapping = default();
             frame.scene = default();
             sources.clear();
+            emitters.clear();
         }
         return;
     }
@@ -149,7 +165,7 @@ fn prepare(
     );
     let rebuild = resized
         || frame.mapping[0].truncate() != mapping.truncate()
-        || field.is_changed()
+        || (field.is_changed() && !field.emitters().eq(emitters.iter().copied()))
         || !sources
             .iter()
             .copied()
@@ -158,6 +174,8 @@ fn prepare(
     if rebuild {
         sources.clear();
         sources.extend(shores.iter().map(|(entity, _)| entity));
+        emitters.clear();
+        emitters.extend(field.emitters());
         frame.scene = Arc::new(world_scene(size, origin, cell as f32, &field, &shores));
     }
     frame.settings = *settings;

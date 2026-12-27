@@ -5,6 +5,7 @@
 - [Rendering workloads](rendering.md): chunk image construction, GI snapshot heap cost, and Vulkan uploads.
 - [Compilation](compilation.md): warm rebuilds after generator, shader, and debug UI edits.
 - [Water rendering](water.md): stage-by-stage timings and visual comparisons.
+- [Environment](environment.md): daylight, weather replay, local lights, optional scattering and indirect light.
 - [Lighting Phase 0](lighting.md): current renderer, reference scenes, camera route and GPU capabilities.
 - [Particles Phase 0](particles.md): renderer compatibility, compute-to-indirect spike, and forest/water baselines.
 

@@ -100,6 +100,23 @@ fn quadrant(chunk: &Chunk, x: i32, y: i32, dx: i32, dy: i32, rock_mask: u8) -> T
     if base == ROCK {
         return TileData::from_tileset_index(rock_layer(rock_mask, col, row));
     }
+    // Only unlit grass and sand interiors are orientation-independent.
+    // Transform quadrant addresses and their local UVs together.
+    if matches!(base, GRASS | SAND)
+        && [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .into_iter()
+            .all(|(i, j)| chunk.tile(x + i, y + j).terrain == terrain)
+    {
+        let hash = chunk.surface(x, y).rank;
+        let (h, v, d) = (hash & 4 != 0, hash & 2 != 0, hash & 1 != 0);
+        let (mut u, mut w) = (col ^ u16::from(h), row ^ u16::from(v));
+        if d {
+            std::mem::swap(&mut u, &mut w);
+        }
+        let mut tile = TileData::from_tileset_index(base + w * 2 + u);
+        tile.orientation = TileOrientation::from_bools(h, v, d);
+        return tile;
+    }
     // Only one side draws each edge: water over land, sand over grass.
     let horizontal = material(chunk.tile(x + dx, y).terrain);
     let vertical = material(chunk.tile(x, y + dy).terrain);
@@ -129,6 +146,82 @@ fn quadrant(chunk: &Chunk, x: i32, y: i32, dx: i32, dy: i32, rock_mask: u8) -> T
     tile
 }
 
+// Low two bits: land palette or water receiver ID. Next two: grass mask.
+// High nibble: one of five decorations at one of three in-cell offsets.
+fn appearance(chunk: &Chunk, x: i32, y: i32) -> u8 {
+    use Terrain::*;
+    let tile = chunk.tile(x, y);
+    if matches!(tile.terrain, DeepWater | ShallowWater) {
+        // Match particle surface pages even when the generator thresholds change.
+        return 1 + tile.terrain as u8;
+    }
+    let field = chunk.surface(x, y);
+    let mut shore = false;
+    let mut canopy = false;
+    let mut stone = false;
+    let mut winner =
+        matches!(tile.terrain, Grass | Sand) && tile.plant.is_none() && field.rank < 44;
+    // Keep offsets in sync with ground_art. Even the closest candidate two
+    // cells away is 26 pixels distant, outside both exclusion radii.
+    let jitter = |variation: i8| (variation.unsigned_abs() % 3) as usize;
+    let offsets = [IVec2::new(4, 6), IVec2::new(10, 10), IVec2::new(8, 5)];
+    let index = jitter(field.variation);
+    let radius = if tile.terrain == Sand { 16 } else { 21 };
+    for (dx, dy) in NEIGHBORS {
+        let other = chunk.tile(x + dx, y + dy);
+        shore |= matches!(other.terrain, DeepWater | ShallowWater);
+        canopy |= matches!(other.plant, Some(Plant::Oak | Plant::Spruce | Plant::Birch));
+        stone |= other.terrain == Rock;
+        if winner && other.plant.is_none() && matches!(other.terrain, Grass | Sand) {
+            let neighbor = chunk.surface(x + dx, y + dy);
+            // Sheet Y runs down. Lexicographic offsets break ties by global cell.
+            let delta = IVec2::new(dx, -dy) * TILE_SIZE as i32
+                + offsets[jitter(neighbor.variation)]
+                - offsets[index];
+            let reach = if other.terrain == Grass { 21 } else { radius };
+            if delta.length_squared() <= reach * reach {
+                winner = (field.rank, 0, 0) < (neighbor.rank, dx, dy);
+            }
+        }
+    }
+    // Keep local palette jitter weaker than the broad moisture field.
+    let wet = i16::from(field.moisture)
+        + i16::from(field.variation) / 6
+        + 64 * i16::from(shore)
+        + ((0.5 - tile.elevation) * 48.) as i16
+        + i16::from(field.rank >> 4)
+        - 8;
+    let tone = if wet < -28 {
+        1
+    } else if wet > 28 {
+        2
+    } else {
+        0
+    };
+    let patch = i16::from(field.patch) + i16::from(field.variation) / 2;
+    let density = if patch < -24 {
+        0
+    } else if patch > 32 {
+        3
+    } else {
+        1 + (field.variation > 0) as u8
+    };
+    let kind = match tile.terrain {
+        Grass | Sand if shore => 1,
+        Grass if canopy => 2,
+        Grass | Sand if stone => 3,
+        Sand if patch > 0 => 4,
+        Grass if patch > 20 => 5,
+        _ => 0,
+    };
+    let detail = if winner && kind != 0 {
+        1 + (kind - 1) * 3 + index as u8
+    } else {
+        0
+    };
+    tone | (density << 2) | (detail << 4)
+}
+
 pub(super) fn visit_tiles(chunk: &Chunk, elevation_view: bool, mut emit: impl FnMut(TileData)) {
     for y in 0..SIDE {
         let mut masks = [0; SIDE as usize];
@@ -145,15 +238,19 @@ pub(super) fn visit_tiles(chunk: &Chunk, elevation_view: bool, mut emit: impl Fn
                 } else {
                     // One tile of artistic relief over the full elevation range.
                     // Central differences use the generator halo on both axes.
-                    // Pack signed slopes in the unused tint bytes; alpha zero
-                    // distinguishes these from elevation-view grayscale.
+                    // RG slopes, B appearance, A rank. Reserve 255 for elevation.
                     if dy == -1 {
                         let encode = |dx, dy| {
                             let delta = chunk.tile(x + dx, y + dy).elevation
                                 - chunk.tile(x - dx, y - dy).elevation;
                             (128.0 + 127.5 * delta).round().clamp(0., 255.) as u8
                         };
-                        slopes[x as usize] = Color::srgba_u8(encode(1, 0), encode(0, 1), 0, 0);
+                        slopes[x as usize] = Color::srgba_u8(
+                            encode(1, 0),
+                            encode(0, 1),
+                            appearance(chunk, x, y),
+                            chunk.surface(x, y).rank.min(254),
+                        );
                     }
                     let mask = &mut masks[x as usize];
                     if dy == -1 && chunk.tile(x, y).terrain == Terrain::Rock {
@@ -176,13 +273,97 @@ pub(super) fn visit_tiles(chunk: &Chunk, elevation_view: bool, mut emit: impl Fn
     }
 }
 
+// A corner shared across chunks always reads the same four tiles. The
+// two-bit classes interpolate from exposed high ground to the water's edge.
+fn mist_corner(chunk: &Chunk, x: i32, y: i32) -> u8 {
+    let mut elevation = 0.;
+    for (dx, dy) in [(-1, -1), (0, -1), (-1, 0), (0, 0)] {
+        let tile = chunk.tile(x + dx, y + dy);
+        if matches!(tile.terrain, Terrain::ShallowWater | Terrain::DeepWater) {
+            return 3;
+        }
+        elevation += tile.elevation * 0.25;
+    }
+    u8::from(elevation < 0.66) + u8::from(elevation < 0.47)
+}
+
+// Low nibble belongs to Bevy. The next four bits store canopy interception
+// and depression class. The high byte holds the four mist corners.
+fn surface_flags(chunk: &Chunk, x: i32, y: i32) -> u8 {
+    use Terrain::*;
+    let tile = chunk.tile(x, y);
+    let mut cover = 0u8;
+    let mut mean = 0.;
+    let mut relief = 0f32;
+    for (dx, dy) in NEIGHBORS.into_iter().step_by(2) {
+        let other = chunk.tile(x + dx, y + dy);
+        cover += u8::from(matches!(
+            other.plant,
+            Some(Plant::Oak | Plant::Birch | Plant::Spruce)
+        ));
+        let delta = other.elevation - tile.elevation;
+        mean += delta * 0.25;
+        relief = relief.max(delta.abs());
+    }
+    cover = if matches!(tile.plant, Some(Plant::Oak | Plant::Birch | Plant::Spruce)) {
+        3
+    } else {
+        cover.min(2)
+    };
+    let capacity = if matches!(tile.terrain, Sand | Grass)
+        && tile.plant.is_none()
+        && relief < 0.036
+        && mean > 0.0025
+    {
+        1 + u8::from(mean > 0.005) + u8::from(mean > 0.009)
+    } else {
+        0
+    };
+    cover << 4 | capacity << 6
+}
+
 pub fn tile_image(chunk: &Chunk, elevation_view: bool) -> Image {
     // Static chunks never need Bevy's editable TilemapChunkTileData component.
     // Pack on the worker and let extraction move the pixels to the renderer.
     let mut packed = Vec::<PackedTileData>::with_capacity((GRID * GRID) as usize);
     visit_tiles(chunk, elevation_view, |tile| packed.push(tile.into()));
     let mut image = make_chunk_tile_data_image(&UVec2::splat(GRID), &packed);
+    if !elevation_view {
+        let pixels = image.data.as_mut().unwrap().as_chunks_mut::<8>().0;
+        let row = |y| {
+            std::array::from_fn::<_, { SIDE as usize + 1 }, _>(|x| mist_corner(chunk, x as i32, y))
+        };
+        let mut south = row(0);
+        for y in 0..SIDE {
+            let north = row(y + 1);
+            for x in 0..SIDE {
+                let start = ((y * GRID as i32 + x) * 2) as usize;
+                let lo = surface_flags(chunk, x, y);
+                let i = x as usize;
+                let hi = south[i] | south[i + 1] << 2 | north[i] << 4 | north[i + 1] << 6;
+                for offset in [0, 1, GRID as usize, GRID as usize + 1] {
+                    let pixel = &mut pixels[start + offset];
+                    debug_assert_eq!((pixel[6] & 0xf0, pixel[7]), (0, 0));
+                    pixel[6] |= lo;
+                    pixel[7] = hi;
+                }
+            }
+            south = north;
+        }
+    }
     image.texture_descriptor.label = Some(CHUNK_TILE_TEXTURE);
     image.asset_usage = RenderAssetUsages::RENDER_WORLD;
     image
+}
+
+#[test]
+fn mist_corner_samples_match_across_signed_chunk_edges() {
+    let make = |x, y| crate::world::generate(&default(), x, y).unwrap();
+    let chunk = make(-2, 0);
+    let east = make(-1, 0);
+    let south = make(-2, -1);
+    for i in 0..=SIDE {
+        assert_eq!(mist_corner(&chunk, SIDE, i), mist_corner(&east, 0, i));
+        assert_eq!(mist_corner(&chunk, i, 0), mist_corner(&south, i, SIDE));
+    }
 }

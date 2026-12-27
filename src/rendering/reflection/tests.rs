@@ -1,5 +1,32 @@
 use super::gpu::Tracer;
 use super::*;
+
+#[test]
+fn night_sites_follow_the_shore_across_origin_changes() {
+    let chunk = crate::world::generate(&default(), -2, 0).unwrap();
+    let mut shore = Shore::new(&chunk, IVec2::new(-2, 0));
+    let center = IVec2::new(-1384, 680);
+    let sites: Vec<_> = shore
+        .lights()
+        .filter(|(p, _)| {
+            let delta = (*p * 16 + 8 - center).abs();
+            delta.x < 240 && delta.y < 135
+        })
+        .collect();
+    assert!(
+        sites.iter().any(|s| s.1) && sites.iter().any(|s| !s.1),
+        "{sites:?}"
+    );
+    let shift = IVec2::new(-5, 5);
+    shore.shift(shift);
+    for (p, bank) in sites {
+        assert!(
+            shore
+                .lights()
+                .any(|(q, b)| q == p - shift * SIDE && bank == b)
+        );
+    }
+}
 use bevy::render::{
     render_resource::*,
     renderer::initialize_renderer,
@@ -37,6 +64,7 @@ fn fallback_and_region_changes_control_texture_and_scene_lifetimes() {
     assert_eq!(empty.params.origin.x, -132);
     let mut shore = Shore {
         chunk: IVec2::new(-1, 0),
+        lights: Vec::new(),
         wet: [0; WORDS],
         objects: vec![Proxy {
             tile: IVec2::new(-1, 2),
@@ -357,6 +385,45 @@ fn offscreen_shadow_occludes_land_only_toward_the_light() {
     assert_eq!(capture(mode, -1., 0), vec![0; 64]);
     assert_eq!(capture(mode, 1., 1), vec![0; 64]);
 
+    // Compare all packed air slices to a 1/8-pixel march toward a flat,
+    // opaque ridge. Respect the same artistic limit on the cast distance.
+    let ridge = Arc::new(Scene {
+        objects: vec![Proxy {
+            tile: IVec2::new(-1, 0),
+            kind: Kind::Ridge,
+            edges: 15,
+        }],
+        mask: vec![],
+    });
+    let mut slab = shadows::Frame::default();
+    slab.update(
+        &mut default(),
+        default(),
+        (&Sky::default(), true),
+        (UVec2::splat(8), IVec2::new(-24, 8)),
+    );
+    slab.params.sun = Vec3::new(1., 0., 1.).normalize().extend(1.);
+    slab.params.moon = Vec4::ZERO;
+    slab.params.scattering = 1;
+    let shape = slab.params.shapes[Kind::Ridge as usize].pivot_height;
+    let length = shape.w * (shape.z / shape.w).tanh();
+    let mut encoder = raw.create_command_encoder(&default());
+    pass.draw(&device, &queue, &mut encoder, &slab, &output, &ridge);
+    let slices = read_patch::<4>(&device, &queue, encoder, texture.as_image_copy(), 3);
+    let mut blocked = 0;
+    for (i, value) in slices.into_iter().enumerate() {
+        let (x, y) = (i % 8, 7 - i / 8);
+        let height = 2. + 4. * ((x % 2) + 2 * (y % 2)) as f32;
+        let distance = 12. - ((x & !1) as f32 + 1.);
+        let hit = (0..=128).any(|step| {
+            let d = step as f32 / 8.;
+            d >= distance && height + d * shape.z / length <= shape.z
+        });
+        assert_eq!(value > 0, hit, "height={height} distance={distance}");
+        blocked += usize::from(hit);
+    }
+    assert!((1..64).contains(&blocked));
+
     // Center an 8×8 receiver patch on each pivot. Crossing the zenith
     // or losing both direct lights must never move ambient contact.
     for kind in [
@@ -409,6 +476,55 @@ fn offscreen_shadow_occludes_land_only_toward_the_light() {
             assert_eq!(night, sample(sun, 2));
             if kind != Kind::Ridge || x < 0. {
                 assert!(sample(sun, 0)[3 * 8 + 4] > 0, "{kind:?} {x}");
+            }
+        }
+        if !matches!(kind, Kind::Tree | Kind::Birch | Kind::Cactus | Kind::Rock) {
+            continue;
+        }
+        // Compare raw projection at the same support pixel with all ambient
+        // terms off. The shifted view straddles the negative tile boundary.
+        for (offset, transmission) in [(IVec2::ZERO, 1.), (IVec2::new(2, -1), 0.35)] {
+            frame.update(
+                &mut default(),
+                shadows::Settings {
+                    contact: 0.,
+                    proximity: 0.,
+                    ..settings
+                },
+                (&Sky::default(), true),
+                (UVec2::splat(8), center + offset),
+            );
+            let index = ((3 + offset.y) * 8 + 4 - offset.x) as usize;
+            for degrees in [3_f32, 10., 30., 60., 89.] {
+                let (z, horizontal) = degrees.to_radians().sin_cos();
+                for angle in 0..360 {
+                    let xy = Vec2::from_angle((angle as f32).to_radians()) * horizontal;
+                    frame.params.sun = xy.extend(z).extend(transmission);
+                    frame.params.moon = Vec4::ZERO;
+                    let mut encoder = raw.create_command_encoder(&default());
+                    pass.draw(&device, &queue, &mut encoder, &frame, &output, &casters);
+                    let patch =
+                        read_patch::<4>(&device, &queue, encoder, texture.as_image_copy(), 0);
+                    assert!(
+                        patch[index] > 0,
+                        "detached {kind:?} el={degrees} az={angle}, offset={offset}"
+                    );
+                    if kind != Kind::Rock && degrees <= 60. {
+                        // The upright silhouette must cover two pixels down-light
+                        // and leave the opposite point clear, including axis crossings.
+                        let delta = (xy.normalize() * 2.).round().as_ivec2();
+                        let step = delta.x - 8 * delta.y;
+                        assert!(
+                            patch[(index as i32 - step) as usize] > 0,
+                            "missing projection {kind:?} el={degrees} az={angle}"
+                        );
+                        assert_eq!(
+                            patch[(index as i32 + step) as usize],
+                            0,
+                            "reversed projection {kind:?} el={degrees} az={angle}"
+                        );
+                    }
+                }
             }
         }
     }

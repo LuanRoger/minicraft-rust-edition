@@ -101,6 +101,8 @@ enum Kind {
 pub struct Shore {
     chunk: IVec2,
     objects: Vec<Proxy>,
+    // Chunk-local, so rebasing only moves the chunk origin.
+    lights: Vec<(IVec2, bool)>,
     wet: [u32; WORDS],
 }
 
@@ -110,13 +112,32 @@ pub(crate) enum BlockerKind {
 }
 
 impl Shore {
+    pub(crate) fn nearby(&self, center: Vec2, radius: Vec2) -> bool {
+        let half = super::CHUNK_SIZE / 2.;
+        let delta = (self.chunk.as_vec2() * super::CHUNK_SIZE + half - center).abs();
+        delta.cmple(radius + half).all()
+    }
+
+    pub(crate) fn lights(&self) -> impl Iterator<Item = (IVec2, bool)> + '_ {
+        self.lights
+            .iter()
+            .map(|&(cell, bank)| (self.chunk * SIDE + cell, bank))
+    }
+
+    pub(crate) fn shift(&mut self, chunks: IVec2) {
+        self.chunk -= chunks;
+        for object in &mut self.objects {
+            object.tile -= chunks * SIDE;
+        }
+    }
+
     // XY center, planar radius and height for optional short local-light rays.
     pub(crate) fn local_blockers(&self) -> impl Iterator<Item = (BlockerKind, Vec4)> + '_ {
         self.objects.iter().filter_map(|p| {
             let (kind, radius, height) = match p.kind {
                 Kind::Bank | Kind::Fern => return None,
                 Kind::Rock | Kind::Ridge => (BlockerKind::Rock, 8., super::ROCK_HEIGHT),
-                Kind::Cactus => (BlockerKind::Vegetation, 4., super::TREE_HEIGHT),
+                Kind::Cactus => (BlockerKind::Vegetation, 4., 32.),
                 _ => (
                     BlockerKind::Vegetation,
                     super::TREE_RADIUS,
@@ -134,6 +155,7 @@ impl Shore {
         let mut shore = Self {
             chunk,
             objects: Vec::new(),
+            lights: Vec::new(),
             wet: [0; WORDS],
         };
         for y in 0..SIDE {
@@ -145,6 +167,27 @@ impl Shore {
                         .any(|(dx, dy)| test(data.tile(x + dx, y + dy).terrain))
                 };
                 let mut edges = 0;
+                // Rank is seeded in global coordinates. Keep a sparse, stationary
+                // source by trees and a few mobile fireflies along the bank.
+                if matches!(tile.terrain, Terrain::Grass | Terrain::Sand) && tile.plant.is_none() {
+                    let rank = data.surface(x, y).rank;
+                    if rank < 18
+                        && adjacent(|t| matches!(t, Terrain::ShallowWater | Terrain::DeepWater))
+                    {
+                        shore.lights.push((IVec2::new(x, y), true));
+                    } else if rank < 4
+                        && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dy)| {
+                            let other = data.tile(x + dx, y + dy);
+                            other.terrain == Terrain::Rock
+                                || matches!(
+                                    other.plant,
+                                    Some(Plant::Oak | Plant::Spruce | Plant::Birch)
+                                )
+                        })
+                    {
+                        shore.lights.push((IVec2::new(x, y), false));
+                    }
+                }
                 let kind = match tile.terrain {
                     Terrain::ShallowWater | Terrain::DeepWater => {
                         let bit = (y * SIDE + x) as usize;
@@ -225,7 +268,7 @@ impl Frame {
             total - visible,
             frame.size.x,
             frame.size.y,
-            (pixels * 4 + 1792 + total as u32 * 16) / 1024
+            (pixels * 4 + shadows::MASK_BYTES + total as u32 * 16) / 1024
         )
     }
 }
@@ -267,6 +310,8 @@ struct SceneInputs<'w> {
     shadows: Option<Res<'w, shadows::Settings>>,
     sky: Option<Res<'w, Sky>>,
     lighting: Option<Res<'w, Lighting>>,
+    weather: Option<Res<'w, crate::lighting::Weather>>,
+    clouds: Option<Res<'w, crate::lighting::Clouds>>,
 }
 
 fn update(
@@ -288,16 +333,18 @@ fn update(
         shadows,
         sky,
         lighting,
+        weather,
+        clouds,
     } = inputs;
     let options = settings.reflections;
     let hardware = options.effective(frame.supported) == Mode::Hardware;
     let view = floor.size.saturating_sub(UVec2::splat(FLOOR_PADDING * 2));
     let camera = camera.translation.truncate().as_ivec2();
-    if let (Some(shadows), Some(sky), Some(lighting)) = (shadows, sky, lighting)
+    if let (Some(shadows), Some(sky), Some(lighting)) = (shadows, sky.as_deref(), lighting)
         && frame.shadows.update(
             &mut images,
             *shadows,
-            (&sky, lighting.directional),
+            (sky, lighting.directional),
             (view, camera),
         )
     {
@@ -311,6 +358,21 @@ fn update(
         }
     }
     // Reserve room for a partial group at either side of the viewport.
+    let gust = clouds.as_ref().map_or(Vec4::ZERO, |c| c.gust());
+    let s = settings.uniform();
+    let wave_wind = weather.as_ref().is_some_and(|w| w.wave_wind);
+    let offsets = clouds
+        .as_ref()
+        .map_or([Vec4::ZERO; 2], |c| c.wave_offsets(s.waves, wave_wind));
+    frame.params.offsets = offsets;
+    frame.params.gust = if wave_wind { gust } else { Vec4::ZERO };
+    if weather.as_ref().is_some_and(|w| w.sway) {
+        frame.shadows.params.wind = gust;
+    }
+    if let (Some(weather), Some(sky)) = (&weather, &sky) {
+        frame.shadows.params.scattering =
+            u32::from(frame.shadows.params.sun.w > 0. && weather.shafts(sky));
+    }
     let size = if hardware {
         view.map(|n| (n + CELL_SIZE - 1).div_ceil(CELL_SIZE))
     } else {
@@ -372,10 +434,12 @@ fn update(
         }
         frame.scene = Arc::new(scene);
     }
-    let s = settings.uniform();
     let t = (time.elapsed_secs_wrapped() * s.clock.x + s.clock.y) % 3600.;
-    let first = (camera - (view / 2).as_ivec2()).div_euclid(IVec2::splat(CELL_SIZE as i32));
+    let first =
+        super::presentation::view_origin(camera, view).div_euclid(IVec2::splat(CELL_SIZE as i32));
     frame.params = Params {
+        offsets,
+        gust: frame.params.gust,
         waves: s.waves,
         motion: Vec3::new(t, s.drift, s.variation),
         view: options.incident(),
@@ -393,6 +457,18 @@ struct Params {
     motion: Vec3,
     view: Vec4,
     origin: IVec4,
+    offsets: [Vec4; 2],
+    gust: Vec4,
+}
+
+impl Frame {
+    pub(crate) fn waves(&self) -> [Vec4; 3] {
+        [
+            self.params.offsets[0],
+            self.params.offsets[1],
+            self.params.gust,
+        ]
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

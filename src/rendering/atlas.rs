@@ -179,9 +179,10 @@ pub(super) fn build_tileset() -> Result<(Image, Image)> {
     let sand = sheet!("sand", 16, 16);
     let grass = sheet!("grass", 16, 16);
     data.extend(composite(&water_border, &sand, true));
+    relief.sand_border(&sand_border);
     data.extend_from_slice(&layers(&sand_border, &grass)[..4 * layer_bytes]);
     data.extend(composite(&water_border, &grass, true));
-    for (plant, mut ground, sprite) in [
+    for (plant, mut ground, mut sprite) in [
         (Plant::Oak, grass.clone(), sheet!("oak", 16, 16)),
         (Plant::Birch, grass.clone(), sheet!("birch", 16, 16)),
         (Plant::Spruce, grass.clone(), sheet!("spruce", 16, 16)),
@@ -192,11 +193,53 @@ pub(super) fn build_tileset() -> Result<(Image, Image)> {
     ] {
         debug_assert_eq!(data.len(), plant_layer(plant) as usize * layer_bytes);
         relief.plant(plant, &sprite);
+        // Leave headroom for moving light on the sun-facing baked highlights.
+        for pixel in sprite.pixels_mut() {
+            match (plant, pixel.0) {
+                (Plant::Cactus, [77, 192, 77, 255]) => pixel.0 = [70, 172, 70, 255],
+                (Plant::Oak, [110, 202, 110, 255]) => pixel.0 = [94, 174, 94, 255],
+                (Plant::Birch, [100, 187, 84, 255]) => pixel.0 = [85, 161, 72, 255],
+                (Plant::Spruce, [69, 147, 97, 255]) => pixel.0 = [61, 136, 88, 255],
+                _ => {}
+            }
+        }
         image::imageops::overlay(&mut ground, &sprite, 0, 0);
         data.extend(layers(&ground, &dirt));
     }
     data.extend([255; (HALF * HALF * 4) as usize]);
     data.extend_from_slice(extra_frames);
+    // One 8x8 atlas layer per ground detail, anchored at (3,4).
+    // Existing fern, oak, rock, dirt and sand swatches (sRGB).
+    for (kind, (color, highlight)) in [
+        ([50, 119, 50], [99, 167, 99]),
+        ([126, 103, 57], [169, 147, 77]),
+        ([148, 148, 148], [194, 194, 194]),
+        ([129, 105, 83], [183, 183, 91]),
+        ([50, 119, 50], [110, 202, 110]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut layer = RgbaImage::new(HALF, HALF);
+        if kind == 0 || kind == 4 {
+            let height = if kind == 0 { 4 } else { 2 };
+            for y in 0..=height {
+                let [r, g, b] = if y > 1 { highlight } else { color };
+                layer.put_pixel(3, 4 - y, image::Rgba([r, g, b, 255]));
+                if y + 1 < height {
+                    layer.put_pixel(1, 4 - y, image::Rgba([r, g, b, 255]));
+                }
+            }
+        } else {
+            let [r, g, b] = color;
+            for x in 2..=4 {
+                layer.put_pixel(x, 4, image::Rgba([r, g, b, 255]));
+            }
+            let [r, g, b] = highlight;
+            layer.put_pixel(4, 3, image::Rgba([r, g, b, 255]));
+        }
+        data.extend(layer.into_raw());
+    }
     let image = Image::new(
         Extent3d {
             width: HALF,
@@ -209,6 +252,45 @@ pub(super) fn build_tileset() -> Result<(Image, Image)> {
         RenderAssetUsages::RENDER_WORLD,
     );
     Ok((image, relief.image()))
+}
+
+#[test]
+fn decorative_pixels_reuse_existing_opaque_swatches() -> Result {
+    let sources = [
+        sheet!("fern", 16, 16),
+        sheet!("oak", 16, 16),
+        sheet!("rock", 16, 16),
+        sheet!("dirt", 16, 16),
+        sheet!("sand", 16, 16),
+    ];
+    let bytes = build_tileset()?.0.data.unwrap();
+    for pixel in &bytes.as_chunks::<4>().0[DETAILS as usize * (HALF * HALF) as usize..] {
+        assert!(pixel[3] == 0 || sources.iter().any(|s| s.pixels().any(|p| p.0 == *pixel)));
+    }
+    Ok(())
+}
+
+#[test]
+fn animated_water_layers_match_all_eight_source_frames() -> Result {
+    let (atlas, _) = build_tileset()?;
+    let pixels = atlas.data.unwrap();
+    let source = layers(&sheet!("water", 16, 128), &sheet!("dirt", 16, 16));
+    let frame_bytes = (TILE_SIZE * TILE_SIZE * 4) as usize;
+    let extra = WaterSettings::default().uniform().extra_frames as usize;
+    for frame in 0..8 {
+        let layer = if frame == 0 {
+            0
+        } else {
+            extra + (frame - 1) * 4
+        };
+        let start = layer * frame_bytes / 4;
+        assert!(
+            pixels[start..start + frame_bytes]
+                == source[frame * frame_bytes..(frame + 1) * frame_bytes],
+            "water frame {frame} sampled the wrong layers starting at {layer}"
+        );
+    }
+    Ok(())
 }
 
 #[test]
@@ -244,6 +326,12 @@ fn sprite_relief_matches_source_masks_and_world_axes() -> Result {
     assert!(texel(oak, 16, 7, 7)[0] < 128 && texel(oak, 16, 8, 7)[0] > 128);
     assert!(texel(oak, 16, 7, 7)[1] > 128 && texel(oak, 16, 7, 8)[1] < 128);
     assert_eq!(texel(oak, 16, 7, 7)[3], 44);
+    assert!(texel(oak, 16, 7, 14)[3] < 10);
+    let cactus = plant_layer(Plant::Cactus);
+    assert!(texel(cactus, 16, 3, 8)[0] < 64 && texel(cactus, 16, 12, 8)[0] > 191);
+    assert_eq!(texel(cactus, 16, 2, 8)[3], 0);
+    assert_eq!(&texel(cactus, 16, 2, 8)[..3], &texel(cactus, 16, 3, 8)[..3]);
+    assert_eq!(texel(cactus, 16, 0, 0), [128, 128, 255, 0]);
     let daisy = sheet!("oxeye_daisy", 16, 16);
     let (x, y, _) = daisy.enumerate_pixels().find(|(_, _, p)| p[3] > 0).unwrap();
     assert_eq!(

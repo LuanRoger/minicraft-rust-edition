@@ -1,6 +1,7 @@
 // Shared verbatim by the surface material and the native ray-query shader.
 fn lattice(p: vec2<f32>) -> vec2<f32> {
-    var v = fract(p.xyx * vec3<f32>(0.1031, 0.1030, 0.0973));
+    let wrapped = vec2<f32>(vec2<i32>(p) & vec2<i32>(255));
+    var v = fract(wrapped.xyx * vec3<f32>(0.1031, 0.1030, 0.0973));
     v += dot(v, v.yzx + 33.33);
     return fract((v.xx + v.yz) * v.zy) * 2.0 - 1.0;
 }
@@ -14,21 +15,25 @@ fn flow(p: vec2<f32>) -> vec2<f32> {
     return mix(south, north, w.y);
 }
 
-fn surface_normal(world_pixel: vec2<f32>, time: f32, waves: array<vec4<f32>, 3>, rate: f32, variation: f32) -> vec3<f32> {
+fn surface_normal(world_pixel: vec2<f32>, time: f32, waves: array<vec4<f32>, 3>, rate: f32,
+        variation: f32, phases: vec4<f32>, offset: vec4<f32>, wind: vec4<f32>) -> vec3<f32> {
     if waves[0].w == 0.0 { return vec3<f32>(0.0, 0.0, 1.0); }
     let angle = time * rate;
     let drift = vec2<f32>(cos(angle), sin(angle));
-    let swell = flow(world_pixel / 27.0 + drift) * variation;
-    let ripple = flow(world_pixel / 9.0 - drift.yx * 1.7) * variation;
+    let field = world_pixel + offset.xy - offset.zw;
+    let swell = flow(field / 27.0 + drift) * variation;
+    let ripple = flow(field / 9.0 - drift.yx * 1.7) * variation;
     let position = world_pixel + 5.0 * swell + 1.5 * ripple;
     // Analytic derivative of height = amplitude * sin(dot(k, p) - omega*t).
     var slope = waves[0].w * (0.08 * swell + 0.15 * ripple);
     for (var i = 0u; i < 3u; i++) {
         let wave = waves[i];
-        let phase = dot(wave.xy, position) - wave.z * time;
+        let phase = dot(wave.xy, position) + phases[i] - wave.z * time;
         slope += wave.xy * (wave.w * cos(phase));
     }
-    return normalize(vec3<f32>(-slope, 1.0));
+    let pulse = sin(6.2831853 * (dot(world_pixel, vec2<f32>(1.0 / 320.0, 1.0 / 512.0)) + wind.x));
+    let response = clamp(wind.zw * 0.0018, vec2<f32>(-0.05), vec2<f32>(0.05));
+    return normalize(vec3<f32>(-slope + response * pulse, 1.0));
 }
 
 const REFLECTION_CELL_SIZE: f32 = 2.0;

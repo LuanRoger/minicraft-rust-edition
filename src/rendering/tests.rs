@@ -11,6 +11,96 @@ fn tile_data(chunk: &crate::world::Chunk, elevation: bool) -> Vec<TileData> {
 }
 
 #[test]
+fn ground_transforms_keep_quadrants_together_and_leave_directional_art_alone() {
+    use crate::world::Terrain;
+    let chunk = generate(&Settings::default(), -1, -1).unwrap();
+    let tiles = tile_data(&chunk, false);
+    let mut seen = [0u16; 2];
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let cell = chunk.tile(x, y);
+            let hash = chunk.surface(x, y).rank;
+            let interior = cell.plant.is_none()
+                && [(0, 1), (0, -1), (1, 0), (-1, 0)]
+                    .into_iter()
+                    .all(|(dx, dy)| chunk.tile(x + dx, y + dy).terrain == cell.terrain);
+            for row in 0..2 {
+                for col in 0..2 {
+                    let t = &tiles[((2 * y + 1 - row) * GRID as i32 + 2 * x + col) as usize];
+                    let flags = t.orientation as u8;
+                    let (base, index) = match cell.terrain {
+                        Terrain::Grass if interior => (GRASS, 0),
+                        Terrain::Sand if interior => (SAND, 1),
+                        Terrain::Sand if cell.plant.is_none() => continue, // authored borders
+                        _ => {
+                            assert_eq!(flags, 0);
+                            continue;
+                        }
+                    };
+                    assert_eq!(flags, hash & 7);
+                    seen[index] |= 1 << flags;
+                    let mut uv = [col, row];
+                    if flags & 4 != 0 {
+                        uv[0] = 1 - uv[0];
+                    }
+                    if flags & 2 != 0 {
+                        uv[1] = 1 - uv[1];
+                    }
+                    if flags & 1 != 0 {
+                        uv.reverse();
+                    }
+                    assert_eq!(t.tileset_index, base + (uv[0] + 2 * uv[1]) as u16);
+                }
+            }
+        }
+    }
+    assert_eq!(seen, [255, 255]);
+}
+
+#[test]
+fn signed_detail_placements_are_order_independent_and_clear_of_plants() {
+    let settings = Settings::default();
+    let placements = |order: [i32; 2]| {
+        let mut ids = Vec::new();
+        for cx in order {
+            let chunk = generate(&settings, cx, -1).unwrap();
+            let pixels = tile_image(&chunk, false).data.unwrap();
+            for y in 0..SIDE {
+                for x in 0..SIDE {
+                    let start = (2 * y * GRID as i32 + 2 * x) as usize * 8 + 4;
+                    let code = pixels[start];
+                    for offset in [8, GRID as usize * 8, GRID as usize * 8 + 8] {
+                        assert_eq!(code, pixels[start + offset]);
+                    }
+                    if code >> 4 != 0 {
+                        let tile = chunk.tile(x, y);
+                        assert!(tile.plant.is_none());
+                        assert!(matches!(
+                            tile.terrain,
+                            crate::world::Terrain::Grass | crate::world::Terrain::Sand
+                        ));
+                        ids.push((cx * SIDE + x, y - SIDE, code));
+                    }
+                }
+            }
+        }
+        ids.sort_unstable();
+        ids
+    };
+    let ids = placements([-1, 0]);
+    assert!(!ids.is_empty());
+    assert_eq!(ids, placements([0, -1]));
+    let mut points = Vec::new();
+    for (x, y, code) in ids {
+        let index = ((code >> 4) - 1) % 3;
+        let (dx, dy) = [(4, 6), (10, 10), (8, 5)][index as usize];
+        let p = IVec2::new(x * 16 + dx, y * 16 - dy);
+        assert!(points.iter().all(|&q| p.distance_squared(q) > 16 * 16));
+        points.push(p);
+    }
+}
+
+#[test]
 fn packed_slopes_use_neighbor_elevations_across_zero() {
     let settings = Settings::default();
     let center = generate(&settings, 0, 0).unwrap();
@@ -38,7 +128,7 @@ fn packed_slopes_use_neighbor_elevations_across_zero() {
                     let index = ((2 * y + row) * GRID as i32 + 2 * x + col) as usize * 8;
                     let slope = (f32::from(pixels[index + 2 + channel]) - 128.) / 255.;
                     assert!((slope - delta * 0.5).abs() <= 0.5 / 255. + f32::EPSILON);
-                    assert_eq!(pixels[index + 5], 0);
+                    assert_eq!(pixels[index + 5], center.surface(x, y).rank.min(254));
                     assert_eq!(elevation[index + 5], 255);
                 }
             }
@@ -90,6 +180,11 @@ fn only_water_border_layers_mark_land_cutouts() {
     let pixels = image.data.unwrap();
     assert_eq!(pixels.len(), ATLAS_LAYERS as usize * 8 * 8 * 4);
     let mut cutouts = [0; 3];
+    let (pixels, details) = pixels.split_at(DETAILS as usize * (HALF * HALF * 4) as usize);
+    for layer in details.as_chunks::<{ (HALF * HALF * 4) as usize }>().0 {
+        assert!(layer[3..].iter().step_by(4).any(|&a| a == 255));
+        assert!(layer[3..].iter().step_by(4).any(|&a| a == 0));
+    }
     for (i, &alpha) in pixels.iter().skip(3).step_by(4).enumerate() {
         if alpha == 255 {
             continue;
@@ -139,6 +234,12 @@ fn both_water_classes_are_hidden_in_the_terrain_pass_without_an_internal_shoreli
     assert_eq!(tiles.len(), (GRID * GRID) as usize);
     assert!(tiles.iter().all(|tile| tile.tileset_index < 4));
     assert!(tiles.iter().all(|tile| !tile.visible));
+    let pixels = tile_image(&chunk, false).data.unwrap();
+    for (i, tile) in pixels.as_chunks::<8>().0.iter().enumerate() {
+        let x = (i as i32 % GRID as i32) / 2;
+        let y = i as i32 / GRID as i32 / 2;
+        assert_eq!(tile[4], 1 + chunk.tile(x, y).terrain as u8);
+    }
     assert!(tile_data(&chunk, true).iter().all(|tile| tile.visible));
 }
 

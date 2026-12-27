@@ -9,6 +9,9 @@ pub(crate) fn install_lighting(app: &mut App) {
     embedded_asset!(app, "terrain.wesl");
     bevy::shader::load_shader_library!(app, "lighting.wesl");
     bevy::shader::load_shader_library!(app, "lighting/clouds.wesl");
+    bevy::shader::load_shader_library!(app, "lighting/gust.wesl");
+    bevy::shader::load_shader_library!(app, "lighting/soil.wesl");
+    bevy::shader::load_shader_library!(app, "lighting/mist.wesl");
 }
 
 pub(crate) fn install_water(app: &mut App) {
@@ -42,6 +45,7 @@ pub(crate) const REFLECTION: &str = concat!(
     include_str!("water/reflection.wgsl")
 );
 pub(crate) const SHADOWS: &str = concat!(
+    include_str!("lighting/gust.wesl"),
     include_str!("shadows/params.wgsl"),
     include_str!("shadows/projected.wgsl")
 );

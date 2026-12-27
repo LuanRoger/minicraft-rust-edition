@@ -177,6 +177,7 @@ fn shader(device: &RenderDevice) -> ShaderModule {
             source: ShaderSource::Wgsl({
                 let particles = concat!(
                     include_str!("../../shaders/particle_state.wgsl"),
+                    include_str!("../../shaders/lighting/gust.wesl"),
                     "\n",
                     include_str!("../../shaders/particle_occlusion.wgsl"),
                     "\n",
@@ -589,6 +590,8 @@ fn draw(
         last_visual,
     } = &mut *cached;
     let values = Visual {
+        streaks: u32::from(settings.streaks),
+        impacts: u32::from(settings.impacts),
         size: Vec4::from_array(settings.size),
         opacity: Vec4::from_array(std::array::from_fn(|effect| {
             settings.opacity[effect] * f32::from(settings.effects[effect])
@@ -720,4 +723,6 @@ struct Visual {
     size: Vec4,
     opacity: Vec4,
     mode: Vec4,
+    streaks: u32,
+    impacts: u32,
 }

@@ -4,7 +4,7 @@ use super::*;
 fn capacity_and_shader_layout() {
     assert_eq!(Particle::SHADER_SIZE.get(), 64);
     assert_eq!(Spawn::SHADER_SIZE.get(), 48);
-    assert_eq!(Input::SHADER_SIZE.get(), 752);
+    assert_eq!(Input::SHADER_SIZE.get(), 1008);
     Input::assert_uniform_compat();
     assert_eq!(Capacity::DEFAULT.bytes(), 4 * 1024 * 1024);
     assert_eq!(Capacity::DEFAULT.groups(), 1024);
@@ -45,32 +45,20 @@ fn ground_wind_uses_cloud_direction_without_cloud_displacement_or_clock() {
 
 #[test]
 fn rain_ramps_on_simulation_ticks_and_preserves_other_budgets() {
-    let mut rain = Rain {
-        target: 1.,
-        ..default()
-    };
-    let mut input = Input {
-        step_count: 4,
-        ..default()
-    };
-    for _ in 0..15 {
-        rain.advance(&mut input);
+    let mut weather = Weather::default();
+    let mut clouds = Clouds::default();
+    weather.manual(&clouds, 0.);
+    weather.target.rain = 1.;
+    for _ in 0..60 {
+        let before = weather.current.rain;
+        weather.advance_one(&mut clouds);
+        assert!(weather.current.rain > before);
     }
-    assert!((rain.current - 0.5).abs() < 0.00001);
-    assert!(
-        input
-            .steps
-            .windows(2)
-            .all(|pair| pair[0].rain < pair[1].rain)
-    );
-    let paused = rain.current;
-    rain.target = 0.;
-    rain.advance(&mut Input::default());
-    assert_eq!(rain.current, paused);
-    for _ in 0..16 {
-        rain.advance(&mut input);
+    weather.target.rain = 0.;
+    for _ in 0..240 {
+        weather.advance_one(&mut clouds);
     }
-    assert_eq!(rain.current, 0.);
+    assert_eq!(weather.current.rain, 0.);
     assert_eq!(Capacity::DEFAULT.budgets(), [32768, 12288, 16384]);
 }
 
@@ -151,6 +139,10 @@ fn gpu_impacts_classify_crossings_bound_overflow_and_clear_ripples() {
     let mut gpu = GpuSimulation::new(&device, capacity, BufferUsages::COPY_SRC);
     load_surface(&queue, &gpu, IVec2::new(-1, 0), 1);
     load_surface(&queue, &gpu, IVec2::ZERO, 4 | (44 << 8) | (6 << 16));
+    // At world x=-16, y=8 the top left border quadrant is dry in its
+    // first column and water in its second. Both share the same wet tile.
+    let shore = (4 * (2 + 64 * 64) + 2 + 63) * 4;
+    queue.write_buffer(&gpu.sites.surface, shore, &(1u32 | 1 << 18).to_le_bytes());
     let texture = device.create_texture(&TextureDescriptor {
         label: None,
         size: Extent3d {
@@ -167,69 +159,87 @@ fn gpu_impacts_classify_crossings_bound_overflow_and_clear_ripples() {
     });
     let view = texture.create_view(&default());
     let bin = 159 * 16; // World cell (-1, 0).
-    let first_rain = (8192 + 2 * 3072) * 64;
     let readback = device.create_buffer(&BufferDescriptor {
         label: None,
-        size: 152,
+        size: 156,
         usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
-    let mut frame = |tick, revision, drops: &[(f32, f32)]| {
-        let mut particles = Vec::new();
-        for &(x, height) in drops {
-            // Rain slots are interleaved with fireflies.
-            let mut words = [0.0f32; 32];
-            words[0] = x;
-            words[1] = 8.;
-            words[4] = height;
-            words[5] = -180.;
-            words[7] = 1.;
-            particles.extend(words.into_iter().flat_map(f32::to_le_bytes));
-        }
-        if !drops.is_empty() {
-            queue.write_buffer(&gpu.state, first_rain, &particles);
-        }
-        let mut input = Input {
-            step_count: 1,
-            first_tick: tick,
-            revision,
-            region: Vec4::new(-8192., -8192., 8192., 8192.),
-            ..default()
+    let simulate =
+        |gpu: &mut GpuSimulation, tick, revision, drops: &[(f32, f32)], velocity: Vec2| {
+            let half = gpu.capacity.get() / 2;
+            let alpha = half / 2;
+            let first_rain = u64::from(half + 2 * gpu.capacity.budgets()[1]) * 64;
+            let mut particles = Vec::new();
+            for (seed, &(x, height)) in drops.iter().enumerate() {
+                // Rain slots are interleaved with fireflies.
+                let mut words = [0.0f32; 32];
+                words[0] = x;
+                words[1] = 8.;
+                words[2] = velocity.x;
+                words[4] = height;
+                words[5] = velocity.y;
+                words[7] = 1.;
+                words[11] = f32::from_bits(seed as u32);
+                particles.extend(words.into_iter().flat_map(f32::to_le_bytes));
+            }
+            if !drops.is_empty() {
+                queue.write_buffer(&gpu.state, first_rain, &particles);
+            }
+            let mut input = Input {
+                step_count: 1,
+                first_tick: tick,
+                revision,
+                region: Vec4::new(-8192., -8192., 8192., 8192.),
+                ..default()
+            };
+            // Enables the impact dispatch; tick 59 avoids replacing our seeded slots.
+            input.steps[0].rain = f32::MIN_POSITIVE;
+            let mut encoder = device.wgpu_device().create_command_encoder(&default());
+            gpu.encode(&device, &queue, &mut encoder, input, None, Some(&view));
+            encoder.copy_buffer_to_buffer(&gpu.impacts, 0, &readback, 0, 4);
+            encoder.copy_buffer_to_buffer(&gpu.impacts, 8, &readback, 4, 4);
+            encoder.copy_buffer_to_buffer(&gpu.impacts, IMPACT_HEADER, &readback, 8, 96);
+            encoder.copy_buffer_to_buffer(&gpu.ripples, bin, &readback, 104, 16);
+            let budget = (alpha / 16).min(512);
+            let splash = u64::from(half + 2 * (alpha - budget + tick * 17 % budget)) * 64;
+            encoder.copy_buffer_to_buffer(&gpu.state, splash + 16, &readback, 120, 32);
+            encoder.copy_buffer_to_buffer(&gpu.impacts, 4, &readback, 152, 4);
+            let submission = queue.submit([encoder.finish()]);
+            let slice = readback.slice(..);
+            let (tx, rx) = std::sync::mpsc::channel();
+            slice.map_async(MapMode::Read, move |result| tx.send(result).unwrap());
+            let timeout = Duration::from_secs(10);
+            device
+                .poll(PollType::Wait {
+                    submission_index: Some(submission),
+                    timeout: Some(timeout),
+                })
+                .unwrap();
+            rx.recv_timeout(timeout).unwrap().unwrap();
+            let words: Vec<_> = slice
+                .get_mapped_range()
+                .unwrap()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .copied()
+                .map(u32::from_le_bytes)
+                .collect();
+            readback.unmap();
+            words
         };
-        // Enables the impact dispatch; tick 59 avoids replacing our seeded slots.
-        input.steps[0].rain = f32::MIN_POSITIVE;
-        let mut encoder = device.wgpu_device().create_command_encoder(&default());
-        gpu.encode(&device, &queue, &mut encoder, input, None, Some(&view));
-        encoder.copy_buffer_to_buffer(&gpu.impacts, 0, &readback, 0, 104);
-        encoder.copy_buffer_to_buffer(&gpu.ripples, bin, &readback, 104, 16);
-        let splash = (8192 + 2 * (4096 - 256 + tick * 17 % 256)) as u64 * 64;
-        encoder.copy_buffer_to_buffer(&gpu.state, splash + 16, &readback, 120, 32);
-        let submission = queue.submit([encoder.finish()]);
-        let slice = readback.slice(..);
-        let (tx, rx) = std::sync::mpsc::channel();
-        slice.map_async(MapMode::Read, move |result| tx.send(result).unwrap());
-        let timeout = Duration::from_secs(10);
-        device
-            .poll(PollType::Wait {
-                submission_index: Some(submission),
-                timeout: Some(timeout),
-            })
-            .unwrap();
-        rx.recv_timeout(timeout).unwrap().unwrap();
-        let words: Vec<_> = slice
-            .get_mapped_range()
-            .unwrap()
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .copied()
-            .map(u32::from_le_bytes)
-            .collect();
-        readback.unmap();
-        words
+    let mut frame = |tick, revision, drops: &[(f32, f32)], velocity| {
+        simulate(&mut gpu, tick, revision, drops, velocity)
     };
-    frame(58, 0, &[]);
-    let hits = frame(59, 0, &[(-8., 1.), (16.5, 1.), (8., 45.), (5112., 1.)]);
+    let falling = Vec2::new(0., -180.);
+    frame(58, 0, &[], falling);
+    let hits = frame(
+        59,
+        0,
+        &[(-8., 1.), (16.5, 1.), (8., 45.), (5112., 1.)],
+        falling,
+    );
     assert_eq!(&hits[..2], &[3, 0]);
     let mut materials: Vec<_> = hits[2..26]
         .as_chunks::<8>()
@@ -245,11 +255,40 @@ fn gpu_impacts_classify_crossings_bound_overflow_and_clear_ripples() {
     assert_eq!(f32::from_bits(hits[26]), -8.);
     assert!(f32::from_bits(hits[28]) > 0.);
     assert_eq!(f32::from_bits(hits[36]), 3.);
-    assert_eq!(frame(60, 0, &[])[0], 0);
-    assert_eq!(&frame(61, 0, &[(-8., 1.); 520])[..2], &[520, 8]);
-    let reset = frame(62, 1, &[]);
+    assert_eq!(frame(60, 0, &[], falling)[0], 0);
+    assert_eq!(&frame(61, 0, &[(-8., 1.); 520], falling)[..2], &[520, 8]);
+    let reset = frame(62, 1, &[], falling);
     assert_eq!(&reset[..2], &[0, 0]);
     assert_eq!(&reset[26..30], &[0; 4]);
+    let sand = frame(63, 1, &[(-15.5, 1.)], falling);
+    assert_eq!((sand[0], sand[5], sand[28]), (1, 3, 0));
+    let water = frame(64, 1, &[(-14.5, 1.)], falling);
+    assert_eq!((water[0], water[5]), (1, 1));
+    assert!(f32::from_bits(water[28]) > 0.);
+
+    // Cross the signed page boundary before reaching ground.
+    let across = frame(65, 1, &[(-0.5, 2.)], Vec2::new(120., -180.));
+    assert_eq!((across[0], across[5]), (1, 4));
+    assert!(f32::from_bits(across[2]) > 0.);
+    // A full canopy-to-ground sweep in one tick. Row 11 has a gap at
+    // x=2 and an opaque leaf at x=3. Only the gap reaches grass.
+    let swept = frame(66, 1, &[(2.5, 45.), (3.5, 45.)], Vec2::new(0., -3000.));
+    assert_eq!(swept[0], 2);
+    let mut materials = [swept[5], swept[13]];
+    materials.sort();
+    assert_eq!(materials, [4, 5]);
+    assert_eq!(frame(67, 1, &[], falling)[0], 0);
+
+    // A wide view with the largest pool can exceed the queue's per-tick
+    // share. Thinning is stable across ticks and precedes hard overflow.
+    let mut wide = GpuSimulation::new(&device, Capacity(262_144), BufferUsages::COPY_SRC);
+    load_surface(&queue, &wide, IVec2::new(-1, 0), 1);
+    simulate(&mut wide, 0, 0, &[], falling);
+    let first = simulate(&mut wide, 1, 0, &[(-8., 1.); 520], falling);
+    let again = simulate(&mut wide, 2, 0, &[(-8., 1.); 520], falling);
+    assert_eq!(first[0] + first[38], 520);
+    assert!(first[0] > 0 && first[38] > 0 && first[1] == 0);
+    assert_eq!(first[38], again[38]);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -366,6 +405,12 @@ fn gpu_spawns_moves_pauses_expires_and_reuses_slots() {
     assert_eq!(frame(step(0), true), born);
 
     spawn.steps[0].rain = 1.;
+    // At seed 42 the single rain lane over world cell (0, 0) fires at tick 22.
+    spawn.first_tick = 22;
+    spawn.prior_edge = spawn.region.xy();
+    spawn.plane.z = 1. / 320.;
+    spawn.shape = Vec4::new(1., 1., 0.2, 0.);
+    spawn.steps[0].cloud.z = 1.;
     spawn.steps[0].night = 0.75;
     spawn.steps[0].emitters[2].count = 1;
     let moved = frame(spawn, true);
@@ -424,6 +469,24 @@ fn gpu_spawns_moves_pauses_expires_and_reuses_slots() {
         true,
     );
     assert!(reset.iter().all(|&word| word == 0));
+
+    // A teleport left the cell empty at birth (tick 22). Only a newly
+    // resident page or a resized ring should restore the in-flight drop.
+    spawn.first_tick = 32;
+    spawn.fresh_pages = 1 << 4;
+    assert_eq!(frame(spawn, true)[drop_slot + lifetime], 0);
+    spawn.fresh_pages = 1;
+    let restored = frame(spawn, true);
+    assert_eq!(restored[drop_slot + seed], moved[drop_slot + seed]);
+    assert!(f32::from_bits(restored[drop_slot + 6]) > 0.);
+    assert!(f32::from_bits(restored[drop_slot + 4]) < f32::from_bits(moved[drop_slot + 4]));
+    spawn.revision += 1;
+    spawn.fresh_pages = 0;
+    spawn.resized = 1;
+    assert_eq!(
+        frame(spawn, true)[drop_slot + seed],
+        moved[drop_slot + seed]
+    );
 }
 
 #[cfg(not(target_arch = "wasm32"))]

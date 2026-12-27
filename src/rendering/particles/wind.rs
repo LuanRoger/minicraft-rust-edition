@@ -55,7 +55,12 @@ impl WindSettings {
             ground: (clouds.wind_velocity().as_vec2() * self.ground_scale).clamp_length_max(20.0),
             altitude_gain: self.altitude_gain,
             gust: self.gust,
-            effects: self.effects,
+            effects: self.effects.map(|mut effect| {
+                if !clouds.wind_enabled {
+                    effect.turbulence = 0.;
+                }
+                effect
+            }),
         }
     }
 }

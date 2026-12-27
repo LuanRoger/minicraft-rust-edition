@@ -1,4 +1,4 @@
-use super::{ASSETS, COUNT, Frame, Params};
+use super::{ASSETS, COUNT, Frame, Params, assets::SIDE};
 use crate::rendering::reflection::{Kind, Scene};
 use bevy::{
     prelude::*,
@@ -80,19 +80,19 @@ impl Pass {
                     &TextureDescriptor {
                         label: Some("caster silhouettes"),
                         size: Extent3d {
-                            width: 16,
-                            height: 16,
+                            width: SIDE as u32,
+                            height: SIDE as u32,
                             depth_or_array_layers: COUNT as u32,
                         },
                         dimension: TextureDimension::D2,
-                        format: TextureFormat::R8Unorm,
+                        format: TextureFormat::Rg8Unorm,
                         mip_level_count: 1,
                         sample_count: 1,
                         usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
                         view_formats: &[],
                     },
                     default(),
-                    ASSETS.masks.as_flattened(),
+                    &ASSETS.texture(),
                 )
                 .create_view(&default()),
             uniform,

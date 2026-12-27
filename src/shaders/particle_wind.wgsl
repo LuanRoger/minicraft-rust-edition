@@ -28,9 +28,9 @@ fn potential(cell: vec2<i32>, seed: u32) -> f32 {
 
 // Analytical derivative of quintic interpolation of four lattice values.
 // The derivative vanishes at lattice boundaries on the corresponding axis.
-fn curl(p: vec2<f32>, seed: u32) -> vec2<f32> {
+fn curl(p: vec2<f32>, origin: vec2<i32>, seed: u32) -> vec2<f32> {
     let corner = floor(p);
-    let cell = vec2<i32>(corner);
+    let cell = vec2<i32>(corner) + origin;
     let f = p - corner;
     let blend = f * f * f * (f * (6.0 * f - 15.0) + 10.0);
     let slope = 30.0 * f * f * (f - 1.0) * (f - 1.0);
@@ -43,16 +43,16 @@ fn curl(p: vec2<f32>, seed: u32) -> vec2<f32> {
 
 fn world_curl(position: vec2<f32>, tick: u32, seed: u32) -> vec2<f32> {
     let seconds = f32(tick) / 60.0;
-    let broad = (position - seconds * vec2(3.1, 1.3)) / 112.0;
-    let fine = (position - seconds * vec2(-1.1, 2.3)) / 43.0;
+    let broad = (position + vec2<f32>(input.origin % 112) - seconds * vec2(3.1, 1.3)) / 112.0;
+    let fine = (position + vec2<f32>(input.origin % 43) - seconds * vec2(-1.1, 2.3)) / 43.0;
     // Weights are on cell-space derivatives; equivalently the scalar
     // potentials are scaled by their wavelengths before differentiation.
-    return 0.68 * curl(broad, seed ^ WIND_SEED) + 0.32 * curl(fine, seed ^ 0xd2c589a7u);
+    return 0.68 * curl(broad, input.origin / 112, seed ^ WIND_SEED)
+         + 0.32 * curl(fine, input.origin / 43, seed ^ 0xd2c589a7u);
 }
 
 fn target_wind(particle: Particle, tick: u32, first_tick: u32, seed: u32, wind: Wind, response: EffectWind) -> vec2<f32> {
-    let t = f32(tick) / 60.0;
-    let gust = 0.65 * sin(t * 0.31) + 0.35 * sin(t * 0.713 + 1.7);
+    let gust = wind_pulse(particle.position, input.steps[tick - first_tick].gust);
     let altitude = 1.0 + wind.altitude_gain * smoothstep(0.0, 64.0, particle.height);
     let sensitivity = 0.8 + 0.4 * random(particle.seed, 7u);
     let flow = wind.ground * altitude * (1.0 + wind.gust * gust)

@@ -6,6 +6,25 @@ This is an implementation specification for a Rust and Bevy 2D tech demo. It ass
 
 ## Delivery priorities
 
+See [implementation results, visual comparisons and measurements](benchmark/environment.md)
+for E3–E11. The renderer uses shared moisture profiles, per-surface mist and a
+bounded light list. The optional scattering and indirect-light experiments
+remain disabled by default. The checklist below describes the original
+proposals; alternative implementations and validation limits are recorded
+in the results.
+
+### Delivered and verified
+
+- [x] E3–E4: directional sprite shading, contact, HDR, grading and selective bloom.
+- [x] E5–E7: shared weather, wind, rain collisions, water impacts, wetness and temporary pools.
+- [x] E8: height-aware mist and optional four-slice scattering.
+- [x] E9: lanterns, fireflies, local shadowing and independent emission controls.
+- [x] E10: optional cached indirect light, blocker fixtures and GPU reference comparison.
+- [x] E11: inspector, capture automation and three-run shore and storm baselines at both output sizes.
+
+The optional effects received one timing pass each. Live testing on a device
+without compute support remains open.
+
 | Milestone | Work | Evidence required before moving on |
 |---|---|---|
 | A · Ground the scene | E0–E2 | Distinct terrain regions, convincing object contact and stable shadow projections |
@@ -18,11 +37,13 @@ Use independent E numbers so Particle Phase 8 continues to mean GPU collision an
 
 ## E0 — Reproduce the problems and establish the render contract
 
-- [ ] Record the actual Bevy and wgpu versions, enabled features, adapter, backend, texture format capabilities, camera order, render layers, HDR state, MSAA, target dimensions, exposure, bloom, grading and final display conversion. Trace one frame from terrain to UI. Mark each proposed pass as present, missing or experimental.
-- [ ] Save the shoreline view with the isolated cactus, open grass, trees and lake. Add a dense canopy view, a chunk corner at negative coordinates and a dark clearing with a movable test light. Record seed, world origin, camera, zoom, clock tick, weather history and particle seed. Replay from a known reset for stateful effects.
-- [ ] Capture the current renderer with all effects enabled and each suspect effect disabled. Save logical-resolution color before presentation alongside the displayed image. Inspect shadow and rain masks separately.
-- [ ] Define one world-to-logical-pixel transform. Document axis signs, tile width in logical pixels, texel-center convention and sprite pivots. Use Euclidean division for signed chunk coordinates. Keep simulation continuous and snap only the final raster position. Use camera-relative float coordinates for rendering large worlds and integer global cells for procedural seeds.
-- [ ] Preserve the existing eight-frame water atlas, shared clock, depth data, shoreline cutouts and reflection path where available. Confirm that particle wind, surface queries, impact queues and light sampling actually exist before wiring consumers.
+See [E0 capture protocol and evidence](environment-e0.md) for replay commands, camera positions, pass inventory and remaining limitations.
+
+- [x] Record the actual Bevy and wgpu versions, enabled features, adapter, backend, texture format capabilities, camera order, render layers, HDR state, MSAA, target dimensions, exposure, bloom, grading and final display conversion. Trace one frame from terrain to UI. Mark each proposed pass as present, missing or experimental.
+- [x] Save the shoreline view with the isolated cactus, open grass, trees and lake. Add a dense canopy view, a chunk corner at negative coordinates and a dark clearing with a movable test light. Record seed, world origin, camera, zoom, clock tick, weather history and particle seed. Replay from a known reset for stateful effects.
+- [x] Capture the current renderer with all effects enabled and each suspect effect disabled. Save logical-resolution color before presentation alongside the displayed image. Inspect shadow and rain masks separately.
+- [x] Define one world-to-logical-pixel transform. Document axis signs, tile width in logical pixels, texel-center convention and sprite pivots. Use Euclidean division for signed chunk coordinates. Keep simulation continuous and snap only the final raster position. Use camera-relative float coordinates for rendering large worlds and integer global cells for procedural seeds.
+- [x] Preserve the existing eight-frame water atlas, shared clock, depth data, shoreline cutouts and reflection path where available. Confirm that particle wind, surface queries, impact queues and light sampling actually exist before wiring consumers.
 
 ### Shared inputs and ownership
 
@@ -41,22 +62,150 @@ Extract a coherent frame snapshot into Bevy's render world. Keep large chunk and
 
 ## E1 — Break terrain repetition without hiding the pixel art
 
-- [ ] Evaluate seeded world-space fields at three scales. Start with wavelengths of 32–64 tiles for moisture, 8–16 for vegetation patches and 1–4 for local variants. Give each field an independent seed. Cache slow fields during chunk generation and use world coordinates for border samples.
-- [ ] Build a small palette ramp for each material. Start with dry, neutral and moist grass. Use moisture and shore distance to select a ramp, then preserve each source pixel's shade index. For true-color sprites, try a bounded linear tint first. Compare ±5% luminance against the original. Keep black outlines and small flower highlights stable.
-- [ ] Reduce the regular grass dot pattern by varying the detail mask itself. Prepare sparse, medium and dense variants with matching edge colors. Changing hue alone leaves repeated dots visible. Avoid rotating sprites with baked directional light.
-- [ ] Place detail in clusters. Generate one jittered candidate per global cell, assign a stable priority and reject candidates within a material-specific radius of a higher-priority neighbor. Enumerate a border at least as wide as the exclusion radius. Only the owner chunk emits the winner. Break ties by cell coordinates.
-- [ ] Weight tree density by a broad grove field and clearings by its complement. Bias fallen leaves toward canopies, reeds toward suitable banks, pebbles toward rock and sparse debris toward sand. Keep props outside blocked footprints. Separate decorative density changes from gameplay collision changes.
-- [ ] Instance small decorations by atlas and drawing layer. Cull by expanded chunk bounds. On zoom-out, thin by stable candidate rank so surviving details retain their positions.
+Reference pairs: [clearing, grove and shoreline](environment-e1.png), top to bottom.
+Left: terrain albedo at noon. Right: lit at 18:00. Use `--features debug-tools
+-- --e0 shore dusk` with `cargo run --locked`, substituting `clearing` or
+`canopy` and `neutral` for the other captures. Both signed E0 pans matched
+exactly without particles or bloom. At [thumbnail size](environment-e1-thumbnail.png)
+the clearing has a continuous pale green center, the grove has many dark
+clusters and the lake breaks up the shore. A 40×14 reduction of each noon
+crop had 15, 46 and 16 dark samples respectively (RGB sum below 285,
+excluding blue-dominant pixels); the shore had 150 blue-dominant samples
+versus zero and one inland.
+
+The generator caches signed moisture, patch and variation samples (48, 12 and
+3 tiles) plus a ranked candidate in four bytes per cell, including the halo.
+The worker packs tone, grass mask and detail into the spare blue byte of all
+four quadrants. The original two grass shades remain distinct. The neutral
+capture shows dry/neutral/moist base RGB of 98/167/95, 96/165/96 and 94/162/97.
+Plant art, collision and the existing grove field stay unchanged. Five 8×8
+detail layers share the terrain atlas. Packed tile records select their layer,
+offset and global rank. All opaque pixels fit inside the owner tile, so the
+existing chunk draw and bounds cover every instance without a second draw.
+`-` zooms out, `=` zooms in and `0` restores automatic integer scale.
+Zoom-out reduces the rank cutoff from 44 to 22. F6 → Ground detail density
+scales the cutoff without regenerating terrain. Compare `neutral` and
+`overview` against the same `bare` capture to isolate decorations.
+`--e0 clearing overview` retained 99 of 163 changed pixels at the same coordinates;
+grove retained 120/192 and shore 103/162, with zero new positions in all three
+aligned 480×270 crops. The overview allows half-scale presentation on small
+windows; larger windows retain integer scaling.
+
+- [x] Evaluate seeded world-space fields at three scales. Start with wavelengths of 32–64 tiles for moisture, 8–16 for vegetation patches and 1–4 for local variants. Give each field an independent seed. Cache slow fields during chunk generation and use world coordinates for border samples.
+- [x] Build a small palette ramp for each material. Start with dry, neutral and moist grass. Use moisture and shore distance to select a ramp, then preserve each source pixel's shade index. For true-color sprites, try a bounded linear tint first. Compare ±5% luminance against the original. Keep black outlines and small flower highlights stable.
+- [x] Reduce the regular grass dot pattern by varying the detail mask itself. Prepare sparse, medium and dense variants with matching edge colors. Changing hue alone leaves repeated dots visible. Avoid rotating sprites with baked directional light.
+- [x] Place detail in clusters. Generate one jittered candidate per global cell, assign a stable priority and reject candidates within a material-specific radius of a higher-priority neighbor. Enumerate a border at least as wide as the exclusion radius. Only the owner chunk emits the winner. Break ties by cell coordinates.
+- [x] Weight tree density by a broad grove field and clearings by its complement. Bias fallen leaves toward canopies, reeds toward suitable banks, pebbles toward rock and sparse debris toward sand. Keep props outside blocked footprints. Separate decorative density changes from gameplay collision changes.
+- [x] Instance small decorations by atlas and drawing layer. Cull by expanded chunk bounds. On zoom-out, thin by stable candidate rank so surviving details retain their positions.
+
+### Asset reuse and procedural variation strategy
+
+Prioritize the existing sprite atlas and procedural generation
+techniques before introducing new artistic assets.
+
+The initial implementation should demonstrate how much visual
+diversity can be achieved using the existing artwork, GPU shaders,
+deterministic transformations and procedural detail generation.
+
+New manually authored sprites are not required for this phase.
+
+**Atlas audit.** Each 16×16 interior has 246 base and ten accent pixels:
+grass `#60a560/#8ed38e`, sand `#e2e26f/#b7b75b`, dirt `#816953/#533b25`,
+rock `#c2c2c2/#949494`. Water repeats the pattern across eight blue frames.
+Only plain grass and sand surrounded on four sides by the same material
+use all eight square symmetries. The global cell hash includes seed and
+material. Its low bits transform quadrant addresses and UVs together; high
+bits perturb palette thresholds alongside elevation and moisture. Preserve
+authored transitions, rock relief, submerged dirt, water animation and plant
+silhouettes. Use fern and oak foliage, trunk, rock, dirt and sand swatches
+for procedural details. The current regions read distinctly with those
+assets; defer additional artwork until a specific missing silhouette appears.
+
+- [x] **Inspect the existing sprite atlas.** Identify reusable
+  terrain textures, decorative elements, palette ranges and
+  sprites suitable for rotation, mirroring and recoloring.
+  Preserve sprites containing directional lighting or
+  orientation-dependent features.
+
+- [x] **Implement procedural material variation.** Combine
+  existing albedo textures with multi-scale world-space
+  fields controlling hue, saturation and luminance.
+  Reuse existing elevation and moisture data when available.
+
+- [x] **Implement deterministic tile transformations.** Use
+  a stable hash derived from the world seed, global tile
+  coordinates and material identity to select compatible
+  rotations, reflections and palette variants.
+
+- [x] **Generate procedural detail masks.** Create sparse,
+  medium and dense variations of terrain details using
+  deterministic pixel masks. Preserve the source material's
+  palette and logical pixel resolution. Avoid introducing
+  uncorrelated noise across the entire terrain.
+
+- [x] **Experiment with procedural sprite generation.**
+  Generate small decorative elements such as pebbles,
+  grass tufts, fallen leaves and ground debris using
+  pixel masks, geometric rules and existing palette colors.
+
+- [x] **Evaluate a generated detail atlas.** For reusable
+  procedural shapes, generate a compact texture atlas
+  during asset initialization. Compare this approach
+  against direct fragment shader evaluation. Avoid
+  regenerating static decorative textures every frame.
+
+  A temporary fragment implementation evaluated the same stem and fleck
+  masks, selected sRGB swatches and decoded them directly. All three seed-42
+  `neutral` captures matched the atlas exactly (ImageMagick `compare -metric AE`,
+  zero differences per 942×1030 logical image). Keep the atlas: five RGBA8
+  layers cost 1,280 bytes plus 1,280 bytes of matching relief allocation.
+  A single exact load replaces the shape branches and palette conversion.
+  This comparison establishes visual equivalence; GPU time was not measured.
+
+- [x] **Separate base terrain from decorative details.**
+  Preserve terrain classification, collision data and
+  original artwork. Render cosmetic variations independently
+  so their density can be adjusted without modifying
+  gameplay-related world data.
+
+- [x] **Preserve spatial and temporal consistency.**
+  All procedural variations must remain stable across
+  camera movement, chunk regeneration and chunk boundaries.
+
+- [x] **Evaluate the need for additional artwork only after
+  the procedural baseline is complete.** Introduce new
+  manually authored sprites only when the existing assets
+  and procedural techniques cannot provide the required
+  visual diversity.
 
 **Gate** — At normal zoom, identify a clearing, a grove and a shoreline by texture alone. At thumbnail size, large regions should read before individual details. Generate adjacent chunks in reversed order and compare sorted placement IDs. Verify the same terrain under neutral light and at dusk.
 
 ## E2 — Correct object grounding, projected shadows and occlusion
 
+[Shoreline diagnostics at 4×](environment-e2.png), left to right by row:
+lit and anchor overlay; height weights and ground receivers; contact and
+proximity; solar visibility without either ambient term and overcast without
+contact. Reproduce with `cargo run --locked --features debug-tools -- --e0
+shore anchors`, replacing `anchors` with `full`, `weights`, `receivers`,
+`contact-mask`, `ao-mask`, `projection` or `overcast`. F6 exposes the same
+shadow diagnostics. Cyan marks bounds, yellow the support, red the pivot
+and green the projection. The center cactus has zero weight on its last
+opaque row and projection coverage on that row and the next sand pixel.
+
+Run `cargo test --locked --features debug-tools offscreen_shadow -- --ignored`
+on Vulkan. At the same negative tile the test checks cactus, oak, birch and
+isolated rock with both ambient masks off: 360 one-degree samples at five
+elevations, repeated with a shifted view and 35% light weight (14,400 samples).
+It checks the support pixel and, for upright shadows through 60°, two pixels
+on either side along the light axis. The attenuation run isolates geometry;
+the overcast capture exercises the actual cloud field. The frozen E0 pans
+check the composite across signed chunk boundaries.
+
 ### E2.1 · Diagnose the cactus first
 
-- [ ] Render an overlay of sprite bounds, atlas trim offset, opaque base pixels, world pivot, projected base, height weights and receiver mask. Compare an isolated cactus, a rock and two tree variants at the same coordinates. Inspect vertical UV inversion, atlas padding, flips and mismatched pixel units.
-- [ ] Author a ground anchor in untrimmed source pixels for each variant. Transform it with the same trim, scale and flip operations as the visible sprite. Derive the caster from the final world anchor. Keep the cactus base at height zero even when its source rectangle contains transparent rows.
-- [ ] Draw a compact contact mask beneath the opaque footprint, starting with 1–2 logical pixels of falloff. Keep it visible under overcast ambient light. A contact mask must never conceal a detached projection during testing.
+- [x] Render an overlay of sprite bounds, atlas trim offset, opaque base pixels, world pivot, projected base, height weights and receiver mask. Compare an isolated cactus, a rock and two tree variants at the same coordinates. Inspect vertical UV inversion, atlas padding, flips and mismatched pixel units.
+- [x] Author a ground anchor in untrimmed source pixels for each variant. Transform it with the same trim, scale and flip operations as the visible sprite. Derive the caster from the final world anchor. Keep the cactus base at height zero even when its source rectangle contains transparent rows.
+- [x] Draw a compact contact mask beneath the opaque footprint, starting with 1–2 logical pixels of falloff. Keep it visible under overcast ambient light. A contact mask must never conceal a detached projection during testing.
 
 ### E2.2 · Project a silhouette with bounded length
 
@@ -71,16 +220,22 @@ projected  = ground_anchor + footprint_offset + direction * length * height_weig
 visibility = smoothstep(0.02, 0.15, L.z) * cloud_transmittance
 ```
 
-- [ ] Use a positive cap per caster. Start near 1.25 sprite heights for cacti and 1.75 for trees. Evaluate the smooth cap on CPU per profile when convenient. Skip projection below the horizon. At zenith the directional displacement approaches zero.
-- [ ] Set height weight to zero on the support pixels. A cactus uses a narrow base and distinct arms. A tree uses a grounded trunk and broader canopy. A rock uses a shallow dome. Avoid adding the original vertical sprite offset a second time.
-- [ ] Rasterize connected strips or a small grid with interpolated atlas UVs and alpha cutoff. Split discontinuities between trunk and canopy if necessary. Inspect edge-on collapse when the light aligns with the footprint axis. Use a finite footprint or crossed cutouts for that case. Avoid forward scattering individual source texels.
-- [ ] Combine overlapping opacity masks with max coverage where supported, or an equivalent bounded union. Apply the resulting visibility once to direct light. Keep separate masks for independent light directions. Treat the existing hardware box approximation as a debug comparison.
-- [ ] Include offscreen casters up to the maximum projected reach. Use receiver masks to prevent shadows crossing elevated walls incorrectly. If water receives shadows, attenuate its direct reflection term consistently with the light model.
+- [x] Use a positive cap per caster. Start near 1.25 sprite heights for cacti and 1.75 for trees. Evaluate the smooth cap on CPU per profile when convenient. Skip projection below the horizon. At zenith the directional displacement approaches zero.
+- [x] Set height weight to zero on the support pixels. A cactus uses a narrow base and distinct arms. A tree uses a grounded trunk and broader canopy. A rock uses a shallow dome. Avoid adding the original vertical sprite offset a second time.
+- [x] Rasterize connected strips or a small grid with interpolated atlas UVs and alpha cutoff. Split discontinuities between trunk and canopy if necessary. Inspect edge-on collapse when the light aligns with the footprint axis. Use a finite footprint or crossed cutouts for that case. Avoid forward scattering individual source texels.
+- [x] Combine overlapping opacity masks with max coverage where supported, or an equivalent bounded union. Apply the resulting visibility once to direct light. Keep separate masks for independent light directions. Treat the existing hardware box approximation as a debug comparison.
+- [x] Include offscreen casters up to the maximum projected reach. Use receiver masks to prevent shadows crossing elevated walls incorrectly. If water receives shadows, attenuate its direct reflection term consistently with the light model.
 
 ### E2.3 · Ambient occlusion
 
-- [ ] Bake a small proximity term from ground occupancy and relative height. Sample 8 directions at 1, 2 and 4 logical pixels as a starting point. Weight near obstacles more heavily. Allocate a halo covering the largest tap, independent of the water texture's one-tile halo.
-- [ ] Apply a capped reduction to ambient illumination only. Combine contact and proximity using the stronger occlusion initially. Recompute changed bounds expanded by the kernel radius, including neighboring chunks.
+- [x] Bake a small proximity term from ground occupancy and relative height. Sample 8 directions at 1, 2 and 4 logical pixels as a starting point. Weight near obstacles more heavily. Allocate a halo covering the largest tap, independent of the water texture's one-tile halo.
+- [x] Apply a capped reduction to ambient illumination only. Combine contact and proximity using the stronger occlusion initially. Recompute changed bounds expanded by the kernel radius, including neighboring chunks.
+
+The RG8 mask atlas stores silhouette and proximity in seven 24×24 layers.
+Each profile uses a four-pixel apron. Redrawing instance bounds across chunk
+edges replaces a separate per-chunk AO cache. Overlapping profiles use max
+coverage with contact, capped at 35% ambient loss. This approximates joint
+occlusion by the strongest caster. The sun and moon use independent channels.
 
 **Gate** — Sweep azimuth through 360° at elevations of 3°, 10°, 30°, 60° and 89°. With contact disabled, the projected base must meet the support within one logical pixel whenever visible. Verify no direction flips, detached rectangles, seam clipping or abrupt length changes. Repeat under cloud cover and with the camera moving.
 
@@ -286,13 +441,13 @@ Target a 16.67 ms whole-frame budget at 60 Hz on the selected reference machine.
 
 ### Final capture checklist
 
-- [ ] Same shoreline at noon, sunset, clear night, storm peak and recovery.
-- [ ] Cactus shadow sweep with contact off and on, including low solar angles.
-- [ ] Forest gust, canopy interception, water impacts and damp sand in one shot.
-- [ ] Storm replay with streaks hidden and effects restored.
-- [ ] Frozen 53-pixel pan across positive and negative chunk boundaries.
-- [ ] Night lantern with direct light, bloom and optional bounce isolated.
-- [ ] Before/after captures at native logical scale and normal display scale, with performance results and any rejected experiments.
+- [x] Same shoreline at noon, sunset, clear night, storm peak and recovery.
+- [x] Cactus shadow sweep with contact off and on, including low solar angles.
+- [x] Forest gust, canopy interception, water impacts and damp sand in one shot.
+- [x] Storm replay with streaks hidden and effects restored.
+- [x] Frozen 53-pixel pan across positive and negative chunk boundaries.
+- [x] Night lantern with direct light, bloom and optional bounce isolated.
+- [x] Before/after captures at native logical scale and normal display scale, with performance results and any rejected experiments.
 
 **Definition of done** — The weather and time of day are legible without debug labels. The cactus stays grounded. Water, vegetation, particles and lighting respond to the same events. Pixel silhouettes survive presentation. The default settings meet the measured frame budget, and expensive experiments can be disabled independently.
 

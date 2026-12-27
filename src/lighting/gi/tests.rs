@@ -12,6 +12,8 @@ fn reference_scene() -> Vec<[f32; 4]> {
                 (38..=44, 59..=65) => [4., 0.65, 0.16, 2.],
                 (79..=85, 82..=88) => [0.1, 1.4, 4., 2.],
                 (53..=55, 42..=63 | 68..=88) => [0., 0., 0., 1.],
+                // One-cell cactus, with a short arm on either side.
+                (72, 79..=86) | (71..=73, 82) => [0.1, 0.54, 0.16, 1.],
                 (30..=58, 72..=74) => [0.08, 0.82, 0.18, 1.],
                 (70..=94, 68..=70) => [0.75, 0.18, 0.1, 1.],
                 _ => [0.; 4],
@@ -76,6 +78,7 @@ fn reference_blocks_direct_light_and_reflects_color() {
     let receiver = IVec2::new(61, 55);
     assert_eq!(integrate(&scene, receiver, 256, 32.).x, 0.);
     assert!(integrate(&scene, IVec2::new(48, 61), 256, 32.).x > 0.3);
+    assert!(integrate(&scene, IVec2::new(58, 67), 256, 32.).x > 0.08);
     let bounced = integrate(&diffuse_source(&scene), IVec2::new(41, 69), 256, 32.);
     assert!(bounced.y > bounced.x && bounced.y > 0.001, "{bounced}");
 }
@@ -107,6 +110,24 @@ fn compare_cascades_to_reference() {
     let output = texture.create_view(&default());
     let scene = Arc::new(reference_scene());
     let bounce = diffuse_source(&scene);
+    if let Some(path) = std::env::var_os("ENVIRONMENT_CAPTURE_DIR") {
+        let dir = std::path::Path::new(&path);
+        std::fs::create_dir_all(dir).unwrap();
+        for (name, tag) in [("emission", 2.), ("reflectance", 1.), ("occupancy", 0.)] {
+            let field = image::RgbImage::from_fn(128, 128, |x, y| {
+                let [r, g, b, material] = scene[(x + y * 128) as usize];
+                let rgb = if tag == 0. {
+                    [f32::from(material != 0.); 3]
+                } else if tag == material {
+                    [r, g, b]
+                } else {
+                    [0.; 3]
+                };
+                image::Rgb(rgb.map(|v| (v * 255.).round() as u8))
+            });
+            field.save(dir.join(format!("gi-{name}.png"))).unwrap();
+        }
+    }
     for directions in [4, 8] {
         let mut gpu = gpu::Cascades::new(&device, (size, directions));
         for mode in [1, 2] {
@@ -181,11 +202,65 @@ fn compare_cascades_to_reference() {
             assert!(error.truncate().max_element() < if mode == 1 { 0.06 } else { 0.01 });
             if mode == 1 {
                 assert!(read(48, 61).x > 0.25 && read(61, 55).x < 0.1);
+                assert!(read(58, 67).x > read(61, 55).x);
             } else {
                 assert!(read(41, 69).y > 0.001);
             }
         }
     }
+}
+
+#[test]
+fn transport_skips_fireflies_and_invalidates_moved_or_disabled_cores() {
+    let mut field = local::Field::default();
+    field.data[0] = Vec4::new(2., 4., 0., 0.);
+    for (i, radius) in [1., 2.].into_iter().enumerate() {
+        let base = 1 + i * local::STRIDE;
+        field.data[base] = Vec4::new(-24., 4., 0., 0.);
+        field.data[base + 1] = Vec4::ONE;
+        field.data[base + 2].x = radius;
+    }
+    let mut app = App::new();
+    app.init_resource::<Assets<Image>>()
+        .init_resource::<Assets<TerrainMaterial>>()
+        .init_resource::<Assets<WaterMaterial>>()
+        .init_resource::<FloorTarget>()
+        .insert_resource(Frame {
+            supported: true,
+            ..default()
+        })
+        .insert_resource(Settings {
+            mode: 2,
+            ..default()
+        })
+        .insert_resource(field)
+        .add_systems(Update, prepare);
+    app.world_mut().spawn((TerrainCamera, Transform::default()));
+    app.world_mut().resource_mut::<FloorTarget>().size = UVec2::splat(128);
+    let scene = |app: &mut App| {
+        app.update();
+        app.world().resource::<Frame>().scene.clone()
+    };
+    let night = scene(&mut app);
+    assert!(night.contains(&[4., 4., 4., 2.]));
+    app.world_mut().resource_mut::<local::Field>().data[1].x += 1.;
+    assert!(Arc::ptr_eq(&night, &scene(&mut app)));
+    app.world_mut().resource_mut::<local::Field>().data[1 + local::STRIDE].x += 32.;
+    let moved = scene(&mut app);
+    assert_ne!(night, moved);
+    app.world_mut().resource_mut::<local::Field>().data[0].y = 0.;
+    let day = scene(&mut app);
+    assert!(day.iter().all(|s| s[3] == 0.));
+
+    let chunk = crate::world::generate(&default(), 0, 0).unwrap();
+    let entity = app.world_mut().spawn(Shore::new(&chunk, IVec2::ZERO)).id();
+    let occupied = scene(&mut app);
+    assert!(occupied.iter().any(|s| s[3] == 1.));
+    app.world_mut().despawn(entity);
+    assert_eq!(day, scene(&mut app));
+    app.world_mut().resource_mut::<Settings>().mode = 0;
+    assert!(scene(&mut app).is_empty());
+    assert!(app.world().resource::<Frame>().target.is_none());
 }
 #[test]
 fn domain_respects_support_margin_alignment_and_cap() {
