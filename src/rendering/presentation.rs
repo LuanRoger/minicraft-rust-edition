@@ -16,7 +16,7 @@ pub struct TerrainCamera;
 
 /// World boundary at the lower-left of an even logical canvas. Keep the
 /// subtraction integral so adjacent cells remain distinct beyond 2^24.
-pub(super) fn view_origin(camera: IVec2, size: UVec2) -> IVec2 {
+pub(crate) fn view_origin(camera: IVec2, size: UVec2) -> IVec2 {
     camera - (size / 2).as_ivec2()
 }
 
@@ -41,7 +41,7 @@ pub struct FloorTarget {
 }
 
 pub(super) const FLOOR_LAYER: usize = 2;
-pub(super) const FLOOR_PADDING: u32 = 4;
+pub(crate) const FLOOR_PADDING: u32 = 4;
 
 // Parent the source camera to the terrain camera so both see the same
 // rounded transform, including the frame that crosses a chunk boundary.
@@ -132,6 +132,8 @@ pub fn setup(
         Camera2d,
         TerrainCamera,
         bevy::camera::Hdr,
+        bevy::render::view::ColorGrading::default(),
+        bevy::render::view::DebandDither::Disabled,
         bevy::core_pipeline::tonemapping::Tonemapping::Linear,
         Msaa::Off,
         Camera {

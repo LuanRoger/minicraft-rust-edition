@@ -2,7 +2,7 @@ use super::{
     Settings,
     drawing::Drawing,
     emission::{ParticleEmission, Sites},
-    simulation::{GpuSimulation, Rain},
+    simulation::{GpuSimulation, IMPACT_HEADER},
     wind::WindSettings,
 };
 use crate::{
@@ -59,6 +59,8 @@ struct Measured {
     dropped: u64,
     spawned: u32,
     retired: u32,
+    attempted: u32,
+    thinned: u32,
     overflow: u32,
     impacts: Vec<(Vec2, bool)>,
     ripples: Vec<(Vec2, f32)>,
@@ -79,8 +81,9 @@ pub(super) fn install(app: &mut App) {
 
 #[derive(SystemParam)]
 struct Controls<'w> {
+    frame: Res<'w, super::simulation::Frame>,
     settings: ResMut<'w, Settings>,
-    rain: ResMut<'w, Rain>,
+    rain: ResMut<'w, crate::lighting::Weather>,
     wind: ResMut<'w, WindSettings>,
     water: ResMut<'w, WaterSettings>,
     overlay: ResMut<'w, Overlay>,
@@ -96,6 +99,7 @@ fn panel(
     benchmark: Option<Res<crate::particle_baseline::Site>>,
 ) -> Result {
     let Controls {
+        frame,
         mut settings,
         mut rain,
         mut wind,
@@ -114,6 +118,8 @@ fn panel(
         .vscroll(true)
         .show(contexts.ctx_mut()?, |ui| {
             ui.checkbox(&mut settings.enabled, "Enable particles");
+            ui.checkbox(&mut settings.streaks, "Rain streaks (impacts continue)");
+            ui.checkbox(&mut settings.impacts, "Splashes, drips and ripple impulses");
             ui.horizontal(|ui| {
                 ui.checkbox(&mut settings.paused, "Pause");
                 if ui.button("Step").clicked() {
@@ -176,9 +182,10 @@ fn panel(
                         );
                     }
                     if i == 3 {
-                        ui.add(
-                            egui::Slider::new(&mut rain.target, 0.0..=1.0).text("Rain intensity"),
-                        );
+                        if ui.add(egui::Slider::new(&mut rain.target.rain, 0.0..=1.0)
+                            .text("Rain target · manual")).changed() {
+                            rain.automatic = false;
+                        }
                         ui.add(
                             egui::Slider::new(&mut water.ripple_strength, 0.0..=2.0)
                                 .text("Ripple strength ×"),
@@ -198,6 +205,10 @@ fn panel(
             ui.checkbox(&mut overlay.impacts, "Sampled impacts");
             ui.checkbox(&mut overlay.ripples, "Sampled ripple field");
             ui.collapsing("Diagnostics (sampled)", |ui| {
+                ui.label(format!(
+                    "CPU emission preparation: {:.1} µs · last frame",
+                    frame.emission_time.as_secs_f64() * 1e6
+                ));
                 let snapshot = snapshot.0.lock().unwrap();
                 if let Some(sample) = snapshot.as_ref() {
                     let mode = if !settings.enabled {
@@ -232,10 +243,13 @@ fn panel(
                             "{} dropped site spawns · {} impact overflow (since reset)",
                             m.dropped, m.overflow
                         ));
+                        ui.label(format!("Impacts: {} attempted · {} thinned · {} accepted (last dispatch)",
+                            m.attempted + m.thinned, m.thinned, m.attempted.min(super::simulation::IMPACT_CAPACITY as u32)));
                     } else {
                         ui.label("GPU counts unavailable / waiting for sample");
                     }
                 }
+                ui.small("Smoothed pass timings · — no sample in the last second");
                 for name in [
                     "particle_simulation",
                     "particle_compact",
@@ -249,7 +263,7 @@ fn panel(
                             .get(&bevy::diagnostic::DiagnosticPath::new(format!(
                                 "render/{name}/elapsed_{kind}"
                             )))
-                            .and_then(|d| d.value())
+                            .and_then(crate::debug::recent_render_ms)
                             .map_or_else(|| "—".into(), |ms| format!("{:.1} µs", ms * 1000.))
                     };
                     ui.label(format!(
@@ -446,10 +460,11 @@ fn sample(
             count,
         }
     });
-    let impact_bytes = if overlay.impacts && gpu.dispatches != 0 {
+    // Preserve the last hit positions while paused or between simulation ticks.
+    let impact_bytes = if overlay.impacts {
         gpu.impacts.size()
     } else {
-        8
+        IMPACT_HEADER
     };
     let ripple_bytes = if overlay.ripples {
         gpu.ripples.size()
@@ -492,7 +507,8 @@ fn sample(
             let word = |i: usize| u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());
             let float = |i: usize| f32::from_bits(word(i));
             let impact_end = 15 + impact_bytes as usize / 4;
-            let events = (word(15) as usize).min((impact_end - 17) / 8);
+            let first = 15 + IMPACT_HEADER as usize / 4;
+            let events = (word(15) as usize).min((impact_end - first) / 8);
             let limit = result.capacity / 2;
             result.measured = Some(Measured {
                 active: word(0),
@@ -501,10 +517,12 @@ fn sample(
                 dropped: (1..7).map(|i| u64::from(word(i))).sum(),
                 spawned: word(7),
                 retired: word(8),
-                overflow: word(16),
+                attempted: word(15),
+                thinned: word(16),
+                overflow: word(17),
                 impacts: (0..events)
                     .map(|event| {
-                        let i = 17 + 8 * event;
+                        let i = first + 8 * event;
                         (
                             Vec2::new(float(i), float(i + 1) + float(i + 2)),
                             word(i + 3) <= 2,

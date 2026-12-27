@@ -24,7 +24,11 @@ pub(super) fn world_scene(
             }
         }
     };
-    for (_, shore) in shores.iter() {
+    let half = size.as_vec2() * (cell * 0.5);
+    for (_, shore) in shores
+        .iter()
+        .filter(|(_, s)| s.nearby(origin.as_vec2() + half, half + 8.))
+    {
         for (kind, proxy) in shore.local_blockers() {
             // Only solid stems and exposed rock faces intercept planar rays.
             use crate::rendering::reflection::BlockerKind;
@@ -34,13 +38,8 @@ pub(super) fn world_scene(
             }
         }
     }
-    for i in 0..field.data[0].x as usize {
-        let base = 1 + i * local::STRIDE;
-        let radius = field.data[base + 2].x;
-        if radius > 0. {
-            let power = field.data[base + 1].truncate() * field.data[0].y;
-            stamp(field.data[base].xy(), radius, power.extend(2.).to_array());
-        }
+    for (position, radius, power) in field.emitters() {
+        stamp(position, radius, power.extend(2.).to_array());
     }
     scene
 }

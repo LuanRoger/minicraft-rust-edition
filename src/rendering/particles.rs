@@ -36,6 +36,8 @@ pub(crate) struct Settings {
     pub animation_hz: u32,
     pub unlit: bool,
     pub direct: bool,
+    pub streaks: bool,
+    pub impacts: bool,
     pub paused: bool,
     pub step: bool,
     pub reset: bool,
@@ -56,6 +58,8 @@ impl Default for Settings {
             animation_hz: 0,
             unlit: false,
             direct: false,
+            streaks: true,
+            impacts: true,
             paused: false,
             step: false,
             reset: false,
@@ -68,11 +72,17 @@ const HDR: TextureFormat = TextureFormat::Rgba16Float;
 
 #[derive(Component, Clone, ExtractComponent)]
 #[extract_app(RenderApp)]
-struct ParticleView;
+pub(crate) struct ParticleView;
 
 pub(crate) fn install(app: &mut App) {
     let (capacity, rain) = options(std::env::args().skip(1));
-    simulation::install(app, capacity, rain);
+    if let Some(rate) = rain {
+        let clouds = *app.world().resource::<crate::lighting::Clouds>();
+        app.world_mut()
+            .resource_mut::<crate::lighting::Weather>()
+            .manual(&clouds, rate);
+    }
+    simulation::install(app, capacity);
     drawing::install(app);
     app.init_resource::<Settings>()
         .add_plugins(ExtractResourcePlugin::<Settings>::default());
@@ -85,9 +95,9 @@ pub(crate) fn install(app: &mut App) {
         .add_systems(RenderStartup, setup);
 }
 
-fn options(args: impl IntoIterator<Item = String>) -> (simulation::Capacity, f32) {
+fn options(args: impl IntoIterator<Item = String>) -> (simulation::Capacity, Option<f32>) {
     let mut capacity = simulation::Capacity::DEFAULT;
-    let mut rain = 0.;
+    let mut rain = None;
     for arg in args {
         match arg.as_str() {
             _ if arg.starts_with("--particles=") => {
@@ -96,11 +106,13 @@ fn options(args: impl IntoIterator<Item = String>) -> (simulation::Capacity, f32
                     .expect("invalid particle capacity");
             }
             _ if arg.starts_with("--particle-rain=") => {
-                rain = arg["--particle-rain=".len()..]
-                    .parse::<f32>()
-                    .ok()
-                    .filter(|value| (0.0..=1.0).contains(value))
-                    .expect("use --particle-rain=<0 to 1>");
+                rain = Some(
+                    arg["--particle-rain=".len()..]
+                        .parse::<f32>()
+                        .ok()
+                        .filter(|value| (0.0..=1.0).contains(value))
+                        .expect("use --particle-rain=<0 to 1>"),
+                );
             }
             _ => {}
         }
@@ -144,7 +156,8 @@ mod tests {
     fn particles_start_enabled_with_rain_off() {
         let (capacity, rain) = options(Vec::new());
         assert_eq!(capacity.get(), 65_536);
-        assert_eq!(rain, 0.);
+        assert_eq!(rain, None);
+        assert_eq!(options(["--particle-rain=0".into()]).1, Some(0.));
         assert!(Settings::default().enabled);
     }
 }

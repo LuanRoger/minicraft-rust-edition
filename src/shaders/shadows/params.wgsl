@@ -9,6 +9,8 @@ struct Params {
     settings: vec4<f32>, // cell size, distance cap, edge softness
     options: vec4<f32>, // width, cutoff, proximity strength, diagnostic
     shapes: array<Shape,7>,
+    wind: vec4<f32>,
+    scattering: u32,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(3) var masks: texture_2d_array<f32>;

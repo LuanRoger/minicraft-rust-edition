@@ -7,7 +7,7 @@ use bevy::{
 };
 
 // XY comes from the entity's world transform. Render depth never sets height.
-#[derive(Component)]
+#[derive(Component, Clone, Copy)]
 pub(crate) struct LocalLight {
     pub height: f32,
     pub color: LinearRgba,
@@ -15,13 +15,29 @@ pub(crate) struct LocalLight {
     pub radius: f32,
     pub enabled: bool,
     pub casts_shadows: bool,
-    /// Radius of the emissive diamond in world pixels. Zero for an invisible light.
+    /// Core radius, in logical pixels. Zero for an invisible light.
     pub core: f32,
+}
+
+impl LocalLight {
+    pub(crate) fn lantern() -> Self {
+        Self {
+            height: 21.,
+            color: LinearRgba::rgb(1., 0.265, 0.066),
+            intensity: 3.3,
+            radius: 64.,
+            enabled: true,
+            casts_shadows: true,
+            core: 2.,
+        }
+    }
 }
 
 #[derive(Resource)]
 pub(crate) struct Settings {
     pub enabled: bool,
+    pub night_lights: bool,
+    pub emit: bool,
     pub shadows: bool,
     pub radius: f32,
     pub intensity: f32,
@@ -36,13 +52,15 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             enabled: true,
-            shadows: false,
+            night_lights: true,
+            emit: true,
+            shadows: true,
             radius: 1.,
             intensity: 1.,
             emission: 4.,
             falloff: 2.,
             bloom: true,
-            bloom_strength: 0.12,
+            bloom_strength: 0.16,
             view: 0,
         }
     }
@@ -68,6 +86,29 @@ impl Default for Field {
     }
 }
 
+pub(super) type Emitter = (Vec2, f32, Vec3);
+
+impl Field {
+    // Sub-cell fireflies contribute direct light without invalidating the
+    // static transport field or being enlarged into coarse, bright patches.
+    pub(super) fn emitters(&self) -> impl Iterator<Item = Emitter> + '_ {
+        let header = self.data[0];
+        self.data[1..]
+            .as_chunks::<STRIDE>()
+            .0
+            .iter()
+            .take(header.x as usize)
+            .filter_map(move |entry| {
+                let power = entry[1].truncate() * header.y;
+                (entry[2].x >= 2. && power.max_element() > 0.).then_some((
+                    entry[0].xy(),
+                    entry[2].x,
+                    power,
+                ))
+            })
+    }
+}
+
 #[cfg(feature = "debug-tools")]
 impl Field {
     pub fn count(&self) -> usize {
@@ -89,10 +130,17 @@ pub(super) fn install(app: &mut App) {
 fn bloom(
     mut commands: Commands,
     (settings, gi): (Res<Settings>, Res<super::gi::Settings>),
+    #[cfg(feature = "debug-tools")] light: Res<super::Lighting>,
     camera: Single<(Entity, Option<&Bloom>), With<TerrainCamera>>,
 ) {
     let (entity, current) = *camera;
-    if !settings.bloom || settings.view != 0 || (gi.mode != 0 && (gi.mode == 1 || gi.view != 0)) {
+    let enabled =
+        settings.bloom && settings.view == 0 && (gi.mode == 0 || (gi.mode != 1 && gi.view == 0));
+    #[cfg(feature = "debug-tools")]
+    let enabled = enabled
+        && matches!(light.hdr_view, super::HdrView::Off | super::HdrView::Split)
+        && light.sprite_view == super::SpriteView::Lit;
+    if !enabled {
         if current.is_some() {
             commands.entity(entity).remove::<Bloom>();
         }
@@ -100,9 +148,12 @@ fn bloom(
         commands.entity(entity).insert(Bloom {
             intensity: settings.bloom_strength,
             composite_mode: BloomCompositeMode::Additive,
+            low_frequency_boost: 0.,
+            high_pass_frequency: 0.33,
+            max_mip_dimension: 256,
             prefilter: BloomPrefilter {
-                threshold: 1.,
-                threshold_softness: 0.05,
+                threshold: 1.15,
+                threshold_softness: 0.04,
             },
             ..default()
         });
@@ -114,7 +165,7 @@ pub(super) fn gather(
     shores: Query<&Shore>,
     camera: Single<&Transform, With<TerrainCamera>>,
     floor: Res<FloorTarget>,
-    water: Res<WaterSettings>,
+    (water, sky, weather): (Res<WaterSettings>, Res<super::Sky>, Res<super::Weather>),
     (settings, gi): (Res<Settings>, Option<Res<super::gi::Settings>>),
     mut field: ResMut<Field>,
 ) {
@@ -131,12 +182,8 @@ pub(super) fn gather(
     } else {
         0.
     };
-    let mut candidates = Vec::with_capacity(LIMIT + 1);
-    for (entity, transform, light) in &lights {
-        if !light.enabled {
-            continue;
-        }
-        let xy = transform.translation().truncate();
+    let mut candidates = Vec::new();
+    let mut consider = |id: u64, xy: Vec2, light: LocalLight, fade: f32| {
         let radius = light.radius * settings.radius;
         let outside = ((xy - center).abs() - half).max(Vec2::ZERO);
         let mut margin = radius + reach;
@@ -151,39 +198,116 @@ pub(super) fn gather(
             margin = margin.max(water.reflections.distance * 16. + light.core);
         }
         if radius <= 0. || outside.length_squared() > margin * margin {
-            continue;
+            return;
         }
-        let key = (
-            outside.length_squared(),
-            xy.distance_squared(center),
-            entity,
-        );
-        let index = candidates.partition_point(|(old, _, _, _)| *old < key);
-        if index < LIMIT {
-            candidates.insert(index, (key, xy, radius, light));
-            candidates.truncate(LIMIT);
+        let color = Vec3::from_array(light.color.to_f32_array_no_alpha());
+        let strength = color.max_element() * light.intensity * fade;
+        let distance = xy.distance_squared(center);
+        let visible = 1. - super::smoothstep(0., margin, outside.length());
+        let contribution = strength * radius * radius / (radius * radius + distance) * visible;
+        if contribution <= 0. {
+            return;
+        }
+        let key = (-contribution, distance, id);
+        let index = candidates.partition_point(|(old, _, _, _, _)| *old < key);
+        if index <= LIMIT {
+            candidates.insert(index, (key, xy, radius, light, fade));
+            candidates.truncate(LIMIT + 1);
+        }
+    };
+    for (entity, transform, light) in &lights {
+        if light.enabled {
+            consider(
+                entity.to_bits(),
+                transform.translation().truncate(),
+                *light,
+                1.,
+            );
         }
     }
+    let night = 1. - super::smoothstep(-0.10, 0.18, sky.sun.direction.z);
+    if settings.night_lights && night > 0. {
+        let margin = (LocalLight::lantern().radius * settings.radius + reach)
+            .max(water.reflections.distance * 16.)
+            + 12.;
+        let hour = u64::from(super::weather::HZ) * 3600;
+        let t = (weather.tick % hour) as f32 * std::f32::consts::TAU / hour as f32;
+        for shore in shores.iter().filter(|s| s.nearby(center, half + margin)) {
+            for (tile, bank) in shore.lights() {
+                let mut xy = tile.as_vec2() * 16. + 8.;
+                let id = (tile.x as u32 as u64) << 32 | tile.y as u32 as u64;
+                if bank {
+                    // Periodic phase stays fixed across a chunk rebase.
+                    let phase = ((tile.x * 5 + tile.y * 3) & 63) as f32;
+                    xy += Vec2::new(5. * (t * 492. + phase).cos(), 3. * (t * 748. + phase).sin());
+                    let pulse = 0.64 + 0.36 * (t * 1200. + phase).sin();
+                    consider(
+                        id,
+                        xy,
+                        LocalLight {
+                            color: LinearRgba::rgb(0.74, 1., 0.24),
+                            height: 5.,
+                            radius: 13.,
+                            intensity: 0.37,
+                            casts_shadows: false,
+                            enabled: true,
+                            core: 1.,
+                        },
+                        pulse * night,
+                    );
+                } else {
+                    consider(id, xy, LocalLight::lantern(), night);
+                }
+            }
+        }
+    }
+    // At a tie the outgoing source and its replacement must both reach
+    // zero. Keep this spatial so a frozen pan is independent of frame rate.
+    let selected = |score: f32, cutoff: f32| {
+        if cutoff > 0. {
+            super::smoothstep(cutoff, cutoff * 1.08, score)
+        } else {
+            1.
+        }
+    };
+    let cutoff = candidates.get(LIMIT).map_or(0., |c| -c.0.0);
+    let shadow_cutoff = candidates
+        .iter()
+        .filter(|c| c.3.casts_shadows)
+        .nth(3)
+        .map_or(0., |c| -c.0.0);
+    let mut shadowed = 0;
+    candidates.truncate(LIMIT);
     next.data[0] = Vec4::new(
         candidates.len() as f32,
-        settings.emission,
+        settings.emission * f32::from(settings.emit),
         f32::from(settings.enabled),
         settings.falloff,
     );
-    for (i, (_, xy, radius, light)) in candidates.into_iter().enumerate() {
+    for (i, ((score, ..), xy, radius, light, fade)) in candidates.into_iter().enumerate() {
         let base = 1 + i * STRIDE;
+        let fade = fade * selected(-score, cutoff);
         next.data[base] = xy.extend(light.height).extend(radius);
-        next.data[base + 1] = Vec3::from_array(light.color.to_f32_array_no_alpha())
+        next.data[base + 1] = (Vec3::from_array(light.color.to_f32_array_no_alpha()) * fade)
             .extend(light.intensity * settings.intensity);
         let mut count = 0;
-        if settings.enabled && settings.shadows && light.casts_shadows {
+        let mut occlusion = 0.;
+        if shadowed < 3 && settings.enabled && settings.shadows && light.casts_shadows {
+            shadowed += 1;
+            occlusion = selected(-score, shadow_cutoff);
             let slots = &mut next.data[base + 3..base + STRIDE];
-            for (_, proxy) in shores.iter().flat_map(Shore::local_blockers) {
+            for (_, proxy) in shores
+                .iter()
+                .filter(|s| s.nearby(xy, Vec2::splat(radius + 8.)))
+                .flat_map(Shore::local_blockers)
+            {
                 let d = proxy.xy().distance_squared(xy);
                 if d > (radius + proxy.z).powi(2) {
                     continue;
                 }
-                let idx = slots[..count].partition_point(|p| p.xy().distance_squared(xy) < d);
+                let idx = slots[..count].partition_point(|p| {
+                    (p.xy().distance_squared(xy), p.x, p.y) < (d, proxy.x, proxy.y)
+                });
                 if idx < BLOCKERS {
                     slots[idx..].rotate_right(1);
                     slots[idx] = proxy;
@@ -191,7 +315,7 @@ pub(super) fn gather(
                 }
             }
         }
-        next.data[base + 2] = Vec4::new(light.core, count as f32, 0., 0.);
+        next.data[base + 2] = Vec4::new(light.core, count as f32, fade, occlusion);
     }
     field.set_if_neq(next);
 }
@@ -216,6 +340,8 @@ mod tests {
         app.init_resource::<Settings>()
             .init_resource::<Field>()
             .init_resource::<WaterSettings>()
+            .init_resource::<crate::lighting::Sky>()
+            .init_resource::<crate::lighting::Weather>()
             .init_resource::<FloorTarget>()
             .add_systems(Update, gather);
         let world = app.world_mut();
@@ -252,6 +378,12 @@ mod tests {
         assert_eq!(field.data[0].x, LIMIT as f32);
         assert_eq!(field.data[1].x, -99.);
         assert_eq!(field.data[1 + (LIMIT - 1) * STRIDE].x, -92.);
+        let last = 2 + (LIMIT - 1) * STRIDE;
+        assert!((0.0..1.0).contains(&field.data[last].x));
+        app.world_mut().spawn(source(-108.));
+        app.update();
+        // Equal contributions either side of the camera meet at the cutoff.
+        assert_eq!(app.world().resource::<Field>().data[last].x, 0.);
         app.world_mut().get_mut::<LocalLight>(id).unwrap().enabled = true;
         *app.world_mut().get_mut::<GlobalTransform>(id).unwrap() =
             GlobalTransform::from_xyz(-100., 0., 0.);

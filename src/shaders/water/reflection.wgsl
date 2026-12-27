@@ -3,6 +3,8 @@ struct Params {
     motion: vec3<f32>, // time, drift rate, variation
     view: vec4<f32>, // incident direction and maximum ray distance
     origin: vec4<i32>, // first reflection cell and mask origin in tiles
+    offsets: array<vec4<f32>, 2>,
+    gust: vec4<f32>,
 }
 @group(0) @binding(0) var scene: acceleration_structure;
 @group(0) @binding(1) var output_image: texture_storage_2d<rgba16float, write>;
@@ -24,7 +26,8 @@ fn trace(@builtin(global_invocation_id) id: vec3<u32>) {
         textureStore(output_image, dst, vec4<f32>(0.0));
         return;
     }
-    let n = surface_normal(world, params.motion.x, params.waves, params.motion.y, params.motion.z);
+    let n = surface_normal(world, params.motion.x, params.waves, params.motion.y, params.motion.z,
+        params.offsets[0], params.offsets[1], params.gust);
     let direction = reflect(params.view.xyz, n);
     var query: ray_query;
     rayQueryInitialize(&query, scene, RayDesc(0u, 1u, 0.02, params.view.w, origin, direction));

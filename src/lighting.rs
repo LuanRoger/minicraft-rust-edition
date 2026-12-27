@@ -1,4 +1,7 @@
 mod clouds;
+mod moisture;
+pub(crate) mod weather;
+pub(crate) use weather::Weather;
 pub(crate) mod gi;
 pub(crate) mod local;
 #[cfg(feature = "debug-tools")]
@@ -17,6 +20,7 @@ use bevy::{
         },
         renderer::RenderQueue,
         texture::GpuImage,
+        view::{ColorGrading, Tonemapping},
     },
     shader::ShaderRef,
     sprite_render::{Material2d, Material2dPlugin},
@@ -34,12 +38,14 @@ impl Plugin for LightingPlugin {
             .init_resource::<Sky>()
             .init_resource::<Lighting>()
             .init_resource::<Clouds>()
+            .init_resource::<Weather>()
             .add_systems(PostUpdate, update);
         if app.get_sub_app(RenderApp).is_some() {
             local::install(app);
             gi::install(app);
             crate::shaders::install_lighting(app);
             app.add_plugins(Material2dPlugin::<TerrainMaterial>::default())
+                .add_systems(PostUpdate, grade.after(update_sky))
                 .add_systems(Startup, create_light_map);
             app.sub_app_mut(RenderApp)
                 .add_systems(ExtractSchedule, extract_sky)
@@ -124,7 +130,8 @@ pub(crate) struct Sky {
     pub(crate) ambient: Vec3,
     pub(crate) horizon: Vec3,
     pub(crate) zenith: Vec3,
-    pub(crate) exposure: f32,
+    pub(crate) stops: f32,
+    saturation: f32,
 }
 
 impl Default for Sky {
@@ -147,19 +154,18 @@ impl Sky {
         let sun = direction(clock.fraction);
         let moon = direction(wrap_day(clock.fraction + clock.moon_offset_hours / 24.0));
         let height = sun.z;
-        let daylight = smoothstep(-0.12, 0.35, height);
-        let warmth = smoothstep(-0.24, -0.04, height) * (1.0 - smoothstep(0.0, 0.35, height));
+        let daylight = smoothstep(-0.035, 0.52, height);
+        let twilight = smoothstep(-0.26, 0.0, height);
         let lunar_altitude = smoothstep(0.0, 0.75, moon.z);
-        // Both direct sources are gated at the horizon. Keep twilight
-        // readable with cooler morning fill and a warmer evening sky.
-        let evening = (0.5 - 0.5 * (TAU * (clock.fraction - 0.25)).cos()) as f32;
-        let twilight = Vec3::new(0.23, 0.26, 0.34).lerp(Vec3::new(0.40, 0.235, 0.18), evening);
+        let evening = smoothstep(-0.18, 0.18, -sun.dot(east.as_vec3()));
+        let horizon = Vec3::new(0.245, 0.22, 0.38).lerp(Vec3::new(0.32, 0.153, 0.34), evening);
+        let warm = Vec3::new(1., 0.61, 0.37).lerp(Vec3::new(1., 0.37, 0.17), evening);
         let noon_fill = 1.0 - 0.65 * 65_f32.to_radians().sin();
         Self {
             sun: CelestialLight {
                 direction: sun,
-                color: Vec3::new(1.0, 0.46, 0.24).lerp(Vec3::ONE, smoothstep(0.0, 0.5, height)),
-                intensity: 0.65 * smoothstep(0.0, 0.15, height),
+                color: warm.lerp(Vec3::ONE, daylight),
+                intensity: (1.25 - 0.60 * daylight) * smoothstep(0.0, 0.13, height),
             },
             moon: CelestialLight {
                 direction: moon,
@@ -167,16 +173,35 @@ impl Sky {
                 intensity: 0.09 * smoothstep(0.0, 0.18, moon.z) * (1.0 - daylight),
             },
             // Default noon ambient + direct on a flat surface is about 1.0.
-            ambient: Vec3::new(0.11, 0.13, 0.18)
-                .lerp(Vec3::splat(noon_fill), daylight)
-                .lerp(twilight, warmth),
-            horizon: Vec3::new(0.055, 0.075, 0.13)
-                .lerp(Vec3::new(0.52, 0.70, 0.86), daylight)
-                .lerp(Vec3::new(0.78, 0.29, 0.13), warmth),
+            ambient: Vec3::new(0.043, 0.065, 0.156)
+                .lerp(horizon, twilight)
+                .lerp(Vec3::splat(noon_fill), daylight),
+            horizon: Vec3::new(0.051, 0.081, 0.175)
+                .lerp(warm, twilight)
+                .lerp(Vec3::new(0.52, 0.70, 0.86), daylight),
             zenith: Vec3::new(0.014, 0.024, 0.061).lerp(Vec3::new(0.34, 0.59, 0.79), daylight),
-            exposure: 1.08 - 0.08 * daylight,
+            stops: (0.23 - twilight * 0.13) * (1. - daylight),
+            saturation: 0.84 + 0.20 * twilight - 0.04 * daylight,
         }
     }
+}
+
+fn grade(
+    sky: Res<Sky>,
+    light: Res<Lighting>,
+    mut camera: Single<
+        (&mut ColorGrading, &mut Tonemapping),
+        With<crate::rendering::TerrainCamera>,
+    >,
+) {
+    let (grading, tone) = &mut *camera;
+    let mut next = ColorGrading::default();
+    if light.grading {
+        next.global.exposure = sky.stops;
+        next.global.post_saturation = sky.saturation;
+    }
+    grading.set_if_neq(next);
+    tone.set_if_neq(light.tonemapping);
 }
 
 fn smoothstep(low: f32, high: f32, value: f32) -> f32 {
@@ -189,18 +214,26 @@ pub(crate) fn update_sky(
     mut clock: ResMut<WorldClock>,
     mut sky: ResMut<Sky>,
     mut clouds: ResMut<Clouds>,
+    mut weather: ResMut<Weather>,
 ) {
     let mut next = *clock;
     next.advance(time.delta_secs_f64());
     clock.set_if_neq(next);
-    sky.set_if_neq(Sky::evaluate(&next));
+    let mut atmosphere = Sky::evaluate(&next);
     let mut next_clouds = *clouds;
-    next_clouds.advance(time.delta_secs_f64());
+    weather.advance(time.delta(), &mut next_clouds, atmosphere.sun.direction.z);
+    weather.apply(&mut atmosphere);
+    sky.set_if_neq(atmosphere);
     clouds.set_if_neq(next_clouds);
 }
 
 #[derive(Resource, Clone, Copy, PartialEq)]
 pub(crate) struct Lighting {
+    #[cfg(feature = "debug-tools")]
+    pub hdr_view: HdrView,
+    pub grading: bool,
+    pub tonemapping: Tonemapping,
+    pub bands: bool,
     pub ambient: bool,
     pub directional: bool,
     pub slopes: bool,
@@ -208,9 +241,23 @@ pub(crate) struct Lighting {
     pub sprite_normals: bool,
     pub sprite_strength: f32,
     pub sprite_view: SpriteView,
+    pub variation: bool,
+    pub details: bool,
     pub detail_limit: f32,
     pub detail_density: f32,
     pub night_sky: f32,
+}
+
+#[cfg(feature = "debug-tools")]
+#[derive(Clone, Copy, Default, PartialEq)]
+#[repr(u32)]
+pub(crate) enum HdrView {
+    #[default]
+    Off,
+    Split,
+    Luminance,
+    Bloom,
+    Clipping,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -224,18 +271,39 @@ pub(crate) enum SpriteView {
     Normals,
     #[cfg(feature = "debug-tools")]
     Height,
+    #[cfg(feature = "debug-tools")]
+    Strip,
+    #[cfg(feature = "debug-tools")]
+    Moisture,
+    #[cfg(feature = "debug-tools")]
+    Pools,
+    #[cfg(feature = "debug-tools")]
+    Receivers,
+    #[cfg(feature = "debug-tools")]
+    Ripples,
+    #[cfg(feature = "debug-tools")]
+    Mist,
+    #[cfg(feature = "debug-tools")]
+    Visibility,
 }
 
 impl Default for Lighting {
     fn default() -> Self {
         Self {
+            #[cfg(feature = "debug-tools")]
+            hdr_view: HdrView::Off,
+            grading: true,
+            tonemapping: Tonemapping::Linear,
+            bands: false,
             ambient: true,
             directional: true,
             slopes: true,
             strength: 1.0,
             sprite_normals: true,
-            sprite_strength: 0.35,
+            sprite_strength: 0.58,
             sprite_view: SpriteView::Lit,
+            variation: true,
+            details: true,
             detail_limit: 44.,
             detail_density: 1.,
             night_sky: 1.0,
@@ -271,10 +339,13 @@ impl Material2d for TerrainMaterial {
 pub(crate) struct LightMap(pub Handle<Image>);
 
 // RGBA32F row: sky 0..5, clouds 5..9, shadows 9, sky colors 10..12,
-// local header and records, then GI mapping and options.
+// local records, GI, wind/waves, moisture profiles and atmosphere.
 const LOCAL_HEADER: usize = 12;
 const GI_MAPPING: usize = LOCAL_HEADER + local::TEXELS;
-const LIGHT_TEXELS: usize = GI_MAPPING + 2;
+const WIND: usize = GI_MAPPING + 2;
+const SOIL: usize = WIND + 5;
+const AIR: usize = SOIL + 1 + moisture::PROFILES;
+const LIGHT_TEXELS: usize = AIR + 2;
 
 #[test]
 fn shader_matches_light_texture_layout() {
@@ -283,6 +354,9 @@ fn shader_matches_light_texture_layout() {
         ("LOCAL_HEADER", LOCAL_HEADER),
         ("LOCAL_STRIDE", local::STRIDE),
         ("GI_MAPPING", GI_MAPPING),
+        ("WIND", WIND),
+        ("SOIL", SOIL),
+        ("AIR", AIR),
     ] {
         let declaration = format!("const {name}: i32 = {offset};");
         assert!(
@@ -310,7 +384,7 @@ fn extract_sky(
     mut commands: Commands,
     sky: Extract<Res<Sky>>,
     lighting: Extract<Res<Lighting>>,
-    clouds: Extract<Res<Clouds>>,
+    (clouds, weather): (Extract<Res<Clouds>>, Extract<Res<Weather>>),
     map: Extract<Res<LightMap>>,
     frame: Extract<Res<crate::rendering::reflection::Frame>>,
     (local, gi): (Extract<Res<local::Field>>, Extract<Res<gi::Frame>>),
@@ -318,14 +392,15 @@ fn extract_sky(
     commands.insert_resource(**sky);
     commands.insert_resource(**lighting);
     commands.insert_resource(**clouds);
+    commands.insert_resource(**weather);
     commands.insert_resource((**map).clone());
-    commands.insert_resource(ShadowMapping(frame.shadows.binding()));
+    commands.insert_resource(ShadowMapping(frame.shadows.binding(), frame.waves()));
     commands.insert_resource((**local).clone());
     commands.insert_resource((**gi).clone());
 }
 
 #[derive(Resource)]
-struct ShadowMapping(Vec4);
+struct ShadowMapping(Vec4, [Vec4; 3]);
 
 fn light_data(sky: &Sky, lighting: &Lighting) -> [Vec4; 5] {
     let ambient = if lighting.ambient {
@@ -340,14 +415,14 @@ fn light_data(sky: &Sky, lighting: &Lighting) -> [Vec4; 5] {
     };
     let radiance = |light: CelestialLight| {
         let scale = if lighting.directional {
-            light.intensity * sky.exposure
+            light.intensity
         } else {
             0.0
         };
         (light.color * scale).extend(0.0)
     };
     [
-        (ambient * sky.exposure).extend(strength),
+        ambient.extend(strength),
         sky.sun.direction.extend(0.0),
         radiance(sky.sun),
         sky.moon.direction.extend(0.0),
@@ -356,7 +431,7 @@ fn light_data(sky: &Sky, lighting: &Lighting) -> [Vec4; 5] {
 }
 
 fn upload(
-    sky: Res<Sky>,
+    (sky, weather): (Res<Sky>, Res<Weather>),
     lighting: Res<Lighting>,
     (map, gi): (Res<LightMap>, Res<gi::Frame>),
     (clouds, shadow, local): (Res<Clouds>, Res<ShadowMapping>, Res<local::Field>),
@@ -368,7 +443,8 @@ fn upload(
         return;
     };
     let [a, b, c, d, e] = light_data(&sky, &lighting);
-    let [plane, shape, attenuation] = clouds.texels();
+    let [plane, shape, mut attenuation] = clouds.texels();
+    attenuation.w = f32::from(lighting.bands);
     let sprites = Vec4::new(
         if lighting.sprite_normals {
             lighting.sprite_strength
@@ -376,11 +452,11 @@ fn upload(
             0.
         },
         lighting.sprite_view as u8 as f32,
-        lighting.detail_limit * lighting.detail_density,
+        lighting.detail_limit * lighting.detail_density * f32::from(lighting.details),
         0.,
     );
     let daylight = smoothstep(-0.12, 0.35, sky.sun.direction.z);
-    let sky_scale = sky.exposure * (lighting.night_sky + daylight * (1.0 - lighting.night_sky));
+    let sky_scale = lighting.night_sky + daylight * (1.0 - lighting.night_sky);
     let mut data = [Vec4::ZERO; LIGHT_TEXELS];
     data[..LOCAL_HEADER].copy_from_slice(&[
         a,
@@ -397,7 +473,40 @@ fn upload(
         (sky.zenith * sky_scale).extend(0.0),
     ]);
     data[LOCAL_HEADER..GI_MAPPING].copy_from_slice(&local.data);
-    data[GI_MAPPING..].copy_from_slice(&gi.mapping);
+    data[GI_MAPPING..WIND].copy_from_slice(&gi.mapping);
+    data[WIND] = if weather.sway {
+        clouds.gust()
+    } else {
+        Vec4::ZERO
+    };
+    data[WIND + 1] = Vec4::new(
+        weather.current.rain,
+        weather.current.humidity,
+        weather.current.wind,
+        f32::from(weather.wave_wind),
+    );
+    data[WIND + 2..SOIL].copy_from_slice(&shadow.1);
+    let soil = weather.soil.texels();
+    let wet = soil.iter().any(|profile| profile.max_element() > 0.001);
+    data[SOIL] = Vec4::new(
+        f32::from(wet && weather.moisture),
+        f32::from(wet && weather.pools),
+        0.,
+        0.,
+    );
+    data[SOIL + 1..AIR].copy_from_slice(&soil);
+    data[AIR] = Vec4::new(
+        weather.mist_depth(&sky),
+        f32::from(lighting.directional && weather.shafts(&sky)),
+        f32::from(lighting.grading),
+        f32::from(lighting.variation),
+    );
+    // Caustics repeat after 15×256×5 px (second octave 9/5).
+    let origin = clouds
+        .origin
+        .rem_euclid(IVec2::splat(15 * 256 * 5))
+        .as_vec2();
+    data[AIR + 1] = (clouds.mist_offset(), origin).into();
     if *last == Some(data) {
         return;
     }
@@ -417,6 +526,28 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    fn rising_and_setting_have_distinct_color_at_equal_elevation() {
+        let mut clock = WorldClock::default();
+        clock.seek(6.65);
+        let rising = Sky::evaluate(&clock);
+        clock.seek(17.35);
+        let setting = Sky::evaluate(&clock);
+        assert!((rising.sun.direction.z - setting.sun.direction.z).abs() < 1e-6);
+        assert!(rising.ambient.z > setting.ambient.z);
+        assert!(rising.sun.color.y > setting.sun.color.y);
+        assert_eq!(rising.stops, setting.stops);
+        for minute in 0..1440 {
+            clock.seek(minute as f64 / 60.);
+            let sky = Sky::evaluate(&clock);
+            assert!((0.0..=0.25).contains(&sky.stops));
+            assert!(sky.ambient.min_element() > 0.);
+            if sky.sun.direction.z <= 0. {
+                assert_eq!(sky.sun.intensity, 0.);
+            }
+        }
+    }
+
+    #[test]
     fn diffuse_terms_switch_independently_and_preserve_noon() {
         let mut clock = WorldClock::default();
         let mut light = Lighting::default();
@@ -434,7 +565,7 @@ mod tests {
         light.slopes = false;
         let ambient = light_data(&sky, &light);
         assert_eq!(ambient[0].w, 0.);
-        assert_eq!(flat(ambient), sky.ambient * sky.exposure);
+        assert_eq!(flat(ambient), sky.ambient);
         light.ambient = false;
         assert_eq!(flat(light_data(&sky, &light)), Vec3::ZERO);
         light.directional = true;
@@ -445,6 +576,7 @@ mod tests {
     fn virtual_time_updates_the_shared_sky_through_midnight_and_pause() {
         let mut app = App::new();
         app.init_resource::<Time<Virtual>>()
+            .init_resource::<Weather>()
             .add_plugins(LightingPlugin);
         let world = app.world_mut();
         world.resource_mut::<WorldClock>().seek(18.0);
@@ -506,7 +638,7 @@ mod tests {
             assert!(before.ambient.abs_diff_eq(after.ambient, 0.001));
             assert!(before.horizon.abs_diff_eq(after.horizon, 0.001));
             assert!(before.zenith.abs_diff_eq(after.zenith, 0.001));
-            assert!((before.exposure - after.exposure).abs() < 0.001);
+            assert!((before.stops - after.stops).abs() < 0.001);
         }
     }
 }

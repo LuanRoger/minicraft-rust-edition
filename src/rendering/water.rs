@@ -22,7 +22,9 @@ impl Plugin for WaterPlugin {
             .init_resource::<WaterSettings>()
             .add_systems(
                 PostUpdate,
-                sync_surface.run_if(resource_changed::<WaterSettings>),
+                sync_surface
+                    .run_if(resource_changed::<WaterSettings>)
+                    .before(bevy::asset::AssetEventSystems),
             );
     }
 }
@@ -50,6 +52,7 @@ pub struct WaterSettings {
     pub variation: f32,
     // Running: offset from globals.time. Paused: frozen procedural time.
     clock_offset: f32,
+    atlas_offset: f32,
     paused: bool,
     pub amplitude: f32,
     pub speed: f32,
@@ -102,6 +105,7 @@ impl Default for WaterSettings {
             depth_range: DEPTH_RANGE,
             variation: 1.,
             clock_offset: 0.,
+            atlas_offset: 0.,
             paused: false,
             amplitude: 0.42,
             speed: 1.0,
@@ -121,6 +125,7 @@ impl Default for WaterSettings {
 #[derive(Clone, Copy, Debug, ShaderType, PartialEq)]
 pub(super) struct Surface {
     ripple_strength: f32,
+    atlas_offset: f32,
     // Each wave stores spatial frequency (xy), angular speed and height.
     pub(super) waves: [Vec4; 3],
     glint_cosines: Vec2,
@@ -144,6 +149,12 @@ pub(super) struct Surface {
 }
 
 impl WaterSettings {
+    #[cfg(feature = "debug-tools")]
+    pub(crate) fn replay(&mut self, start: f32) {
+        self.atlas_offset = (-start).rem_euclid(3600.);
+        self.clock_offset = if self.paused { 0. } else { self.atlas_offset };
+    }
+
     #[cfg(any(feature = "debug-tools", test))]
     pub fn paused(&self) -> bool {
         self.paused
@@ -169,6 +180,7 @@ impl WaterSettings {
         let glint_radius = (5.0 + 15.0 * self.roughness).to_radians();
         let floor_visible = self.floor_visible;
         Surface {
+            atlas_offset: self.atlas_offset,
             ripple_strength: if self.rain_ripples_active {
                 self.ripple_strength
             } else {
@@ -235,7 +247,10 @@ impl WaterSettings {
     }
 }
 
-fn sync_surface(settings: Res<WaterSettings>, mut materials: ResMut<Assets<WaterMaterial>>) {
+pub(super) fn sync_surface(
+    settings: Res<WaterSettings>,
+    mut materials: ResMut<Assets<WaterMaterial>>,
+) {
     let surface = settings.uniform();
     for (_, material) in materials.iter_mut() {
         material.surface = surface;
@@ -374,6 +389,21 @@ mod tests {
         assert_eq!(stopped.frame_rate, 0.);
         assert_eq!(stopped.foam.z, 0.);
         assert_eq!(stopped.drift, 0.);
+    }
+
+    #[test]
+    #[cfg(feature = "debug-tools")]
+    fn replay_rewinds_the_atlas_and_procedural_clock_across_wrap() {
+        let mut settings = WaterSettings::default();
+        settings.replay(3599.5);
+        let s = settings.uniform();
+        assert_eq!((3599.5 + s.atlas_offset) % 3600., 0.);
+        assert_eq!((0.5 * s.clock.x + s.clock.y) % 3600., 1.);
+        settings.toggle_pause(0.5);
+        settings.replay(12.);
+        let s = settings.uniform();
+        assert_eq!(s.clock, Vec2::ZERO);
+        assert_eq!((13. + s.atlas_offset) % 3600., 1.);
     }
 
     #[test]

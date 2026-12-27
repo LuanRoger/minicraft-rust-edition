@@ -2,7 +2,10 @@ use super::Settings;
 use super::emission::{Pages, ParticleEmission, STYLES, Sites, Table};
 use super::wind::{Wind, WindSettings};
 use crate::{
-    lighting::{Clouds, Sky},
+    lighting::{
+        Clouds, Sky, Weather,
+        weather::{HZ, STEPS as MAX_STEPS},
+    },
     rendering::{TerrainCamera, WaterSettings},
     streaming::{Stream, WorldConfig},
 };
@@ -23,11 +26,11 @@ use std::{str::FromStr, time::Duration};
 #[cfg(test)]
 mod tests;
 
-const HZ: u32 = 60;
 const NANOS_PER_SECOND: u128 = 1_000_000_000;
-const MAX_STEPS: usize = 4;
 const WORKGROUP: u32 = 64;
-const IMPACT_CAPACITY: u64 = 512;
+pub(super) const IMPACT_CAPACITY: u64 = 512;
+// Three counters followed by the 8-byte-aligned Impact array.
+pub(super) const IMPACT_HEADER: u64 = 16;
 const RIPPLE_SIDE: u32 = 160;
 const RIPPLE_FORMAT: TextureFormat = TextureFormat::Rgba32Float;
 const RIPPLE_USAGE: TextureUsages =
@@ -149,23 +152,9 @@ struct Step {
     emitters: [Spawn; STYLES],
     rain: f32,
     night: f32,
-}
-
-#[derive(Resource, Default)]
-pub(super) struct Rain {
-    current: f32,
-    pub(super) target: f32,
-    ripple_tail: u32,
-}
-
-impl Rain {
-    fn advance(&mut self, input: &mut Input) {
-        let rate = 0.5 / HZ as f32;
-        for step in &mut input.steps[..input.step_count as usize] {
-            self.current += (self.target - self.current).clamp(-rate, rate);
-            step.rain = self.current;
-        }
-    }
+    gust: Vec4,
+    cloud: Vec4,
+    ground: Vec2,
 }
 
 #[derive(Clone, Copy, Default, ShaderType)]
@@ -181,6 +170,14 @@ struct Input {
     count_lifecycle: u32,
     ordered_impacts: u32,
     shift: Vec2,
+    origin: IVec2,
+    sway: u32,
+    suppress_impacts: u32,
+    prior_edge: Vec2,
+    fresh_pages: u32,
+    resized: u32,
+    plane: Vec4,
+    shape: Vec4,
 }
 
 #[derive(Resource, Clone, Default)]
@@ -189,6 +186,8 @@ pub(super) struct Frame {
     input: Input,
     pages: Pages,
     clear: bool,
+    #[cfg(feature = "debug-tools")]
+    pub(super) emission_time: Duration,
 }
 
 #[derive(Default)]
@@ -282,13 +281,9 @@ impl Simulation {
     }
 }
 
-pub(super) fn install(app: &mut App, capacity: Capacity, rain: f32) {
+pub(super) fn install(app: &mut App, capacity: Capacity) {
     app.add_plugins(ExtractResourcePlugin::<RippleMap>::default())
         .add_systems(Startup, create_ripple_map);
-    app.insert_resource(Rain {
-        target: rain,
-        ..default()
-    });
     app.insert_resource(Simulation {
         capacity,
         clock: default(),
@@ -300,7 +295,9 @@ pub(super) fn install(app: &mut App, capacity: Capacity, rain: f32) {
     .init_resource::<Frame>()
     .add_systems(
         PostUpdate,
-        (prepare, emit.after(crate::lighting::update_sky)).chain(),
+        (prepare.before(crate::rendering::water::sync_surface), emit)
+            .chain()
+            .after(crate::lighting::update_sky),
     );
     app.sub_app_mut(RenderApp)
         .init_resource::<Frame>()
@@ -309,10 +306,10 @@ pub(super) fn install(app: &mut App, capacity: Capacity, rain: f32) {
 }
 
 fn prepare(
-    time: Res<Time<Real>>,
+    time: Res<Time<Virtual>>,
     (config, stream, mut previous): (Res<WorldConfig>, Res<Stream>, Local<IVec2>),
     (wind, clouds, mut water): (Res<WindSettings>, Res<Clouds>, ResMut<WaterSettings>),
-    (mut rain, mut settings): (ResMut<Rain>, ResMut<Settings>),
+    (weather, mut settings, mut ripple_tail): (Res<Weather>, ResMut<Settings>, Local<u32>),
     mut simulation: ResMut<Simulation>,
     mut frame: ResMut<Frame>,
     #[cfg(feature = "debug-tools")] tools: Res<super::tools::Overlay>,
@@ -322,7 +319,6 @@ fn prepare(
     if frame.clear {
         settings.reset = false;
         simulation.world = None;
-        rain.current = 0.;
     }
     simulation.clock.paused = settings.paused || !settings.enabled;
     let single_step = settings.step;
@@ -339,28 +335,42 @@ fn prepare(
     let origin = stream.origin_pixels();
     frame.input.shift = (origin - *previous).as_vec2();
     *previous = origin;
-    rain.advance(&mut frame.input);
+    frame.input.origin = origin;
+    frame.input.sway = u32::from(weather.sway);
+    frame.input.suppress_impacts = u32::from(!settings.impacts);
+    let [plane, shape, _] = clouds.texels();
+    frame.input.plane = plane;
+    frame.input.shape = shape;
     frame.input.lifetime_scale = Vec4::from_array(settings.lifetime);
     #[cfg(feature = "debug-tools")]
     {
         frame.input.count_lifecycle = u32::from(tools.collect);
-        frame.input.ordered_impacts = u32::from(settings.direct && settings.paused);
+        frame.input.ordered_impacts = u32::from(settings.direct);
     }
     let step_count = frame.input.step_count as usize;
-    for step in &mut frame.input.steps[..step_count] {
-        step.rain *= settings.density[3] * f32::from(settings.effects[3]);
+    for (i, step) in frame.input.steps[..step_count].iter_mut().enumerate() {
+        let sample = if weather.steps == step_count {
+            weather.samples[i]
+        } else {
+            weather.sample(&clouds)
+        };
+        step.rain = sample.rain * settings.density[3] * f32::from(settings.effects[3]);
+        step.gust = sample.gust;
+        step.cloud = sample.cloud.extend(0.);
+        step.ground = (sample.gust.zw() * wind.ground_scale).clamp_length_max(20.);
     }
     if frame.clear {
-        rain.ripple_tail = 0;
+        *ripple_tail = 0;
     }
-    if frame.input.steps[..frame.input.step_count as usize]
-        .iter()
-        .any(|step| step.rain > 0.)
+    if settings.impacts
+        && frame.input.steps[..frame.input.step_count as usize]
+            .iter()
+            .any(|step| step.rain > 0.)
     {
-        rain.ripple_tail = 2 * HZ;
+        *ripple_tail = 2 * HZ;
     }
-    rain.ripple_tail = rain.ripple_tail.saturating_sub(frame.input.step_count);
-    let wet = settings.enabled && settings.effects[3] && rain.ripple_tail != 0;
+    *ripple_tail = ripple_tail.saturating_sub(frame.input.step_count);
+    let wet = settings.enabled && settings.effects[3] && settings.impacts && *ripple_tail != 0;
     if water.rain_ripples_active != wet {
         water.rain_ripples_active = wet;
     }
@@ -373,20 +383,38 @@ fn prepare(
 fn emit(
     mut simulation: ResMut<Simulation>,
     mut frame: ResMut<Frame>,
-    mut region: ResMut<ParticleEmission>,
+    (mut region, mut last): (ResMut<ParticleEmission>, Local<Option<(Rect, u32)>>),
     sites: Query<&Sites>,
     settings: Res<Settings>,
     camera: Single<(&Transform, &Camera), With<TerrainCamera>>,
     sky: Res<Sky>,
 ) {
+    #[cfg(feature = "debug-tools")]
+    let start = bevy::platform::time::Instant::now();
     let (transform, camera) = *camera;
     let size = camera.physical_target_size().unwrap_or_default().as_vec2();
+    if frame.clear {
+        *region = default();
+        *last = None;
+    }
     region.shift(frame.input.shift);
     let bounds = region.bounds(transform.translation.truncate(), size);
     // Let particles born near the edge finish moving before retirement.
     let outer = bounds.inflate(192.);
     frame.input.region = Vec4::new(outer.min.x, outer.min.y, outer.max.x, outer.max.y);
     let pages = Pages::collect(sites.iter(), frame.input.revision);
+    // A page can arrive on a render frame without a simulation tick. Keep
+    // the last simulated coverage until its drops can actually be restored.
+    let mask = pages.surface_mask();
+    let (prior, resident) = last.get_or_insert((outer, 0));
+    prior.min -= frame.input.shift;
+    prior.max -= frame.input.shift;
+    frame.input.prior_edge = prior.min;
+    frame.input.fresh_pages = mask & !*resident;
+    frame.input.resized = u32::from(prior.size() != outer.size());
+    if frame.input.step_count != 0 {
+        *last = Some((outer, mask));
+    }
     let density = std::array::from_fn(|effect| {
         settings.density[effect] * f32::from(settings.effects[effect])
     });
@@ -398,6 +426,10 @@ fn emit(
         density,
     );
     frame.pages = pages;
+    #[cfg(feature = "debug-tools")]
+    {
+        frame.emission_time = start.elapsed();
+    }
 }
 
 fn extract(frame: Extract<Res<Frame>>, mut output: ResMut<Frame>) {
@@ -413,6 +445,8 @@ fn shader(device: &RenderDevice) -> ShaderModule {
         include_str!("../../shaders/particle_state.wgsl"),
         "\n",
         include_str!("../../shaders/particle_wind.wgsl"),
+        include_str!("../../shaders/lighting/gust.wesl"),
+        include_str!("../../shaders/lighting/clouds.wesl"),
         "\n",
         include_str!("../../shaders/particle_simulation.wgsl"),
         include_str!("../../shaders/particle_impact.wgsl"),
@@ -483,7 +517,10 @@ impl GpuSimulation {
             pipeline: pipeline("simulate"),
             consume: pipeline("consume_impacts"),
             resolve: pipeline("resolve_ripples"),
-            impacts: buffer("particle impact queue", 8 + IMPACT_CAPACITY * 32),
+            impacts: buffer(
+                "particle impact queue",
+                IMPACT_HEADER + IMPACT_CAPACITY * 32,
+            ),
             winners: buffer("ripple bin winners", u64::from(RIPPLE_SIDE.pow(2)) * 4),
             ripples: buffer("ripple bins", u64::from(RIPPLE_SIDE.pow(2)) * 16),
             consume_bindings: None,
@@ -542,13 +579,14 @@ impl GpuSimulation {
                 &entries,
             )
         });
-        encoder.clear_buffer(&self.impacts, 0, Some(4));
+        encoder.clear_buffer(
+            &self.impacts,
+            0,
+            Some(if reset { IMPACT_HEADER } else { 8 }),
+        );
         #[cfg(feature = "debug-tools")]
         {
             self.dispatches = 1;
-        }
-        if reset {
-            encoder.clear_buffer(&self.impacts, 4, Some(4));
         }
         {
             let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor {
@@ -562,9 +600,10 @@ impl GpuSimulation {
             span.end(&mut pass);
         }
 
-        if input.steps[..input.step_count as usize]
-            .iter()
-            .any(|step| step.rain > 0.)
+        if input.suppress_impacts == 0
+            && input.steps[..input.step_count as usize]
+                .iter()
+                .any(|step| step.rain > 0.)
         {
             self.rain_tail = 2 * HZ;
         }

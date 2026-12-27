@@ -4,6 +4,7 @@ struct Vertex {
     @location(1) @interpolate(flat) segment: vec2<f32>,
     @location(2) @interpolate(flat) weight: vec2<f32>,
     @location(3) projected_uv: vec2<f32>,
+    @location(4) @interpolate(flat) sway: f32,
 }
 
 @vertex
@@ -32,7 +33,7 @@ fn vertex(@builtin(vertex_index) id: u32, @location(0) caster: vec4<f32>) -> Ver
     let projected = pivot.xy + vec2(across/(16.*params.options.x),
         -along * (pivot.y-0.03125) / max(length(segment), 1.));
     return Vertex(vec4(uv*2.-1.,0.,1.),vec4(anchor,caster.zw),segment,
-        select(vec2(light.w,0.),vec2(0.,light.w),moon), projected);
+        select(vec2(light.w,0.),vec2(0.,light.w),moon), projected, crown_sway(caster.xy,params.wind));
 }
 
 // Sweep only exposed faces. Adjacent rock tiles share the same edge,
@@ -65,7 +66,8 @@ fn fragment(in:Vertex) -> @location(0) vec4<f32> {
     }
     let contact = (1.-smoothstep(0.4,1.4,d))*foot.z;
     let pivot = shape.pivot_height.xy;
-    let source = pivot*16. + p*vec2(1.,-1.);
+    var source = pivot*16. + p*vec2(1.,-1.);
+    if kind < 3u { source.x -= f32(strip_offset(floor(source.y),in.sway)); }
     let texel = vec2<i32>(floor(source)) + 4;
     var proximity = 0.;
     if all(texel>=vec2(0)) && all(texel<vec2(24)) {
@@ -87,7 +89,10 @@ fn fragment(in:Vertex) -> @location(0) vec4<f32> {
     // Extend the support row through the footprint. No independent base
     // ellipse: a missing alpha sample at the pivot must stay visible.
     if along >= -0.8 && along <= 0.8 { uv.y = pivot.y; }
-    if kind < 3u { uv.x = pivot.x + (uv.x-pivot.x)*(1.+0.45*smoothstep(0.7,0.9,uv.y)); }
+    if kind < 3u {
+        uv.x = pivot.x + (uv.x-pivot.x)*(1.+0.45*smoothstep(0.7,0.9,uv.y));
+        uv.x -= f32(strip_offset(floor(uv.y*16.),in.sway))/16.;
+    }
     if kind == 3u { uv.x = pivot.x + (uv.x-pivot.x)*(1.+0.25*smoothstep(0.7,0.9,uv.y)); }
     var coverage = silhouette(uv,kind);
     let penumbra = mix(params.settings.w,params.settings.z,clamp(along/shape.pivot_height.w,0.,1.));
@@ -113,6 +118,31 @@ fn fragment(in:Vertex) -> @location(0) vec4<f32> {
         debug_value = select(0.,0.2,edge>=7. && edge<8.);
         if opaque > 0. && abs(source.y-pivot.y*16.) < 0.5 { debug_value = 0.5; }
         if length(p) <= 0.8 { debug_value = 1.; }
+    }
+    // Reuse the diagnostic channel. Each world-aligned 2x2 block stores
+    // occlusion at 2, 6, 10 and 14 px, max-blended across casters.
+    if params.scattering != 0u && view == 0. && in.weight.x > 0. {
+        let grid = vec2<i32>(cell) + params.origin_size.xy / i32(params.settings.x);
+        let phase = grid & vec2(1);
+        let z = 2. + 4. * f32(phase.x + 2 * phase.y);
+        let fraction = z / max(shape.pivot_height.z, 1.);
+        let q = p + (0.5 - vec2<f32>(phase)) * params.settings.x;
+        let forward = dot(q,axis);
+        if fraction < 1. && forward >= -0.8 {
+            let rise = max(forward,0.) / max(span,1.) + fraction;
+            let u = dot(q,vec2(-axis.y,axis.x))/(16.*params.options.x);
+            var slice_uv = pivot + vec2(u, -rise * (pivot.y - 0.03125));
+            if kind < 3u {
+                slice_uv.x -= f32(strip_offset(floor(slice_uv.y*16.), in.sway))/16.;
+            }
+            debug_value = silhouette(slice_uv,kind);
+            if kind >= 5u {
+                let segment = in.segment * (1.-fraction);
+                let nearest = q - segment * clamp(dot(q,segment)/max(dot(segment,segment),0.01),0.,1.);
+                debug_value = select(0.,1.,all(abs(nearest) <= vec2(8.)));
+            }
+            debug_value *= in.weight.x * foot.w;
+        }
     }
     return vec4(in.weight*coverage*foot.w,min(0.35,max(contact,proximity)),debug_value);
 }

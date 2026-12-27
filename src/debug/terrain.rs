@@ -5,6 +5,7 @@ use crate::world::{CHUNK_LIMIT, NOISE_FREQUENCY, SEEDS, VEGETATION_DENSITY, WARP
 #[derive(Default)]
 pub(super) struct Inspector {
     visible: bool,
+    environment: bool,
     draft: WorldConfig,
     preview: preview::Preview,
 }
@@ -13,31 +14,60 @@ pub(super) fn panel(
     mut contexts: EguiContexts,
     keys: Res<ButtonInput<KeyCode>>,
     mut inspector: Local<Inspector>,
-    camera: Single<&Transform, With<crate::rendering::TerrainCamera>>,
+    camera: Single<(&Transform, &Camera), With<crate::rendering::TerrainCamera>>,
     stream: Res<Stream>,
     mut config: ResMut<WorldConfig>,
-    mut overlay: ResMut<ChunkOverlay>,
+    (mut overlay, live): (ResMut<ChunkOverlay>, lighting::LiveSettings),
 ) -> Result {
     let Inspector {
         visible,
+        environment,
         draft,
         preview,
     } = &mut *inspector;
+    if keys.just_pressed(KeyCode::F6) {
+        *visible = !*visible || !*environment;
+        *environment = true;
+    }
     if !toggle(&keys, KeyCode::F3, visible) {
         return Ok(());
     }
-    egui::Window::new("Terrain inspector (F3)")
+    egui::Window::new("World inspector (F3)")
         .open(visible)
+        .default_width(400.)
         .default_height(640.)
         .vscroll(true)
         .show(contexts.ctx_mut()?, |ui| {
-            let pos = camera.translation.truncate().as_ivec2() + stream.origin_pixels();
+            ui.horizontal(|ui| {
+                ui.selectable_value(environment, false, "Terrain");
+                ui.selectable_value(environment, true, "Environment (F6)");
+            });
+            let (transform, view) = *camera;
+            let pos = transform.translation.truncate().as_ivec2() + stream.origin_pixels();
             ui.label(format!("Camera: {}, {} px", pos.x, pos.y));
             let chunk = pos.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
             ui.label(format!("Chunk: {}, {}", chunk.x, chunk.y));
-            ui.small(format!("Generator bounds: ±{CHUNK_LIMIT} chunks per axis"));
+            ui.small(format!("Bounds: ±{CHUNK_LIMIT} chunks per axis"));
             ui.checkbox(&mut overlay.0, "Chunk boundaries");
             ui.label(format!("Active seed: {}", config.settings.seed));
+            if let Some(size) = view.physical_target_size() {
+                let first = crate::rendering::presentation::view_origin(pos, size);
+                let last = first + size.as_ivec2() - 1;
+                let span = IVec2::splat(CHUNK_SIZE as i32);
+                let min = first.div_euclid(span);
+                let max = last.div_euclid(span);
+                let visible = stream
+                    .loaded
+                    .keys()
+                    .filter(|p| p.cmpge(min).all() && p.cmple(max).all())
+                    .count();
+                ui.label(format!(
+                    "{visible} visible chunks · {} × {} logical px",
+                    size.x, size.y
+                ));
+            } else {
+                ui.label("Visible chunks: unavailable");
+            }
             ui.label(format!(
                 "{} loaded · {} pending · {} applied since startup",
                 stream.loaded.len(),
@@ -45,6 +75,10 @@ pub(super) fn panel(
                 stream.generated
             ));
             ui.separator();
+            if *environment {
+                lighting::panel(ui, live);
+                return;
+            }
             ui.heading("Generation settings");
             ui.small("Applied together when you select Regenerate.");
             let settings = &mut draft.settings;

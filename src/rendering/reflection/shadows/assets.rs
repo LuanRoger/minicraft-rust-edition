@@ -134,6 +134,29 @@ pub(super) static ASSETS: LazyLock<AssetsData> = LazyLock::new(|| {
     AssetsData { masks, definitions }
 });
 
+// The three tree profiles share identical coverage. Index rows in sheet order.
+pub(crate) fn rain_rows() -> [u32; 56] {
+    let border = image::load_from_memory(include_bytes!(
+        "../../../../resources/assets/textures/tile/water_border.png"
+    ))
+    .expect("validated water border")
+    .into_rgba8();
+    std::array::from_fn(|row| {
+        let mut bits = 0;
+        if row < 32 {
+            let mask = &ASSETS.masks[if row < 16 { 0 } else { 3 }];
+            for x in 0..16 {
+                bits |= u32::from(mask[(row % 16) * 16 + x] != 0) << x;
+            }
+        } else {
+            for x in 0..24 {
+                bits |= u32::from(border.get_pixel(x, row as u32 - 32)[3] != 0) << x;
+            }
+        }
+        bits
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

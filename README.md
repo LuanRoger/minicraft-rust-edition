@@ -20,10 +20,10 @@ cargo run --locked --features debug-tools
   Reflections**. Hardware mode traces nearby trees, rocks and banks at half
   resolution and falls back to environment reflections on unsupported devices.
 - With `debug-tools` enabled, **F1** toggles Hardware, **F2** Performance,
-  **F3** Terrain Inspector, **F4** Rendering, **F5** Log Console, **F6** Lighting,
-  and **F7** Water. F4 shows both the physical window size and the logical
-  world render target. Windows can stay open together. Press the same key
-  again or click the close button to close one.
+  **F3** World inspector, **F4** Rendering, **F5** Log Console, **F7** Water
+  and **F8** Particles. **F6** opens the Environment tab of the F3 inspector.
+  F4 shows the physical window and logical world sizes, HDR memory estimate
+  and available CPU and GPU pass timings.
 - Edit the seed, noise, warp or terrain thresholds, then click **Regenerate**.
   Thresholds are the lower bounds for each terrain type and must be ordered.
   Select **Elevation view** before regenerating to inspect the height field.
@@ -32,7 +32,10 @@ cargo run --locked --features debug-tools
   The **Preview** switches between terrain and elevation for the nearest
   3 × 3 chunks without applying draft settings.
   Changes last until you close the app.
-- **F6 → Lighting · live** controls the world clock. Scrub or select a
+- **F3 → Environment** lets you pause the world, advance one 60 Hz tick,
+  restart the storm, compare neutral and graded HDR, and inspect luminance,
+  bloom and out-of-range channels. Camera movement still works while paused.
+- **F6 → Lighting · live** controls the solar clock. Scrub or select a
   preset to pause at that time. Adjust day length, playback speed, and
   the sun and moon orbits. Toggle ambient and directional light independently,
   or disable **Elevation normals** for flat shading. **Slope strength** sets
@@ -41,16 +44,18 @@ cargo run --locked --features debug-tools
   **Sprite normals** controls directional shading on vegetation and rocks.
   Compare **Lit**, **Albedo**, **Normals**, and **Height** on the terrain
   layer. Disabling sprite normals keeps physical heights for cloud shadows.
-- **F6 → Clouds · live** controls cloud shadows, wind, altitude, shape,
-  and solar and lunar attenuation. **Pause cloud motion** holds the cloud
-  pattern independently of the world clock. Compare the raw cloud field
-  with its projected shadow using **Density** and **Solar transmittance**.
+- **F6 → Weather, wind and surfaces** shows current conditions. Editing
+  coverage, attenuation, wind speed, precipitation or humidity switches to
+  manual targets. **Storm cycle** runs a 90-second front every five minutes.
+  Compare **Density** with **Solar transmittance**, or hide rain streaks to
+  inspect impacts, wet ground, pools and mist. Sun shafts are experimental.
 - **F6 → Shadows · live** enables or disables sprite silhouettes with contact shadows.
   Adjust pivots, height, reach, opacity and footprint per caster. Inspect solar,
   lunar, contact and combined visibility. F4 shows pass timings where supported.
-- **F6 → Local lights · live** adjusts illumination, local occlusion and
+- **F6 → Local lights and bloom** adjusts illumination, local occlusion and
   bloom independently. Use **Local irradiance** and **Emission** to inspect
-  each term. The world currently has no built-in local light sources.
+  each term. After sunset, look for lanterns among trees and rocks and
+  moving fireflies by the water.
 - **F6 → Global illumination · experimental** defaults to **Direct only**.
   **One bounce** adds indirect light from local emissive sources when present.
   **Resolved** isolates the transport field. F4 shows compute timings on
@@ -70,6 +75,10 @@ cargo run --locked --features debug-tools
   Select **Hardware ray query** to inspect the effective mode, proxy count,
   ray length, virtual view and hit mask.
   **F4** reports `water_trace`, `water_blas` and `water_tlas` timings.
+- **F8** controls GPU particle density, sprites, impacts and simulation
+  stepping. Its sampled diagnostics report active particles, event overflow,
+  CPU preparation and estimated GPU memory. **Sampled impacts** and
+  **Sampled ripple field** draw the most recent readback.
 - The console keeps the latest 512 events captured by Bevy's logger. Use the
   level menu and target filter to narrow the view. To capture more verbose
   logs, set `RUST_LOG` before launching (for example, `RUST_LOG=info,minicraft::terrain=debug`).
@@ -87,4 +96,6 @@ The reference checkout is optional for both building and running.
 - [Plan and milestones](docs/plan.md)
 - [Terrain design and validation](docs/terrain.md)
 - [Water rendering stages](docs/water.md)
+- [Environment plan and visual checks](docs/environment.md)
+- [Environment captures and performance](docs/benchmark/environment.md)
 - [Benchmarks](docs/benchmark/README.md)

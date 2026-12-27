@@ -1,15 +1,20 @@
-use super::{EguiContexts, egui, toggle};
-use crate::lighting::{gi, local};
-use crate::rendering::WindSettings;
+use super::{StepWorld, egui};
+use crate::lighting::{HdrView, Weather, gi, local};
+use crate::rendering::{WaterSettings, WindSettings, particles};
 use bevy::{ecs::system::SystemParam, prelude::*};
 
 #[derive(SystemParam)]
 pub(super) struct LiveSettings<'w> {
+    time: ResMut<'w, Time<Virtual>>,
+    step: ResMut<'w, StepWorld>,
+    particles: ResMut<'w, particles::Settings>,
+    water: ResMut<'w, WaterSettings>,
     rays: Res<'w, Frame>,
     clock: ResMut<'w, WorldClock>,
     sky: Res<'w, Sky>,
     lighting: ResMut<'w, Lighting>,
     clouds: ResMut<'w, Clouds>,
+    weather: ResMut<'w, Weather>,
     particle_wind: Option<ResMut<'w, WindSettings>>,
     shadows: ResMut<'w, Settings>,
     local: ResMut<'w, local::Settings>,
@@ -18,21 +23,18 @@ pub(super) struct LiveSettings<'w> {
     transport: Res<'w, gi::Frame>,
 }
 
-pub(super) fn panel(
-    mut contexts: EguiContexts,
-    keys: Res<ButtonInput<KeyCode>>,
-    mut open: Local<bool>,
-    live: LiveSettings,
-) -> Result {
-    if !toggle(&keys, KeyCode::F6, &mut open) {
-        return Ok(());
-    }
+pub(super) fn panel(ui: &mut egui::Ui, live: LiveSettings) {
     let LiveSettings {
+        mut time,
+        mut step,
+        mut particles,
+        mut water,
         rays,
         mut clock,
         sky,
         mut lighting,
         mut clouds,
+        mut weather,
         particle_wind,
         mut shadows,
         mut local,
@@ -40,59 +42,125 @@ pub(super) fn panel(
         mut gi,
         transport,
     } = live;
-    egui::Window::new("Lighting (F6)")
-        .open(&mut open)
-        .default_height(520.)
-        .vscroll(true)
-        .show(contexts.ctx_mut()?, |ui| {
-            ui.vertical(|ui| {
-                ui.heading("Lighting · live");
-                let mut next = *clock;
-                controls(ui, &mut next, &sky, &mut lighting);
-                if next.valid() {
-                    clock.set_if_neq(next);
+    ui.horizontal_wrapped(|ui| {
+        if ui
+            .button(if time.is_paused() {
+                "Resume world"
+            } else {
+                "Pause world"
+            })
+            .clicked()
+        {
+            if time.is_paused() {
+                time.unpause();
+            } else {
+                time.pause();
+            }
+        }
+        if ui.button("One tick").clicked() {
+            time.pause();
+            step.0 = true;
+        }
+        if ui.button("Replay storm").clicked() {
+            weather.replay(&mut clouds);
+            // update_sky and the particle simulation will consume this frame's delta.
+            water.replay(time.elapsed_secs_wrapped() - time.delta_secs());
+            particles.reset = true;
+            particles.paused = false;
+            particles.step = false;
+            time.unpause();
+        }
+    });
+    ui.label(format!(
+        "Tick {} · {} lights · {} instances · F4 timings · F8 impacts",
+        weather.tick,
+        field.count(),
+        rays.count()
+    ));
+    ui.horizontal_wrapped(|ui| {
+        for (view, label) in [
+            (HdrView::Off, "World"),
+            (HdrView::Split, "Neutral | graded"),
+            (HdrView::Luminance, "HDR luma"),
+            (HdrView::Bloom, "Bloom threshold"),
+            (HdrView::Clipping, "RGB > 1"),
+        ] {
+            ui.selectable_value(&mut lighting.hdr_view, view, label);
+        }
+    });
+    ui.collapsing("Lighting · live", |ui| {
+        let mut next = *clock;
+        controls(ui, &mut next, &sky, &mut lighting);
+        if next.valid() {
+            clock.set_if_neq(next);
+        }
+    });
+    ui.collapsing("Weather, wind and surfaces", |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.checkbox(&mut weather.automatic, "Storm cycle");
+                    ui.checkbox(&mut weather.paused, "Freeze weather");
+                    if ui.button("Step").clicked() {
+                        weather.paused = true;
+                        weather.step = true;
+                    }
+                });
+                let w = weather.current;
+                ui.label(format!(
+                    "{:.2} s · coverage {:.2} · opacity {:.2} · wind {:.1} px/s · rain {:.2} · humidity {:.2}",
+                    weather.tick as f64 / f64::from(crate::lighting::weather::HZ),
+                    w.coverage, w.thickness, w.wind, w.rain, w.humidity
+                ));
+                ui.label("Editing targets selects manual weather");
+                let mut target = weather.target;
+                ui.add(egui::Slider::new(&mut target.coverage, 0.0..=1.0).text("Coverage"));
+                ui.add(egui::Slider::new(&mut target.thickness, 0.0..=1.0).text("Solar attenuation"));
+                ui.add(egui::Slider::new(&mut target.wind, 0.0..=100.).text("Wind px/s"));
+                ui.add(egui::Slider::new(&mut target.rain, 0.0..=1.).text("Precipitation"));
+                ui.add(egui::Slider::new(&mut target.humidity, 0.0..=1.).text("Humidity"));
+                if target != weather.target {
+                    weather.automatic = false;
+                    weather.target = target;
                 }
-            });
-            ui.separator();
-            ui.vertical(|ui| {
-                ui.heading("Clouds · live");
+                ui.checkbox(&mut clouds.wind_enabled, "Wind");
+                ui.checkbox(&mut weather.sway, "Canopy sway");
+                ui.checkbox(&mut weather.wave_wind, "Wind on water");
+                ui.checkbox(&mut particles.streaks, "Rain streaks");
+                ui.checkbox(&mut particles.impacts, "Rain impacts and ripples");
+                ui.checkbox(&mut weather.mist, "Ground mist");
+                ui.checkbox(&mut weather.scattering, "Sun shafts · four height slices");
+                ui.checkbox(&mut weather.moisture, "Surface wetness");
+                ui.checkbox(&mut weather.pools, "Temporary pools");
                 let mut next = *clouds;
                 cloud_controls(ui, &mut next);
                 clouds.set_if_neq(next);
             });
-            if let Some(mut wind) = particle_wind {
-                ui.collapsing("Particle wind · live", |ui| {
-                    particle_wind_controls(ui, &mut wind)
-                });
+    if let Some(mut wind) = particle_wind {
+        ui.collapsing("Particle wind · live", |ui| {
+            particle_wind_controls(ui, &mut wind)
+        });
+    }
+    ui.collapsing("Local lights and bloom", |ui| {
+        ui.checkbox(&mut local.night_lights, "Night lanterns and bank fireflies");
+        ui.label(format!("{} nearby sources", field.count()));
+        ui.horizontal_wrapped(|ui| {
+            for (view, label) in [(0, "Lit"), (1, "Local irradiance"), (2, "Emission")] {
+                ui.selectable_value(&mut local.view, view, label);
             }
-            ui.separator();
-            ui.vertical(|ui| {
-                ui.heading("Local lights · live");
-                ui.label(format!("{} nearby sources", field.count()));
-                ui.horizontal_wrapped(|ui| {
-                    for (view, label) in [(0, "Lit"), (1, "Local irradiance"), (2, "Emission")] {
-                        ui.selectable_value(&mut local.view, view, label);
-                    }
-                });
-                ui.checkbox(&mut local.enabled, "Local illumination");
-                ui.checkbox(&mut local.shadows, "Local occlusion");
-                ui.add(egui::Slider::new(&mut local.radius, 0.5..=2.).text("Radius ×"));
-                ui.add(egui::Slider::new(&mut local.falloff, 1.0..=4.).text("Falloff exponent"));
-                ui.add(egui::Slider::new(&mut local.intensity, 0.0..=3.).text("Intensity ×"));
-                ui.add(egui::Slider::new(&mut local.emission, 0.0..=8.).text("Emission"));
-                ui.checkbox(&mut local.bloom, "Bloom");
-                ui.add(
-                    egui::Slider::new(&mut local.bloom_strength, 0.0..=0.5).text("Bloom strength"),
-                );
-            });
-            ui.separator();
-            ui.vertical(|ui| {
-                ui.heading("Shadows · live");
-                shadow_controls(ui, &mut shadows, &rays);
-            });
-            ui.separator();
-            ui.vertical(|ui| {
-                ui.heading("Global illumination · experimental");
+        });
+        ui.checkbox(&mut local.enabled, "Local illumination");
+        ui.checkbox(&mut local.emit, "Emit light from cores");
+        ui.checkbox(&mut local.shadows, "Local occlusion");
+        ui.add(egui::Slider::new(&mut local.radius, 0.5..=2.).text("Radius ×"));
+        ui.add(egui::Slider::new(&mut local.falloff, 1.0..=4.).text("Falloff exponent"));
+        ui.add(egui::Slider::new(&mut local.intensity, 0.0..=3.).text("Intensity ×"));
+        ui.add(egui::Slider::new(&mut local.emission, 0.0..=8.).text("Emission"));
+        ui.checkbox(&mut local.bloom, "Bloom");
+        ui.add(egui::Slider::new(&mut local.bloom_strength, 0.0..=0.5).text("Bloom strength"));
+    });
+    ui.collapsing("Shadows · live", |ui| {
+        shadow_controls(ui, &mut shadows, &rays);
+    });
+    ui.collapsing("Global illumination · experimental", |ui| {
                 if !transport.supported {
                     ui.label("Compute unavailable · direct only");
                     return;
@@ -137,12 +205,11 @@ pub(super) fn panel(
                     }
                 });
                 ui.label(format!(
-                    "{} × {} · 3 cascades · F4: gi_emitted / gi_bounce",
-                    transport.size.x, transport.size.y
+                    "{} × {} · 3 cascades · {:.2} MiB GPU (estimate)\nF4: gi_emitted / gi_bounce on refresh",
+                    transport.size.x, transport.size.y,
+                    f64::from(transport.size.element_product()) * (40. + 32. * f64::from(gi.directions)) / 1048576.
                 ));
             });
-        });
-    Ok(())
 }
 
 use crate::lighting::{CloudView, Clouds, Lighting, Sky, SpriteView, WorldClock};
@@ -156,6 +223,11 @@ pub(super) fn shadow_controls(ui: &mut egui::Ui, settings: &mut Settings, frame:
     if ui.checkbox(&mut enabled, "Sprite silhouettes").changed() {
         settings.mode = if enabled { Mode::Projected } else { Mode::Off };
     }
+    ui.horizontal_wrapped(|ui| {
+        ui.checkbox(&mut settings.projection, "Projection");
+        ui.checkbox(&mut settings.contacts, "Contact");
+        ui.checkbox(&mut settings.occlusion, "Occlusion");
+    });
     ui.vertical(|ui| {
         ui.label(egui::RichText::new("Projection and contact").strong());
         for (label, value, min, max) in [
@@ -283,6 +355,21 @@ pub(super) fn controls(ui: &mut egui::Ui, clock: &mut WorldClock, sky: &Sky, lig
     ));
     ui.checkbox(&mut light.ambient, "Ambient light");
     ui.checkbox(&mut light.directional, "Directional light");
+    ui.checkbox(&mut light.bands, "Four diffuse bands");
+    ui.checkbox(&mut light.grading, "Solar exposure and saturation");
+    ui.horizontal_wrapped(|ui| {
+        use bevy::render::view::Tonemapping;
+        for (mode, name) in [
+            (Tonemapping::Linear, "Linear"),
+            (Tonemapping::ReinhardLuminance, "Reinhard luma"),
+            (
+                Tonemapping::SomewhatBoringDisplayTransform,
+                "Display transform",
+            ),
+        ] {
+            ui.selectable_value(&mut light.tonemapping, mode, name);
+        }
+    });
     ui.add(egui::Slider::new(&mut light.night_sky, 0.0..=2.0).text("Night sky radiance"));
     ui.checkbox(&mut light.slopes, "Elevation normals");
     ui.add_enabled(
@@ -290,6 +377,8 @@ pub(super) fn controls(ui: &mut egui::Ui, clock: &mut WorldClock, sky: &Sky, lig
         egui::Slider::new(&mut light.strength, 0.0..=4.0).text("Slope strength"),
     );
     ui.add(egui::Slider::new(&mut light.detail_density, 0.0..=1.0).text("Ground detail density"));
+    ui.checkbox(&mut light.variation, "Terrain palette");
+    ui.checkbox(&mut light.details, "Ground details");
     ui.checkbox(&mut light.sprite_normals, "Sprite normals");
     ui.add_enabled(
         light.sprite_normals,
@@ -301,6 +390,12 @@ pub(super) fn controls(ui: &mut egui::Ui, clock: &mut WorldClock, sky: &Sky, lig
             (SpriteView::Albedo, "Albedo"),
             (SpriteView::Normals, "Normals"),
             (SpriteView::Height, "Height"),
+            (SpriteView::Moisture, "Wetness"),
+            (SpriteView::Pools, "Pools"),
+            (SpriteView::Receivers, "Receiver IDs"),
+            (SpriteView::Ripples, "Ripple gradients"),
+            (SpriteView::Mist, "Mist opacity"),
+            (SpriteView::Visibility, "Mist visibility"),
         ] {
             ui.selectable_value(&mut light.sprite_view, view, label);
         }
@@ -310,14 +405,11 @@ pub(super) fn controls(ui: &mut egui::Ui, clock: &mut WorldClock, sky: &Sky, lig
 pub(super) fn cloud_controls(ui: &mut egui::Ui, clouds: &mut Clouds) {
     ui.checkbox(&mut clouds.enabled, "Cloud shadows");
     ui.checkbox(&mut clouds.paused, "Pause cloud motion");
-    ui.add(egui::Slider::new(&mut clouds.coverage, 0.0..=1.0).text("Coverage"));
     ui.add(egui::Slider::new(&mut clouds.contrast, 0.5..=2.0).text("Density contrast"));
     ui.add(egui::Slider::new(&mut clouds.scale, 256.0..=768.0).text("Feature size (px)"));
     ui.add(egui::Slider::new(&mut clouds.softness, 0.025..=0.25).text("Edge softness"));
     ui.add(egui::Slider::new(&mut clouds.altitude, 128.0..=256.0).text("Altitude (px)"));
-    ui.add(egui::Slider::new(&mut clouds.solar_strength, 0.0..=0.65).text("Solar attenuation"));
     ui.add(egui::Slider::new(&mut clouds.lunar_strength, 0.0..=0.35).text("Lunar attenuation"));
-    ui.add(egui::Slider::new(&mut clouds.wind_speed, 0.0..=20.0).text("Wind speed (px/s)"));
     ui.add(egui::Slider::new(&mut clouds.wind_angle, 0.0..=360.0).text("Wind direction °"));
     ui.horizontal_wrapped(|ui| {
         for (view, label) in [

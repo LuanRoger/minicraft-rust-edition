@@ -8,6 +8,9 @@ struct Step {
     emitters: array<Spawn, 3>,
     rain: f32,
     night: f32,
+    gust: vec4<f32>,
+    cloud: vec4<f32>,
+    ground: vec2<f32>,
 }
 
 struct Input {
@@ -22,6 +25,14 @@ struct Input {
     count_lifecycle: u32,
     ordered_impacts: u32,
     shift: vec2<f32>,
+    origin: vec2<i32>,
+    sway: u32,
+    suppress_impacts: u32,
+    prior_edge: vec2<f32>,
+    fresh_pages: u32,
+    resized: u32,
+    plane: vec4<f32>,
+    shape: vec4<f32>,
 }
 
 fn lifetime_multiplier(effect: u32) -> f32 {
@@ -83,20 +94,74 @@ fn spawn(style: u32, site: Site, tick: u32) -> Particle {
     return p;
 }
 
-fn raindrop(slot: u32, tick: u32) -> Particle {
-    let seed = mix_bits(slot ^ mix_bits(tick) ^ input.seed);
-    // Include the camera hysteresis margin and the projected fall below the view.
-    let position = mix(input.region.xy + vec2(144.0, 16.0), input.region.zw - 144.0,
-        vec2(random(seed, 0u), random(seed, 1u)));
-    return Particle(position, input.wind.ground, 84.0 + random(seed, 2u) * 48.0,
-        -150.0 - random(seed, 3u) * 60.0, 0.0, 1.0, 0.0, 0.0, RAIN_SIZE, seed,
-        vec4(0.56, 0.78, 1.0, 0.78));
+// 64 px camera hysteresis + 48 px maximum drift + 32 px spare.
+// The lower edge also covers 132 px of projected fall.
+const RAIN_INSET = vec2(368.0, 236.0);
+const RAIN_LANES = 24u;
+
+fn rain_grid() -> vec2<i32> {
+    let span = input.region.zw - input.region.xy - RAIN_INSET - 368.0;
+    return max(vec2(1), vec2<i32>(ceil(span / 64.0)) + 1);
+}
+
+fn raindrop(index: u32, step: u32) -> Particle {
+    var drop: Particle;
+    let sample = input.steps[step];
+    if sample.rain <= 0.0 { return drop; }
+    let tick = input.first_tick + step;
+    let corner = vec2<i32>(floor((input.region.xy + RAIN_INSET) / 64.0));
+    let size = rain_grid();
+    let cells = u32(size.x * size.y);
+    let lane = index / cells;
+    if lane >= RAIN_LANES { return drop; }
+    let ring = vec2<i32>(i32(index) % size.x, i32(index % cells) / size.x);
+    let start = corner + input.origin / 64;
+    let global = start + ((ring - start) % size + size) % size;
+    let local = global - input.origin / 64;
+    let key = mix_bits(bitcast<u32>(global.x) * 0x9e3779b9u
+        ^ bitcast<u32>(global.y) * 0x85ebca6bu ^ mix_bits(lane) ^ input.seed);
+    let elapsed = (tick % 60u + 60u - key % 60u) % 60u;
+    if elapsed != 0u {
+        if step != 0u || tick < elapsed { return drop; }
+        let old = vec2<i32>(floor((input.prior_edge + RAIN_INSET) / 64.0));
+        if input.resized == 0u && all(local >= old) && all(local < old + size) {
+            // Sixteen 64 px rain cells per chunk. Backfill only the pages
+            // that arrived after the camera moved, never the entire view.
+            let page = surface_page(local >> vec2<u32>(4u));
+            if (input.fresh_pages & (1u << u32(page))) == 0u { return drop; }
+        }
+    }
+    let seed = mix_bits(key ^ mix_bits(tick - elapsed));
+    let birth = 64.0 * (vec2<f32>(local) + vec2(random(seed, 0u), random(seed, 1u)));
+    let plane = vec4(sample.cloud.xy, input.plane.zw);
+    let shape = vec4(sample.cloud.z, input.shape.yzw);
+    let overhead = cloud_density(birth, plane, shape);
+    // A broad front keeps raining between clouds. Thin cosmetic candidates
+    // by a stable hash before they can put pressure on the impact queue.
+    if random(seed, 6u) >= sample.rain * (0.48 + 0.27 * overhead) { return drop; }
+    let height = 84.0 + random(seed, 2u) * 48.0;
+    let speed = 150.0 + random(seed, 3u) * 60.0;
+    let age = f32(elapsed) * DT;
+    let z = height - speed * age;
+    if z <= 0.0 || age >= lifetime_multiplier(3u) { return drop; }
+    if elapsed != 0u {
+        for (var i = 0u; i < 3u; i++) {
+            let h = array(44.0, 32.0, 19.0)[i];
+            if z <= h && receiver_at(birth + sample.ground * ((height - h) / speed), h, step) != 0u { return drop; }
+        }
+    }
+    let position = birth + sample.ground * age;
+    if surface_at(position) == 0u { return drop; }
+    return Particle(position, sample.ground, z, -speed, age, lifetime_multiplier(3u),
+        0.0, 0.0, RAIN_SIZE, seed, vec4(0.57, 0.79, 1.0, 0.62 + random(seed, 4u) * 0.36));
 }
 
 fn integrate(p: ptr<function, Particle>, style: u32, rain: bool, step: u32) {
     let tick = input.first_tick + step;
     let response = input.wind.effects[min(style, 1u)];
-    let flow = target_wind(*p, tick, input.first_tick, input.seed, input.wind, response);
+    var wind = input.wind;
+    if input.plane.z > 0.0 { wind.ground = input.steps[step].ground; }
+    let flow = target_wind(*p, tick, input.first_tick, input.seed, wind, response);
     let phase = random((*p).seed, 10u) * 6.283185;
     var goal = flow;
     var drag = response.drag;
@@ -144,12 +209,22 @@ fn simulate(@builtin(global_invocation_id) invocation: vec3<u32>) {
     let rain = local_slot >= budget && !secondary;
     var particle: Particle;
     var dirty = state[slot].lifetime > 0.0;
+    if secondary && input.suppress_impacts != 0u {
+        if dirty { state[slot].lifetime = 0.0; }
+        return;
+    }
     var spawned = 0u;
     var retired = 0u;
     if dirty {
         particle = state[slot];
         particle.position -= input.shift;
-        if any(particle.position < input.region.xy) || any(particle.position > input.region.zw) {
+        if style == 2u {
+            particle.rotation -= input.shift.x;
+            particle.angular_velocity -= input.shift.y;
+        }
+        // Resizing changes the rain ring's slot-to-cell mapping.
+        if (rain && input.resized != 0u && input.step_count != 0u)
+            || any(particle.position < input.region.xy) || any(particle.position > input.region.zw) {
             particle.lifetime = 0.0;
             retired += 1u;
         }
@@ -160,7 +235,16 @@ fn simulate(@builtin(global_invocation_id) invocation: vec3<u32>) {
             if particle.age >= particle.lifetime {
                 particle.lifetime = 0.0;
             } else {
-                if secondary {
+                if secondary && particle.angular_velocity > 0.0 {
+                    // A bead hangs beneath a canopy edge before falling.
+                    if particle.age >= particle.angular_velocity {
+                        let previous = vec3(particle.position, particle.height);
+                        particle.vertical_velocity -= 225.0 * DT;
+                        particle.height += particle.vertical_velocity * DT;
+                        particle.position += input.steps[step].ground * (0.36 * DT);
+                        collide(&particle, previous, true, input.first_tick + step, slot);
+                    }
+                } else if secondary {
                     particle.vertical_velocity -= 92.0 * DT;
                     particle.position += particle.velocity * DT;
                     particle.height += particle.vertical_velocity * DT;
@@ -178,19 +262,12 @@ fn simulate(@builtin(global_invocation_id) invocation: vec3<u32>) {
 
         if secondary { continue; }
         if rain {
-            // Each reserved slot gets one opportunity per second. All drops
-            // reach the ground before their slot comes around again.
-            let tick = input.first_tick + step;
-            if (local_slot - budget) % 60u == tick % 60u
-                && random(slot ^ mix_bits(tick), input.seed) < input.steps[step].rain {
-                var drop = raindrop(slot, tick);
-                drop.lifetime *= lifetime_multiplier(3u);
-                if surface_at(drop.position, true).y != 0.0 {
-                    if particle.lifetime > 0.0 { retired += 1u; }
-                    particle = drop;
-                    spawned += 1u;
-                    dirty = true;
-                }
+            let drop = raindrop(local_slot - budget, step);
+            if drop.lifetime > 0.0 {
+                if particle.lifetime > 0.0 { retired += 1u; }
+                particle = drop;
+                spawned += 1u;
+                dirty = true;
             }
             continue;
         }

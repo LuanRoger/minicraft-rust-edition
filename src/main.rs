@@ -64,7 +64,8 @@ fn main() {
 
 fn move_camera(
     keys: Res<ButtonInput<KeyCode>>,
-    time: Res<Time>,
+    #[cfg(not(feature = "debug-tools"))] time: Res<Time>,
+    #[cfg(feature = "debug-tools")] time: Res<Time<Real>>,
     mut position: Local<bevy::math::DVec2>,
     stream: Res<Stream>,
     mut zoom: ResMut<rendering::presentation::Zoom>,

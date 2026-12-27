@@ -1,5 +1,6 @@
 mod console;
 mod hardware;
+mod hdr;
 mod lighting;
 mod memory;
 mod performance;
@@ -44,6 +45,22 @@ impl ChunkTimings {
 #[derive(Resource, Default)]
 struct ChunkOverlay(bool);
 
+#[derive(Resource, Default)]
+struct StepWorld(bool);
+
+fn step_world(
+    mut step: ResMut<StepWorld>,
+    mut time: ResMut<Time<Virtual>>,
+    mut generic: ResMut<Time>,
+) {
+    if std::mem::take(&mut step.0) && time.is_paused() {
+        time.advance_by(Duration::from_nanos(
+            1_000_000_000_u64.div_ceil(crate::lighting::weather::HZ.into()),
+        ));
+        *generic = time.as_generic();
+    }
+}
+
 fn draw_chunk_boundaries(overlay: Res<ChunkOverlay>, stream: Res<Stream>, mut gizmos: Gizmos) {
     if overlay.0 {
         for position in stream.loaded.keys() {
@@ -55,6 +72,7 @@ fn draw_chunk_boundaries(overlay: Res<ChunkOverlay>, stream: Res<Stream>, mut gi
 
 impl Plugin for DebugPlugin {
     fn build(&self, app: &mut App) {
+        hdr::install(app);
         app.add_plugins((
             EguiPlugin::default(),
             Frame::new(FRAME_HISTORY),
@@ -63,6 +81,8 @@ impl Plugin for DebugPlugin {
             RenderDiagnosticsPlugin,
         ))
         .init_resource::<ChunkOverlay>()
+        .init_resource::<StepWorld>()
+        .add_systems(PreUpdate, step_world)
         .add_systems(
             Update,
             draw_chunk_boundaries.after(crate::streaming::stream_chunks),
@@ -75,7 +95,6 @@ impl Plugin for DebugPlugin {
                 terrain::panel,
                 rendering::panel,
                 console::panel,
-                lighting::panel,
                 water::panel,
             ),
         );
@@ -87,4 +106,12 @@ pub(crate) fn toggle(keys: &ButtonInput<KeyCode>, key: KeyCode, open: &mut bool)
         *open = !*open;
     }
     *open
+}
+
+// Bevy retains the last measurement even when a pass is disabled or cached.
+pub(crate) fn recent_render_ms(pass: &bevy::diagnostic::Diagnostic) -> Option<f64> {
+    if pass.measurement()?.time.elapsed() > Duration::from_secs(1) {
+        return None;
+    }
+    pass.smoothed()
 }

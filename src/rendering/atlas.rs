@@ -179,9 +179,10 @@ pub(super) fn build_tileset() -> Result<(Image, Image)> {
     let sand = sheet!("sand", 16, 16);
     let grass = sheet!("grass", 16, 16);
     data.extend(composite(&water_border, &sand, true));
+    relief.sand_border(&sand_border);
     data.extend_from_slice(&layers(&sand_border, &grass)[..4 * layer_bytes]);
     data.extend(composite(&water_border, &grass, true));
-    for (plant, mut ground, sprite) in [
+    for (plant, mut ground, mut sprite) in [
         (Plant::Oak, grass.clone(), sheet!("oak", 16, 16)),
         (Plant::Birch, grass.clone(), sheet!("birch", 16, 16)),
         (Plant::Spruce, grass.clone(), sheet!("spruce", 16, 16)),
@@ -192,6 +193,16 @@ pub(super) fn build_tileset() -> Result<(Image, Image)> {
     ] {
         debug_assert_eq!(data.len(), plant_layer(plant) as usize * layer_bytes);
         relief.plant(plant, &sprite);
+        // Leave headroom for moving light on the sun-facing baked highlights.
+        for pixel in sprite.pixels_mut() {
+            match (plant, pixel.0) {
+                (Plant::Cactus, [77, 192, 77, 255]) => pixel.0 = [70, 172, 70, 255],
+                (Plant::Oak, [110, 202, 110, 255]) => pixel.0 = [94, 174, 94, 255],
+                (Plant::Birch, [100, 187, 84, 255]) => pixel.0 = [85, 161, 72, 255],
+                (Plant::Spruce, [69, 147, 97, 255]) => pixel.0 = [61, 136, 88, 255],
+                _ => {}
+            }
+        }
         image::imageops::overlay(&mut ground, &sprite, 0, 0);
         data.extend(layers(&ground, &dirt));
     }
@@ -315,6 +326,12 @@ fn sprite_relief_matches_source_masks_and_world_axes() -> Result {
     assert!(texel(oak, 16, 7, 7)[0] < 128 && texel(oak, 16, 8, 7)[0] > 128);
     assert!(texel(oak, 16, 7, 7)[1] > 128 && texel(oak, 16, 7, 8)[1] < 128);
     assert_eq!(texel(oak, 16, 7, 7)[3], 44);
+    assert!(texel(oak, 16, 7, 14)[3] < 10);
+    let cactus = plant_layer(Plant::Cactus);
+    assert!(texel(cactus, 16, 3, 8)[0] < 64 && texel(cactus, 16, 12, 8)[0] > 191);
+    assert_eq!(texel(cactus, 16, 2, 8)[3], 0);
+    assert_eq!(&texel(cactus, 16, 2, 8)[..3], &texel(cactus, 16, 3, 8)[..3]);
+    assert_eq!(texel(cactus, 16, 0, 0), [128, 128, 255, 0]);
     let daisy = sheet!("oxeye_daisy", 16, 16);
     let (x, y, _) = daisy.enumerate_pixels().find(|(_, _, p)| p[3] > 0).unwrap();
     assert_eq!(

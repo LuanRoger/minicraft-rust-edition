@@ -24,6 +24,9 @@ pub(crate) enum Mode {
 #[derive(Resource, Clone, Copy, PartialEq)]
 pub(crate) struct Settings {
     pub mode: Mode,
+    pub projection: bool,
+    pub contacts: bool,
+    pub occlusion: bool,
     pub height: f32,
     pub length: f32,
     pub opacity: f32,
@@ -44,6 +47,9 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             mode: Mode::Projected,
+            projection: true,
+            contacts: true,
+            occlusion: true,
             height: 1.55,
             length: 1.,
             opacity: 1.,
@@ -120,6 +126,8 @@ pub(crate) struct Params {
     pub settings: Vec4,
     pub options: Vec4,
     pub shapes: [Shape; COUNT],
+    pub wind: Vec4,
+    pub scattering: u32,
 }
 
 impl Frame {
@@ -159,11 +167,12 @@ impl Frame {
                 footprint: Vec4::new(
                     def.footprint.x * settings.radius,
                     def.footprint.y * settings.radius,
-                    (def.contact * settings.contact).min(1.),
+                    (def.contact * settings.contact).min(1.) * f32::from(settings.contacts),
                     def.opacity * settings.opacity,
                 ),
             }
         });
+        let directional = directional && settings.projection;
         let reach = shapes.iter().map(|s| s.pivot_height.w).fold(0., f32::max);
         self.params = Params {
             sun: source(sky.sun, directional, settings.horizon),
@@ -173,10 +182,12 @@ impl Frame {
             options: Vec4::new(
                 settings.width,
                 settings.cutoff,
-                settings.proximity,
+                settings.proximity * f32::from(settings.occlusion),
                 self.view as f32,
             ),
             shapes,
+            wind: Vec4::ZERO,
+            scattering: 0,
         };
         if size == self.size {
             return false;

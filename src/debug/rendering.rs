@@ -33,10 +33,16 @@ pub(super) fn panel(
                 window.scale_factor()
             ));
             if let Some(floor) = floor {
-                ui.label(format!(
-                    "Logical world target: {} × {} px",
-                    floor.size.x, floor.size.y
+                let logical = floor.size.saturating_sub(UVec2::splat(
+                    2 * crate::rendering::presentation::FLOOR_PADDING,
                 ));
+                ui.label(format!(
+                    "World: {} × {} · HDR pair: {:.2} MiB (estimate)",
+                    logical.x,
+                    logical.y,
+                    logical.element_product() as f64 * 16. / 1048576.
+                ));
+                ui.label(format!("Padded floor: {} × {}", floor.size.x, floor.size.y));
             } else {
                 ui.label("Logical world target: unavailable");
             }
@@ -52,15 +58,16 @@ pub(super) fn panel(
                         "elapsed_gpu" => 1,
                         _ => return None,
                     };
-                    Some((pass, column, d.smoothed()?))
+                    Some((pass, column, recent_render_ms(d)?))
                 })
                 .collect();
             timings.sort_unstable_by_key(|&(pass, column, _)| (pass, column));
             if timings.is_empty() {
-                ui.label("Render pass timings: unavailable");
+                ui.label("Render pass timings: no recent samples");
                 return;
             }
-            ui.label("Smoothed pass timings (ms). — indicates no sample.");
+            ui.label("Smoothed pass timings (ms) · last sample within 1 s");
+            ui.small("— unavailable · idle and cached passes disappear");
             egui::ScrollArea::vertical()
                 .max_height(300.0)
                 .show(ui, |ui| {

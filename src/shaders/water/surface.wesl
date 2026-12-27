@@ -1,12 +1,15 @@
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
+import package::shaders::lighting::soil::shade_soil;
+import package::shaders::lighting::mist::mist;
 import package::shaders::lighting::{shade_diffuse, reflected_sky, reflection_hit, light_texel, shadow_view,
     directional, directional_visibility, object_visibility, local_irradiance, local_emission, reflected_emitters,
-    gi_preview, indirect_light};
+    gi_preview, indirect_light, AIR};
 import bevy_sprite_render::mesh2d::view_bindings::globals;
 import package::shaders::water::waves::{flow, surface_normal, reflection_texel, reflection_origin, REFLECTION_CELL_SIZE};
 
 struct Surface {
     ripple_strength: f32,
+    atlas_offset: f32,
     waves: array<vec4<f32>, 3>,
     glint_cosines: vec2<f32>,
     intensity: f32,
@@ -89,8 +92,8 @@ fn shoreline(world: vec2<f32>, distance: f32, time: f32, rim: bool) -> f32 {
     let reach = settings.coast.x;
     if max(settings.foam.y, settings.coast.y) == 0.0 || distance >= max(reach, 1.0) { return 0.0; }
     let t = time * settings.foam.z;
-    let grain = noise(world);
-    let variation = sin(dot(world, vec2<f32>(0.094, 0.133)) + 6.2831853 * t);
+    let grain = noise(vec2<f32>(vec2<i32>(floor(world)) & vec2<i32>(1023)));
+    let variation = sin(dot(world, vec2<f32>(0.094, 0.133)) + light_texel(105).w + 6.2831853 * t);
     var wave = 0.0;
     if settings.coast.y > 0.0 && distance < reach {
         // Increasing time moves a constant phase toward smaller shore distances.
@@ -118,6 +121,22 @@ fn glint(ray: vec3<f32>, index: i32, visibility: f32) -> vec3<f32> {
     return light_texel(index + 1).rgb * (lobe * visibility * max(direction.z, 0.0));
 }
 
+// At low sun angles an orthographic view misses the solar disc. Pick out
+// sun-facing crests using the same wave normals as the reflected sky.
+fn grazing_glint(world: vec2<f32>, normal: vec3<f32>, visibility: f32, time: f32) -> vec3<f32> {
+    let sun = light_texel(1).xyz;
+    let low = smoothstep(0.01,0.13,sun.z) * (1.0-smoothstep(0.18,0.54,sun.z));
+    if low * visibility <= 0.001 { return vec3(0.0); }
+    let facing = dot(normal.xy,sun.xy);
+    // Short, broken one-pixel crests inside larger wave faces.
+    let crest = smoothstep(0.047,0.106,facing);
+    let cell = vec2<i32>(floor(world / vec2(8.,1.))) & vec2(127,1023);
+    let phase = noise(vec2<f32>(cell));
+    let flash = smoothstep(0.74,0.98,cos(6.2831853 * (phase + time*0.625)));
+    let streak = flash * smoothstep(0.064,0.093,facing);
+    return light_texel(2).rgb * vec3(1.5,1.77,0.52) * (low * visibility * (0.56*crest + 3.9*streak));
+}
+
 // Walk at most one source texel per step. An invalid sample anywhere along
 // the displacement rejects the whole ray, including one-pixel sand bars.
 fn refract_bed(screen: vec2<i32>, offset: vec2<i32>) -> vec4<f32> {
@@ -137,7 +156,7 @@ fn refract_bed(screen: vec2<i32>, offset: vec2<i32>) -> vec4<f32> {
 // Procedural approximation: bright, moving ridges on the submerged floor.
 fn caustic_light(world: vec2<f32>, time: f32, depth: f32) -> f32 {
     let angle = time * settings.drift;
-    let p = world / 15.0 + vec2<f32>(sin(angle), cos(angle)) * 0.65;
+    let p = (world + light_texel(AIR+1).zw) / 15.0 + vec2<f32>(sin(angle), cos(angle)) * 0.65;
     let pattern = flow(p) + 0.42 * flow(p.yx * 1.8 - vec2<f32>(cos(angle), sin(angle)));
     let ridge = 1.0 - smoothstep(0.0, 0.16, min(abs(pattern.x), abs(pattern.y)));
     return settings.optics.z * ridge * (1.0 - smoothstep(0.08, 0.68, depth));
@@ -145,6 +164,7 @@ fn caustic_light(world: vec2<f32>, time: f32, depth: f32) -> f32 {
 
 @fragment
 fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
+    if light_texel(8).y == 4.0 { discard; }
     let size = textureDimensions(field);
     let interior = size - vec2<u32>(2u);
     let uv = vec2<f32>(input.uv.x, 1.0 - input.uv.y);
@@ -160,9 +180,11 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let grid = textureDimensions(tiles);
     let q = min(vec2<u32>(uv * vec2<f32>(grid)), grid - 1u);
     let time = (globals.time * settings.clock.x + settings.clock.y) % 3600.0;
-    var layer = textureLoad(tiles, q, 0).r;
+    let tile = textureLoad(tiles, q, 0);
+    var layer = tile.r;
     if layer < 4u {
-        let frame = u32(globals.time * settings.frame_rate) % 8u;
+        let atlas_time = (globals.time + settings.atlas_offset) % 3600.0;
+        let frame = u32(atlas_time * settings.frame_rate) % 8u;
         if frame > 0u {
             layer += settings.extra_frames + (frame - 1u) * 4u;
         }
@@ -176,7 +198,14 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     if art.a == 0.0 {
         let diagnostic_view = light_texel(6).w != 0.0 || shadow_view() != 0.0 || light_texel(10).w != 0.0;
         let emission = select(local_emission(world), vec3<f32>(0.0), diagnostic_view);
-        return vec4<f32>(shade_diffuse(art.rgb, vec2<f32>(0.0), world) + emission, 1.0);
+        let id = select(3u, 4u, layer >= 64u);
+        let dry = shade_soil(art.rgb, vec3(0.0,0.0,1.0), vec3(world,0.0), emission, id, 0u);
+        return vec4<f32>(mist(dry,vec3(world,0.0),1.0), 1.0);
+    }
+    let view = light_texel(8).y;
+    if view == 5.0 || view == 6.0 { return vec4(0.0,0.0,0.0,1.0); }
+    if view == 7.0 {
+        return vec4(select(vec3(0.03,0.10,0.32),vec3(0.06,0.4,0.8), (tile.b & 255u) == 2u),1.0);
     }
     if settings.view == 1u { return vec4<f32>(1.0); }
 
@@ -186,9 +215,14 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     if settings.view == 2u { return vec4<f32>(vec3<f32>(depth), 1.0); }
     if settings.view == 3u { return vec4<f32>(vec3<f32>(distance / settings.coast.z), 1.0); }
     let sand = settings.sand_layer + q.x % 2u + 2u * (1u - q.y % 2u);
-    let waves = surface_normal(world, time, settings.waves, settings.drift, settings.variation);
+    let waves = surface_normal(world, time, settings.waves, settings.drift, settings.variation,
+        light_texel(105), light_texel(106), light_texel(107));
     let slope = rain_slope(world);
-    let normal = select(waves, normalize(waves + vec3(slope, 0.0)), any(slope != vec2(0.0)));
+    if view == 8.0 {
+        return vec4(abs(slope) * 8.0, length(slope) * 4.0, 1.0);
+    }
+    let rain = light_texel(104).x;
+    let normal = normalize(waves + vec3(waves.xy * (0.22 * rain) + slope, 0.0));
     if light_texel(10).w == 1.0 {
         return vec4<f32>(local_irradiance(vec3<f32>(world, 0.0), normal), 1.0);
     }
@@ -242,9 +276,15 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
         color *= 0.78;
     }
     let foam = shoreline(world, distance, time, art.b < 0.5);
+    // Even under an overcast sky, opposing sides of an impact catch
+    // different light. Use only the steep part of the existing wavelet.
+    let crest = dot(slope, vec2(0.38, 0.92));
+    color *= 1.0 - 0.24 * smoothstep(0.018, 0.075, -crest);
+    color += vec3(0.42, 0.75, 0.92) * flat_light * (0.22 * smoothstep(0.015, 0.075, crest));
     let lit_surface = mix(color, vec3<f32>(0.79, 0.98, 0.94) * flat_light, foam);
     let ray = reflect(settings.incident.xyz, normal);
-    let highlights = settings.intensity * (glint(ray, 1, visibility.x) + glint(ray, 3, visibility.y));
+    let highlights = min(vec3(1.6), settings.intensity * (1.0 - 0.78 * rain)
+        * (glint(ray, 1, visibility.x) + glint(ray, 3, visibility.y) + grazing_glint(world,normal,visibility.x,time)));
     let mode = settings.reflections.x;
     var reflection = vec3<f32>(0.0);
     var reflection_weight = 0.0;
@@ -261,7 +301,8 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
             if hit {
                 limit = sample.a;
                 let origin = reflection_origin(cell_id);
-                let hit_normal = surface_normal(origin.xy, time, settings.waves, settings.drift, settings.variation);
+                let hit_normal = surface_normal(origin.xy, time, settings.waves, settings.drift, settings.variation,
+                    light_texel(105), light_texel(106), light_texel(107));
                 let hit_ray = reflect(settings.incident.xyz, hit_normal);
                 reflection = reflection_hit(sample.rgb, origin + hit_ray * sample.a);
             }
@@ -273,7 +314,8 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
         }
         let cosine = clamp(dot(-settings.incident.xyz, normal), 0.0, 1.0);
         let fresnel = 0.02 + 0.98 * pow(1.0 - cosine, 5.0);
-        reflection_weight = min(0.48, fresnel * select(0.32, 2.0, hit)) * settings.reflections.z;
+        reflection_weight = min(0.48, fresnel * select(0.32, 2.0, hit)) * settings.reflections.z * (1.0 - 0.56*rain);
     }
-    return vec4<f32>(mix(lit_surface, reflection, reflection_weight) + highlights * (1.0 - foam) + local_emission(world), 1.0);
+    let lit = mix(lit_surface, reflection, reflection_weight) + highlights * (1.0 - foam) + local_emission(world);
+    return vec4<f32>(mist(lit, vec3(world,0.0), 1.0-0.44*smoothstep(0.0,3.0,distance)), 1.0);
 }

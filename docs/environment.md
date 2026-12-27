@@ -6,6 +6,25 @@ This is an implementation specification for a Rust and Bevy 2D tech demo. It ass
 
 ## Delivery priorities
 
+See [implementation results, visual comparisons and measurements](benchmark/environment.md)
+for E3–E11. The renderer uses shared moisture profiles, per-surface mist and a
+bounded light list. The optional scattering and indirect-light experiments
+remain disabled by default. The checklist below describes the original
+proposals; alternative implementations and validation limits are recorded
+in the results.
+
+### Delivered and verified
+
+- [x] E3–E4: directional sprite shading, contact, HDR, grading and selective bloom.
+- [x] E5–E7: shared weather, wind, rain collisions, water impacts, wetness and temporary pools.
+- [x] E8: height-aware mist and optional four-slice scattering.
+- [x] E9: lanterns, fireflies, local shadowing and independent emission controls.
+- [x] E10: optional cached indirect light, blocker fixtures and GPU reference comparison.
+- [x] E11: inspector, capture automation and three-run shore and storm baselines at both output sizes.
+
+The optional effects received one timing pass each. Live testing on a device
+without compute support remains open.
+
 | Milestone | Work | Evidence required before moving on |
 |---|---|---|
 | A · Ground the scene | E0–E2 | Distinct terrain regions, convincing object contact and stable shadow projections |
@@ -422,13 +441,13 @@ Target a 16.67 ms whole-frame budget at 60 Hz on the selected reference machine.
 
 ### Final capture checklist
 
-- [ ] Same shoreline at noon, sunset, clear night, storm peak and recovery.
-- [ ] Cactus shadow sweep with contact off and on, including low solar angles.
-- [ ] Forest gust, canopy interception, water impacts and damp sand in one shot.
-- [ ] Storm replay with streaks hidden and effects restored.
-- [ ] Frozen 53-pixel pan across positive and negative chunk boundaries.
-- [ ] Night lantern with direct light, bloom and optional bounce isolated.
-- [ ] Before/after captures at native logical scale and normal display scale, with performance results and any rejected experiments.
+- [x] Same shoreline at noon, sunset, clear night, storm peak and recovery.
+- [x] Cactus shadow sweep with contact off and on, including low solar angles.
+- [x] Forest gust, canopy interception, water impacts and damp sand in one shot.
+- [x] Storm replay with streaks hidden and effects restored.
+- [x] Frozen 53-pixel pan across positive and negative chunk boundaries.
+- [x] Night lantern with direct light, bloom and optional bounce isolated.
+- [x] Before/after captures at native logical scale and normal display scale, with performance results and any rejected experiments.
 
 **Definition of done** — The weather and time of day are legible without debug labels. The cactus stays grounded. Water, vegetation, particles and lighting respond to the same events. Pixel silhouettes survive presentation. The default settings meet the measured frame budget, and expensive experiments can be disabled independently.
 

@@ -25,8 +25,14 @@ pub(super) fn dispatch(
     if state.as_ref().is_none_or(|c| c.key != key) {
         *state = Some(Cascades::new(&device, key));
     }
+    let cascades = state.as_mut().unwrap();
+    // The storage texture persists. Invalidate on replacement, not just resize.
+    let signature = (output.texture_view.id(), frame.settings);
+    if cascades.output == Some(signature) && Arc::ptr_eq(&cascades.last, &frame.scene) {
+        return;
+    }
     let mut encoder = device.wgpu_device().create_command_encoder(&default());
-    state.as_mut().unwrap().run(
+    cascades.run(
         &device,
         &queue,
         &mut encoder,
@@ -35,6 +41,7 @@ pub(super) fn dispatch(
         diagnostics.as_deref(),
     );
     queue.submit([encoder.finish()]);
+    cascades.output = Some(signature);
 }
 
 pub(super) struct Cascades {
@@ -43,6 +50,7 @@ pub(super) struct Cascades {
     params: [Buffer; 8],
     scene: Buffer,
     last: Arc<Vec<[f32; 4]>>,
+    output: Option<(TextureViewId, Settings)>,
     reflected: Buffer,
     intervals: [Buffer; 2],
 }
@@ -89,6 +97,7 @@ impl Cascades {
                 BufferUsages::STORAGE | BufferUsages::COPY_DST,
             ),
             last: default(),
+            output: None,
             reflected: buffer("GI diffuse source", bytes, BufferUsages::STORAGE),
             intervals: std::array::from_fn(|_| {
                 buffer(

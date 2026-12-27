@@ -37,6 +37,12 @@ fn sprite_occludes(projected: vec2<f32>, ground_y: f32, height: f32) -> bool {
     if (flags & 8u) != 0u { uv.x = PIECE - 1 - uv.x; }
     if (flags & 4u) != 0u { uv.y = PIECE - 1 - uv.y; }
     if (flags & 2u) != 0u { uv = uv.yx; }
-    let receiver = round(textureLoad(terrain_relief, uv, i32(packed & 65535u), 0).a * 255.0);
+    var layer = packed & 65535u;
+    if layer >= 73u && layer < 85u {
+        let sample = tree_pixel(layer, vec2<u32>(uv), projected, light_texel(WIND));
+        uv = vec2<i32>(sample.xy);
+        layer = sample.z;
+    }
+    let receiver = round(textureLoad(terrain_relief, uv, i32(layer), 0).a * 255.0);
     return receiver > 0.0 && height < receiver;
 }

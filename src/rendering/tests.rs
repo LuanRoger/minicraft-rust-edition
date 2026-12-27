@@ -234,6 +234,12 @@ fn both_water_classes_are_hidden_in_the_terrain_pass_without_an_internal_shoreli
     assert_eq!(tiles.len(), (GRID * GRID) as usize);
     assert!(tiles.iter().all(|tile| tile.tileset_index < 4));
     assert!(tiles.iter().all(|tile| !tile.visible));
+    let pixels = tile_image(&chunk, false).data.unwrap();
+    for (i, tile) in pixels.as_chunks::<8>().0.iter().enumerate() {
+        let x = (i as i32 % GRID as i32) / 2;
+        let y = i as i32 / GRID as i32 / 2;
+        assert_eq!(tile[4], 1 + chunk.tile(x, y).terrain as u8);
+    }
     assert!(tile_data(&chunk, true).iter().all(|tile| tile.visible));
 }
 
