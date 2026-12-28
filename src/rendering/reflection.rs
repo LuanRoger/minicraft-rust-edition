@@ -2,11 +2,11 @@ mod gpu;
 pub(crate) mod shadows;
 
 use super::{
-    TerrainCamera, WaterMaterial, WaterSettings,
+    TerrainCamera, WaterSettings,
     presentation::{FLOOR_PADDING, FloorTarget},
 };
 use crate::{
-    lighting::{Lighting, Sky},
+    lighting::{Lighting, LightingTargets, Sky},
     streaming::RADIUS,
     world::{Chunk, Plant, SIDE, Terrain},
 };
@@ -233,6 +233,11 @@ impl Frame {
                 visible += i32::from((p + 16).cmpgt(origin).all() && p.cmplt(end).all());
             }
         }
+        if params.player.z != 0. {
+            let p = params.player.xy().as_ivec2();
+            total += 1;
+            visible += i32::from((p + 8).cmpgt(origin).all() && (p - 8).cmplt(end).all());
+        }
         let pixels = frame.size.element_product();
         format!(
             "{visible} visible · {} offscreen · 1 draw\n{} × {} · ~{} KiB field, masks and instances",
@@ -286,16 +291,13 @@ struct SceneInputs<'w> {
 }
 
 fn update(
+    player: Option<Single<(&crate::player::Player, &Transform, &Visibility)>>,
     mut frame: ResMut<Frame>,
     inputs: SceneInputs,
     camera: Single<&Transform, With<TerrainCamera>>,
     chunks: Query<(Entity, Ref<Shore>)>,
     mut region: Local<Region>,
-    mut images: ResMut<Assets<Image>>,
-    (mut materials, mut ground): (
-        ResMut<Assets<WaterMaterial>>,
-        Option<ResMut<Assets<crate::lighting::TerrainMaterial>>>,
-    ),
+    mut targets: LightingTargets,
 ) {
     let SceneInputs {
         water: settings,
@@ -313,19 +315,26 @@ fn update(
     let camera = camera.translation.truncate().as_ivec2();
     if let (Some(shadows), Some(sky), Some(lighting)) = (shadows, sky.as_deref(), lighting)
         && frame.shadows.update(
-            &mut images,
+            &mut targets.images,
             *shadows,
             (sky, lighting.directional),
             (view, camera),
         )
     {
-        for (_, material) in materials.iter_mut() {
+        for (_, material) in targets.water.iter_mut() {
             material.shadow = frame.shadows.target.clone();
         }
-        if let Some(ground) = &mut ground {
-            for (_, material) in ground.iter_mut() {
-                material.shadow = frame.shadows.target.clone();
-            }
+        for (_, material) in targets.players.iter_mut() {
+            material.shadow = frame.shadows.target.clone();
+        }
+        for (_, material) in targets.terrain.iter_mut() {
+            material.shadow = frame.shadows.target.clone();
+        }
+    }
+    if let Some(player) = player {
+        let (player, transform, visibility) = *player;
+        if let Some(center) = player.shadow_center(transform, visibility) {
+            frame.shadows.params.player = center.extend(shadows::assets::PLAYER as f32).extend(0.);
         }
     }
     // Reserve room for a partial group at either side of the viewport.
@@ -364,9 +373,9 @@ fn update(
             );
             image.texture_descriptor.usage =
                 TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING;
-            images.add(image)
+            targets.images.add(image)
         });
-        for (_, material) in materials.iter_mut() {
+        for (_, material) in targets.water.iter_mut() {
             material.reflection = frame.target.clone();
         }
     }

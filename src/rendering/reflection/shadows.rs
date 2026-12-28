@@ -59,9 +59,9 @@ impl Default for Settings {
             minimum: 0.,
             softness: 1.25,
             cutoff: 0.5,
-            contact: 1.,
-            proximity: 0.45,
-            radius: 1.,
+            contact: 1.6,
+            proximity: 0.72,
+            radius: 1.2,
             definitions: ASSETS.definitions,
             view: 0,
         }
@@ -127,6 +127,7 @@ pub(crate) struct Params {
     pub options: Vec4,
     pub shapes: [Shape; COUNT],
     pub wind: Vec4,
+    pub player: Vec4,
     pub scattering: u32,
 }
 
@@ -186,6 +187,7 @@ impl Frame {
                 self.view as f32,
             ),
             shapes,
+            player: Vec4::ZERO,
             wind: Vec4::ZERO,
             scattering: 0,
         };

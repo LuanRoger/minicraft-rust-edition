@@ -7,6 +7,7 @@ use bevy::{
 
 pub(crate) fn install_lighting(app: &mut App) {
     embedded_asset!(app, "terrain.wesl");
+    embedded_asset!(app, "player.wesl");
     bevy::shader::load_shader_library!(app, "lighting.wesl");
     bevy::shader::load_shader_library!(app, "lighting/clouds.wesl");
     bevy::shader::load_shader_library!(app, "lighting/gust.wesl");
@@ -24,6 +25,10 @@ pub(crate) fn terrain() -> ShaderRef {
     ShaderRef::Path(
         AssetPath::from_path_buf(embedded_path!("terrain.wesl")).with_source("embedded"),
     )
+}
+
+pub(crate) fn player() -> ShaderRef {
+    ShaderRef::Path(AssetPath::from_path_buf(embedded_path!("player.wesl")).with_source("embedded"))
 }
 
 pub(crate) fn floor() -> ShaderRef {

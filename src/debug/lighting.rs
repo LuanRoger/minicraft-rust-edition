@@ -407,7 +407,7 @@ pub(super) fn cloud_controls(ui: &mut egui::Ui, clouds: &mut Clouds) {
     ui.checkbox(&mut clouds.enabled, "Cloud shadows");
     ui.checkbox(&mut clouds.paused, "Pause cloud motion");
     ui.add(egui::Slider::new(&mut clouds.contrast, 0.5..=2.0).text("Density contrast"));
-    ui.add(egui::Slider::new(&mut clouds.scale, 256.0..=768.0).text("Feature size (px)"));
+    ui.add(egui::Slider::new(&mut clouds.scale, 80.0..=768.0).text("Feature size (px)"));
     ui.add(egui::Slider::new(&mut clouds.softness, 0.025..=0.25).text("Edge softness"));
     ui.add(egui::Slider::new(&mut clouds.altitude, 128.0..=256.0).text("Altitude (px)"));
     ui.add(egui::Slider::new(&mut clouds.lunar_strength, 0.0..=0.35).text("Lunar attenuation"));

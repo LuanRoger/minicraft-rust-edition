@@ -1,0 +1,31 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -28,0 +29,11 @@
++    #[cfg(feature = "debug-tools")]
++    let plugins = if let Some(output) = debug::capture::Capture::from_env() {
++        app.insert_resource(output);
++        plugins.set(bevy::render::RenderPlugin {
++            synchronous_pipeline_compilation: true,
++            ..default()
++        })
++    } else {
++        plugins
++    };
++
+--- a/src/player.rs
++++ b/src/player.rs
+@@ -64,0 +65,14 @@
++    #[cfg(feature = "debug-tools")]
++    pub(crate) fn preview_at(&mut self, feet: IVec2) {
++        *self = Self {
++            feet: feet.as_dvec2(),
++            facing: IVec2::NEG_Y,
++            ..default()
++        };
++    }
++
++    #[cfg(feature = "debug-tools")]
++    pub(crate) fn preview_camera(&mut self, center: IVec2) {
++        self.scout = Some(center.as_dvec2());
++    }
++

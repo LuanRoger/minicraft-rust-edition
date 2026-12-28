@@ -1,5 +1,10 @@
 use super::gpu::Tracer;
 use super::*;
+use crate::{
+    lighting::TerrainMaterial,
+    player::{Player, PlayerMaterial},
+    rendering::WaterMaterial,
+};
 
 use bevy::render::{
     render_resource::*,
@@ -16,6 +21,8 @@ fn fallback_and_region_changes_control_texture_and_scene_lifetimes() {
         .init_resource::<FloorTarget>()
         .init_resource::<Assets<Image>>()
         .init_resource::<Assets<WaterMaterial>>()
+        .init_resource::<Assets<TerrainMaterial>>()
+        .init_resource::<Assets<PlayerMaterial>>()
         .add_systems(PostUpdate, update);
     let world = app.world_mut();
     world.resource_mut::<FloorTarget>().size = UVec2::new(534, 374);
@@ -83,6 +90,8 @@ fn shadows_toggle_without_water_reflections() {
         .init_resource::<FloorTarget>()
         .init_resource::<Assets<Image>>()
         .init_resource::<Assets<WaterMaterial>>()
+        .init_resource::<Assets<TerrainMaterial>>()
+        .init_resource::<Assets<PlayerMaterial>>()
         .init_resource::<shadows::Settings>()
         .init_resource::<Sky>()
         .init_resource::<Lighting>()
@@ -90,19 +99,29 @@ fn shadows_toggle_without_water_reflections() {
     let world = app.world_mut();
     world.resource_mut::<FloorTarget>().size = UVec2::new(534, 374);
     world.spawn((Transform::from_xyz(-1., 0., 0.), TerrainCamera));
+    let player = world
+        .spawn((
+            Player::default(),
+            Transform::from_xyz(-3., 9., 2.),
+            Visibility::Inherited,
+        ))
+        .id();
     app.update();
     let frame = app.world().resource::<Frame>();
     assert!(frame.target.is_none());
     assert_eq!(frame.shadows.mode, shadows::Mode::Projected);
     assert_eq!(frame.shadows.size, UVec2::new(526, 366));
     assert!(frame.shadows.target.is_some());
+    assert_eq!(frame.shadows.params.player, Vec4::new(-3., 9., 7., 0.));
     let scene = frame.scene.clone();
+    *app.world_mut().get_mut::<Visibility>(player).unwrap() = Visibility::Hidden;
     app.world_mut().resource_mut::<Frame>().supported = true;
     app.update();
     let frame = app.world().resource::<Frame>();
     assert_eq!(frame.shadows.mode, shadows::Mode::Projected);
     assert_eq!(frame.shadows.size, UVec2::new(526, 366));
     assert!(Arc::ptr_eq(&scene, &frame.scene));
+    assert_eq!(frame.shadows.params.player, Vec4::ZERO);
     app.world_mut().resource_mut::<shadows::Settings>().mode = shadows::Mode::Off;
     app.update();
     let frame = app.world().resource::<Frame>();

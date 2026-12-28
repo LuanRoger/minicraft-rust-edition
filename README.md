@@ -5,6 +5,9 @@ Explore the surface on foot, swim across water, or scout with a free camera.
 Look for tree groves, stairs down, and chests in abandoned villages. Stairs
 and chests are surface landmarks for now.
 
+[Compare the original and remastered scenes](docs/benchmark/remaster/README.md)
+or [run the screenshot checks](docs/benchmark/remaster/README.md#reproduce-the-captures).
+
 The player uses Minicraft+’s default Paul skin and swim graphics from the
 bundled `skins.png` and `hud.png`. See the upstream
 [credits](https://github.com/MinicraftPlus/minicraft-plus-revived/blob/65420db46b8a32fdc81182d1eb7468e959051671/Credits.md)
@@ -66,8 +69,9 @@ cargo run --locked --features debug-tools
   Adjust pivots, height, reach, opacity and footprint per caster. Inspect solar,
   lunar, contact and combined visibility. F4 shows pass timings where supported.
 - **F6 → Local lights and bloom** adjusts illumination, local occlusion and
-  bloom independently. Use **Local irradiance** and **Emission** to inspect
-  each term.
+  bloom independently. A small warm light follows the player after sunset.
+  Disable local illumination to see the moonlight alone. Use **Local irradiance**
+  and **Emission** to inspect each term.
 - **F6 → Global illumination · experimental** defaults to **Direct only**.
   **One bounce** adds indirect light from local emissive sources when present.
   **Resolved** isolates the transport field. F4 shows compute timings on
@@ -110,4 +114,5 @@ The reference checkout is optional for both building and running.
 - [Water rendering stages](docs/water.md)
 - [Environment plan and visual checks](docs/environment.md)
 - [Environment captures and performance](docs/benchmark/environment.md)
+- [Lighting, materials and player rendering](docs/remaster.md)
 - [Benchmarks](docs/benchmark/README.md)

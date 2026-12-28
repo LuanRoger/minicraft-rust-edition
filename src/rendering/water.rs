@@ -114,10 +114,10 @@ impl Default for WaterSettings {
             intensity: 0.08,
             roughness: 0.8,
             foam_width: 2.0,
-            foam_intensity: 0.72,
+            foam_intensity: 0.32,
             pulse_speed: 1.0,
             coast_radius: 2.75,
-            coast_strength: 0.24,
+            coast_strength: 0.11,
         }
     }
 }

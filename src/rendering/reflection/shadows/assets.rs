@@ -1,7 +1,8 @@
 use super::*;
 use std::sync::LazyLock;
 
-pub const COUNT: usize = 7;
+pub const PLAYER: usize = 7;
+pub const COUNT: usize = PLAYER + 1;
 pub(super) const PAD: usize = 4;
 pub(super) const SIDE: usize = 16 + 2 * PAD;
 #[cfg(feature = "debug-tools")]
@@ -13,6 +14,7 @@ pub const NAMES: [&str; COUNT] = [
     "Fern",
     "Isolated rock",
     "Rock boundary",
+    "Player",
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -109,16 +111,20 @@ pub(super) static ASSETS: LazyLock<AssetsData> = LazyLock::new(|| {
         }
     }
     masks[6].fill(255);
-    // Untrimmed source pixels, +Y down. The four upright base rows
-    // terminate at y=15.5; rocks and connected cliffs have a plan footprint.
+    let player = crate::player::art::skins();
+    for (pixel, alpha) in masks[PLAYER].iter_mut().enumerate() {
+        *alpha = player.get_pixel(pixel as u32 % 16, pixel as u32 / 16)[3];
+    }
+    // Pivots in untrimmed source pixels, +Y down. Rocks use a plan footprint.
     let defs = [
-        (15.5, 16., 28., 3., 1.8, 0.25, 0.82),
-        (15.5, 12., 28., 3., 1.8, 0.20, 0.78),
-        (15.5, 15., 28., 3., 1.8, 0.23, 0.84),
+        (15.5, 19., 32., 3., 1.8, 0.25, 0.82),
+        (15.5, 16., 32., 3., 1.8, 0.20, 0.78),
+        (15.5, 18., 32., 3., 1.8, 0.23, 0.84),
         (15.5, 10., 20., 2.5, 1.5, 0.18, 0.78),
-        (15.5, 4., 8., 2., 1.5, 0.15, 0.58),
-        (8., 3., 6., 7., 6., 0.2, 0.74),
-        (8., 8., 16., 8., 2., 0.18, 0.80),
+        (15.5, 8., 13., 2., 1.5, 0.15, 0.65),
+        (8., 5., 9., 7., 6., 0.2, 0.74),
+        (8., 11., 20., 8., 2., 0.18, 0.80),
+        (14.5, 13., 24., 4., 1.8, 0.25, 0.80),
     ];
     let definitions = std::array::from_fn(|i| {
         let (base, height, reach, x, y, contact, opacity) = defs[i];
@@ -167,11 +173,15 @@ mod tests {
         assert_eq!(ASSETS.masks[0], ASSETS.masks[2]);
         assert_ne!(ASSETS.masks[0], ASSETS.masks[3]);
         assert_ne!(ASSETS.masks[3], ASSETS.masks[4]);
-        for (kind, mask) in ASSETS.masks[..6].iter().enumerate() {
+        for (kind, mask) in ASSETS.masks.iter().enumerate() {
+            if kind == 6 {
+                assert_eq!(*mask, [255; 256]);
+                continue;
+            }
             assert!(mask.contains(&0) && mask.contains(&255));
             let pivot = ASSETS.definitions[kind].pivot * 16.;
             assert_eq!(mask[pivot.y as usize * 16 + pivot.x as usize], 255);
-            if kind < 5 {
+            if kind < 5 || kind == PLAYER {
                 assert_eq!(
                     mask.iter().rposition(|&a| a > 0).unwrap() / 16,
                     pivot.y as usize

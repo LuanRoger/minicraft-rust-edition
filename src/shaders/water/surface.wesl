@@ -6,6 +6,7 @@ import package::shaders::lighting::{shade_diffuse, reflected_sky, reflection_hit
     gi_preview, indirect_light, AIR};
 import bevy_sprite_render::mesh2d::view_bindings::globals;
 import package::shaders::water::waves::{flow, surface_normal, reflection_texel, reflection_origin, REFLECTION_CELL_SIZE};
+import package::shaders::lighting::clouds::lattice_value;
 
 struct Surface {
     ripple_strength: f32,
@@ -101,7 +102,7 @@ fn shoreline(world: vec2<f32>, distance: f32, time: f32, rim: bool) -> f32 {
         let crest = abs(fract(phase) - 0.5);
         let falloff = 1.0 - smoothstep(0.0, reach, distance);
         // Break long contour lines into shorter crests along the bank.
-        let coverage = smoothstep(-0.55, 0.48, flow(world / 20.0 + vec2<f32>(variation * 0.25, 0.0)).x);
+        let coverage = smoothstep(0.04, 0.64, flow(world / 20.0 + vec2<f32>(variation * 0.25, 0.0)).x);
         wave = (1.0 - smoothstep(0.022, 0.105, crest)) * falloff * coverage;
     }
     let pulse = sin(6.2831853 * (t + 0.065 * variation));
@@ -121,6 +122,21 @@ fn glint(ray: vec3<f32>, index: i32, visibility: f32) -> vec3<f32> {
     return light_texel(index + 1).rgb * (lobe * visibility * max(direction.z, 0.0));
 }
 
+// Keep each flash centered on one world texel as it waxes and wanes.
+// The 64-cell period divides the streaming rebase.
+fn sparkle(world: vec2<f32>, time: f32) -> f32 {
+    let pixel = vec2<i32>(floor(world));
+    let cell = (pixel >> vec2(4u)) & vec2(63);
+    let jitter = vec2(lattice_value(cell), lattice_value(cell + vec2(64,0)));
+    let offset = vec2<i32>(jitter * 12.0) + vec2(2);
+    let d = abs((pixel & vec2(15)) - offset);
+    if d.x + d.y > 1 { return 0.0; }
+    let speed = 0.24 + 0.03 * floor(8.0 * jitter.x);
+    let pulse = cos(6.2831853 * (time*speed + lattice_value(cell + vec2(0,64))));
+    let flash = smoothstep(0.962, 1.0, pulse);
+    return select(flash * flash * 0.50, flash * 2.1, d.x + d.y == 0);
+}
+
 // At low sun angles an orthographic view misses the solar disc. Pick out
 // sun-facing crests using the same wave normals as the reflected sky.
 fn grazing_glint(world: vec2<f32>, normal: vec3<f32>, visibility: f32, time: f32) -> vec3<f32> {
@@ -129,12 +145,12 @@ fn grazing_glint(world: vec2<f32>, normal: vec3<f32>, visibility: f32, time: f32
     if low * visibility <= 0.001 { return vec3(0.0); }
     let facing = dot(normal.xy,sun.xy);
     // Short, broken one-pixel crests inside larger wave faces.
-    let crest = smoothstep(0.047,0.106,facing);
+    let crest = smoothstep(0.053,0.116,facing);
     let cell = vec2<i32>(floor(world / vec2(8.,1.))) & vec2(127,1023);
     let phase = noise(vec2<f32>(cell));
     let flash = smoothstep(0.74,0.98,cos(6.2831853 * (phase + time*0.625)));
     let streak = flash * smoothstep(0.064,0.093,facing);
-    return light_texel(2).rgb * vec3(1.5,1.77,0.52) * (low * visibility * (0.56*crest + 3.9*streak));
+    return light_texel(2).rgb * vec3(1.5,1.6,0.52) * (low * visibility * (0.56*crest + 3.9*streak));
 }
 
 // Walk at most one source texel per step. An invalid sample anywhere along
@@ -256,7 +272,7 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
 
     // The floor target contains unlit sand. Light it at the accepted
     // refracted texel before transmitting it through the water.
-    let bed_weight = 0.32 * settings.floor_visibility;
+    let bed_weight = 0.18 * settings.floor_visibility;
     var lit_bed = vec3<f32>(0.0);
     if bed_weight > 0.0 {
         lit_bed = shade_diffuse(bed, vec2<f32>(0.0), bed_world);
@@ -264,13 +280,14 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
             lit_bed += bed * sunlight * caustic_light(bed_world, time, depth);
         }
     }
-    let shallow = mix(vec3<f32>(0.04, 0.42, 0.51) * surface_light,
-        lit_bed * vec3<f32>(0.32, 0.68, 1.1), bed_weight);
-    let deep = vec3<f32>(0.018, 0.125, 0.31);
-    let transmission = exp(-settings.absorption * (depth * settings.depth_scale));
+    let shallow = mix(vec3(0.008, 0.52, 0.52) * surface_light,
+        lit_bed * vec3(0.12, 0.79, 1.1), bed_weight);
+    let deep = vec3(0.001, 0.10, 0.215);
+    let transmission = exp(-settings.absorption * (1.25 * depth * settings.depth_scale));
     var color = mix(deep * surface_light, shallow, transmission);
+    color += moonlight * vec3(0.0, 0.09, 0.28) * transmission;
     if art.g > 0.15 {
-        color = mix(color, vec3<f32>(0.48, 0.87, 0.94) * flat_light, 0.045);
+        color = mix(color, vec3<f32>(0.26, 0.82, 0.94) * flat_light, 0.024);
     } else if art.b < 0.5 {
         color *= 0.78;
     }
@@ -282,8 +299,10 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     color += vec3(0.42, 0.75, 0.92) * flat_light * (0.22 * smoothstep(0.015, 0.075, crest));
     let lit_surface = mix(color, vec3<f32>(0.79, 0.98, 0.94) * flat_light, foam);
     let ray = reflect(settings.incident.xyz, normal);
+    let flash = sparkle(world, time) * (sunlight * vec3(0.82, 1.36, 2.6) + moonlight * 2.8);
     let highlights = min(vec3(1.6), settings.intensity * (1.0 - 0.78 * rain)
-        * (glint(ray, 1, visibility.x) + glint(ray, 3, visibility.y) + grazing_glint(world,normal,visibility.x,time)));
+        * (glint(ray, 1, visibility.x) + glint(ray, 3, visibility.y)
+            + 0.52 * grazing_glint(world, normal, visibility.x, time) + 12.5 * flash));
     let mode = settings.reflections.x;
     var reflection = vec3<f32>(0.0);
     var reflection_weight = 0.0;
@@ -313,7 +332,7 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
         }
         let cosine = clamp(dot(-settings.incident.xyz, normal), 0.0, 1.0);
         let fresnel = 0.02 + 0.98 * pow(1.0 - cosine, 5.0);
-        reflection_weight = min(0.48, fresnel * select(0.32, 2.0, hit)) * settings.reflections.z * (1.0 - 0.56*rain);
+        reflection_weight = min(0.48, fresnel * select(0.11, 2.0, hit)) * settings.reflections.z * (1.0 - 0.56*rain);
     }
     let lit = mix(lit_surface, reflection, reflection_weight) + highlights * (1.0 - foam) + local_emission(world);
     return vec4<f32>(mist(lit, vec3(world,0.0), 1.0-0.44*smoothstep(0.0,3.0,distance)), 1.0);

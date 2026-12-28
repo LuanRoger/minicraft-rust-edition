@@ -1,5 +1,6 @@
 # Benchmarks
 
+- [Visual remaster](remaster/README.md): paired native screenshots, regression checks, frame timings and memory.
 - [Terrain generation and memory](generation.md): Criterion, heap and in-game memory measurements.
 - [Terrain presentation](presentation.md): historical direct and pixel-grid comparison.
 - [Rendering workloads](rendering.md): chunk image construction, GI snapshot heap cost, and Vulkan uploads.

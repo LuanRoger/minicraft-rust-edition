@@ -11,6 +11,25 @@ const SIZE: UVec2 = UVec2::new(480, 270);
 #[derive(Resource, Default)]
 pub(crate) struct Zoom(pub i32);
 
+#[derive(bevy::ecs::system::SystemParam)]
+pub(crate) struct Grid<'w, 's> {
+    window: Single<'w, 's, &'static Window, With<PrimaryWindow>>,
+    zoom: Res<'w, Zoom>,
+    #[cfg(feature = "debug-tools")]
+    capture: Option<Res<'w, crate::debug::capture::Capture>>,
+}
+
+impl Grid<'_, '_> {
+    fn layout(&self) -> (f32, UVec2) {
+        let layout = grid_layout(self.window.physical_size(), self.zoom.0);
+        #[cfg(feature = "debug-tools")]
+        if self.capture.is_some() {
+            return (layout.0, SIZE);
+        }
+        layout
+    }
+}
+
 #[derive(Component)]
 pub struct TerrainCamera;
 
@@ -46,15 +65,14 @@ pub(crate) const FLOOR_PADDING: u32 = 4;
 // Parent the source camera to the terrain camera so both see the same
 // rounded transform, including the frame that crosses a chunk boundary.
 pub fn fit_floor(
-    zoom: Res<Zoom>,
+    grid: Grid,
     mut commands: Commands,
-    window: Single<&Window, With<PrimaryWindow>>,
     terrain: Single<Entity, With<TerrainCamera>>,
     mut floor: ResMut<FloorTarget>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<super::WaterMaterial>>,
 ) {
-    let (_, view) = grid_layout(window.physical_size(), zoom.0);
+    let (_, view) = grid.layout();
     let size = view + UVec2::splat(2 * FLOOR_PADDING);
     if size == floor.size {
         return;
@@ -174,17 +192,16 @@ fn fit(size: UVec2, scale: f32) -> OrthographicProjection {
 }
 
 pub fn fit_canvas(
-    zoom: Res<Zoom>,
+    grid: Grid,
     mut lighting: ResMut<crate::lighting::Lighting>,
-    window: Single<&Window, With<PrimaryWindow>>,
     mut screen: Single<&mut Projection, With<Screen>>,
     mut canvas: Query<&mut Sprite, With<Canvas>>,
     mut images: ResMut<Assets<Image>>,
     mut last: Local<Option<UVec2>>,
 ) {
-    let size = window.physical_size();
-    if *last != Some(size) || zoom.is_changed() {
-        let (scale, target) = grid_layout(size, zoom.0);
+    let size = grid.window.physical_size();
+    if *last != Some(size) || grid.zoom.is_changed() {
+        let (scale, target) = grid.layout();
         lighting.detail_limit = if scale < grid_layout(size, 0).0 {
             22.
         } else {

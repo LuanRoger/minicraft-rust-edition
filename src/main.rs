@@ -25,6 +25,16 @@ fn main() {
         });
     #[cfg(feature = "debug-tools")]
     let plugins = plugins.set(debug::log_plugin());
+    #[cfg(feature = "debug-tools")]
+    let plugins = if let Some(output) = debug::capture::Capture::from_env() {
+        app.insert_resource(output);
+        plugins.set(bevy::render::RenderPlugin {
+            synchronous_pipeline_compilation: true,
+            ..default()
+        })
+    } else {
+        plugins
+    };
 
     app.add_plugins(plugins)
         .add_plugins((lighting::LightingPlugin, rendering::WaterPlugin))
@@ -45,7 +55,10 @@ fn main() {
     #[cfg(feature = "debug-tools")]
     app.add_plugins(debug::DebugPlugin);
     rendering::install_particles(&mut app);
-    app.add_systems(Startup, player::spawn)
+    app.add_plugins(bevy::sprite_render::Material2dPlugin::<
+        player::PlayerMaterial,
+    >::default())
+        .add_systems(PostStartup, player::spawn)
         .add_systems(Update, player::control.before(stream_chunks))
         .add_systems(Update, player::draw.after(stream_chunks));
     app.run();

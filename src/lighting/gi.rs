@@ -6,10 +6,8 @@ mod gpu;
 #[cfg(test)]
 mod tests;
 
-use super::{TerrainMaterial, local};
-use crate::rendering::{
-    TerrainCamera, WaterMaterial, presentation::FloorTarget, reflection::Shore,
-};
+use super::{LightingTargets, local};
+use crate::rendering::{TerrainCamera, presentation::FloorTarget, reflection::Shore};
 use bevy::{
     asset::RenderAssetUsages,
     prelude::*,
@@ -85,15 +83,8 @@ fn configure(device: Res<RenderDevice>, adapter: Res<RenderAdapter>, mut frame: 
         && limits.max_storage_buffer_binding_size >= 768 * 768 * 8 * 16;
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
-struct Targets<'w> {
-    images: ResMut<'w, Assets<Image>>,
-    materials: ResMut<'w, Assets<TerrainMaterial>>,
-    waters: ResMut<'w, Assets<WaterMaterial>>,
-}
-
-impl Targets<'_> {
-    fn resize(&mut self, frame: &mut Frame, size: UVec2) -> bool {
+impl LightingTargets<'_> {
+    fn resize_indirect(&mut self, frame: &mut Frame, size: UVec2) -> bool {
         if frame.size == size {
             return false;
         }
@@ -113,10 +104,13 @@ impl Targets<'_> {
                 TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING;
             self.images.add(image)
         });
-        for (_, m) in self.materials.iter_mut() {
+        for (_, m) in self.terrain.iter_mut() {
             m.indirect = frame.target.clone();
         }
-        for (_, m) in self.waters.iter_mut() {
+        for (_, m) in self.water.iter_mut() {
+            m.indirect = frame.target.clone();
+        }
+        for (_, m) in self.players.iter_mut() {
             m.indirect = frame.target.clone();
         }
         true
@@ -140,10 +134,10 @@ fn prepare(
     floor: Res<FloorTarget>,
     shores: Query<(Entity, Ref<Shore>)>,
     (mut sources, mut emitters): (Local<Vec<Entity>>, Local<Vec<local::Emitter>>),
-    mut targets: Targets,
+    mut targets: LightingTargets,
 ) {
     let size = domain_size(&settings, frame.supported, floor.size);
-    let resized = targets.resize(&mut frame, size);
+    let resized = targets.resize_indirect(&mut frame, size);
     if size == UVec2::ZERO {
         if frame.mapping[0].z != 0. {
             frame.mapping = default();

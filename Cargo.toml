@@ -34,6 +34,10 @@ path = "src/main.rs"
 required-features = ["game"]
 bench = false
 
+[[example]]
+name = "compare_visuals"
+required-features = ["debug-tools"]
+
 [[bench]]
 name = "generation"
 harness = false

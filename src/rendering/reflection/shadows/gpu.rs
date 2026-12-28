@@ -1,4 +1,7 @@
-use super::{ASSETS, COUNT, Frame, Params, assets::SIDE};
+use super::{
+    ASSETS, COUNT, Frame, Params,
+    assets::{PLAYER, SIDE},
+};
 use crate::rendering::reflection::{Kind, Scene};
 use bevy::{
     prelude::*,
@@ -132,9 +135,13 @@ impl Pass {
                 );
             }
             let count = data.len() as u32 / 16;
-            if data.is_empty() {
-                data.resize(16, 0);
-            }
+            // The last instance follows the player uniform without rebuilding
+            // or uploading the chunk instance buffer on every step.
+            data.extend(
+                [0., 0., PLAYER as f32, 0.]
+                    .into_iter()
+                    .flat_map(f32::to_ne_bytes),
+            );
             let buffer = device.create_buffer_with_data(&BufferInitDescriptor {
                 label: Some("projected shadow casters"),
                 contents: &data,
@@ -181,7 +188,7 @@ impl Pass {
             } else {
                 6
             },
-            0..*count,
+            0..*count + u32::from(frame.params.player.z != 0.),
         );
     }
 }

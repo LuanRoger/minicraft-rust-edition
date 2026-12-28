@@ -200,13 +200,13 @@ fn directional_visibility(receiver: vec3<f32>, geometry: vec2<f32>) -> vec2<f32>
 // Local irradiance is evaluated at the same physical receiver. Emission
 // bypasses ambient, direct light and cloud attenuation.
 fn shade_receiver(albedo: vec3<f32>, normal: vec3<f32>, receiver: vec3<f32>,
-                  local_light: vec3<f32>, emission: vec3<f32>) -> vec3<f32> {
-    return shade_with_visibility(albedo, normal, receiver, local_light, emission,
+                  material: u32, emission: vec3<f32>) -> vec3<f32> {
+    return shade_with_visibility(albedo, normal, receiver, material, emission,
         select(0.0, 1.0, receiver.z > 0.0));
 }
 
 fn shade_with_visibility(albedo: vec3<f32>, normal: vec3<f32>, receiver: vec3<f32>,
-                  local_light: vec3<f32>, emission: vec3<f32>, above_ground: f32) -> vec3<f32> {
+                  material: u32, emission: vec3<f32>, above_ground: f32) -> vec3<f32> {
     if gi_preview() { return indirect_light(receiver.xy); }
     if light_texel(10).w == 1.0 { return local_irradiance(receiver, normal); }
     if light_texel(10).w == 2.0 { return emission; }
@@ -237,9 +237,47 @@ fn shade_with_visibility(albedo: vec3<f32>, normal: vec3<f32>, receiver: vec3<f3
     // The field represents the ground plane. Elevated pixels keep their
     // own cloud projection instead of receiving their own caster's shadow.
     let geometry = mix(visibility.rgb, vec3<f32>(1.0), above_ground);
-    let direct = sun * geometry.x * directional(normal, 1) + moon * geometry.y * directional(normal, 3);
-    return albedo * (ambient.rgb * geometry.z + direct + local_light + local_irradiance(receiver, normal)
-        + indirect_light(receiver.xy)) + emission;
+    let solar = sun * geometry.x * directional(normal, 1);
+    let lunar = moon * geometry.y * directional(normal, 3);
+    var response = albedo;
+    var highlight = vec3(0.0);
+    if material == 4u {
+        // The two green swatches scatter yellow light on sunlit grass tips.
+        let tips = smoothstep(0.40, 0.65, albedo.g);
+        response = albedo * vec3(1.0, 1.09, 0.19)
+            + vec3(0.30 + 0.26*tips, 0.04*tips, 0.0) * albedo.g * smoothstep(0.25, 0.94, sun * geometry.x);
+        response.r += albedo.g * 0.67 * (1.0 - smoothstep(0.0, 0.47, light_texel(1).z));
+        highlight = lunar * vec3(0.03, 0.06, 0.22) * albedo.g;
+    } else if material == 3u {
+        response *= vec3(0.95, 0.70, 0.67);
+    } else if material == 8u {
+        let rim = smoothstep(0.26, 0.41, dot(normal.xy, light_texel(1).xy));
+        let edge = smoothstep(0.26, 0.41, dot(normal.xy, light_texel(3).xy));
+        highlight = min(solar, vec3(1.5)) * rim * vec3(0.55, 0.30, 0.09) + lunar * edge * 0.98;
+        highlight += albedo * ambient.rgb * vec3(1.2, 1.1, 0.55);
+        response *= 1.32;
+    } else if material == 5u || material == 6u || material == 7u {
+        // A narrow, light-facing lip on crowns and stone bevels. Preserve ink.
+        let dir = light_texel(1).xy;
+        let across = dot(normal.xy, dir) / max(length(dir), 0.45);
+        let ink = smoothstep(0.008, 0.085, albedo.g);
+        let leaf = material != 6u;
+        let rim = select(smoothstep(0.26, 0.50, across), smoothstep(0.47, 0.70, across), leaf);
+        let tint = select(vec3(0.68, 0.29, 0.06), vec3(0.55, 0.46, 0.085), leaf);
+        highlight = min(solar, vec3(1.6)) * rim * tint * ink;
+        let silver = smoothstep(0.27, 0.43, dot(normal.xy, light_texel(3).xy));
+        highlight += lunar * silver * ink * vec3(0.56, 0.8, 1.1);
+        if leaf {
+            response *= vec3(1.42, 1.22, 0.67);
+            highlight += albedo * ambient.rgb * 0.24;
+        } else {
+            response *= vec3(0.91, 0.80, 0.93);
+            // Cool reflected skylight on horizontal rock, darken vertical faces.
+            highlight += ambient.rgb * albedo * (0.34 * normal.z);
+        }
+    }
+    return albedo * (ambient.rgb * geometry.z + lunar + local_irradiance(receiver, normal)
+        + indirect_light(receiver.xy)) + response * solar + highlight + emission;
 }
 
 // Ground-field visibility is representative near the base of a proxy.
@@ -254,5 +292,5 @@ fn reflection_hit(albedo: vec3<f32>, hit: vec3<f32>) -> vec3<f32> {
 }
 
 fn shade_diffuse(albedo: vec3<f32>, slope: vec2<f32>, world: vec2<f32>) -> vec3<f32> {
-    return shade_receiver(albedo, ground_normal(slope), vec3<f32>(world, 0.0), vec3<f32>(0.0), vec3<f32>(0.0));
+    return shade_receiver(albedo, ground_normal(slope), vec3<f32>(world, 0.0), 0u, vec3<f32>(0.0));
 }

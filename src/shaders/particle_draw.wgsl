@@ -129,7 +129,7 @@ fn sprite_vertex(vertex: u32, particle: Particle) -> VertexOut {
         let foreground = (particle.seed & 15u) == 0u;
         shutter = clamp(length(motion) * 0.031 / 5.0, 0.8, 1.3);
         tail = round(-motion * (0.0155 * visual.size.w));
-        tint.a *= select(0.85, 1.18, foreground);
+        tint.a *= select(1.10, 1.52, foreground);
         let increment = 0.1308997;
         angle = round(atan2(motion.x, -motion.y) / increment) * increment;
         layer = select(5u, 4u, foreground);
@@ -222,7 +222,7 @@ fn fragment_particle(vertex: VertexOut) -> @location(0) vec4<f32> {
         } else {
             let above_ground = smoothstep(0.0, 44.0, vertex.receiver.z);
             rgb = shade_with_visibility(rgb, vec3(0.0, 0.0, 1.0), vertex.receiver,
-                vec3(0.0), vec3(0.0), above_ground);
+                0u, vec3(0.0), above_ground);
         }
     }
     return vec4(rgb, alpha);

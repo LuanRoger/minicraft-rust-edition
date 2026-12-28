@@ -49,7 +49,7 @@ impl Atlas {
         // A broad flat top with hand-shaped bevels on exposed edges only.
         self.stamp(first, sprite, |p| {
             let edge = if first == ROCK + 4 {
-                p.signum() * ((p.abs() - Vec2::splat(7.)) / 4.).clamp(Vec2::ZERO, Vec2::ONE)
+                p.signum() * ((p.abs() - Vec2::splat(6.)) / 4.).clamp(Vec2::ZERO, Vec2::ONE)
             } else {
                 Vec2::ZERO
             };

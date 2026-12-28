@@ -228,7 +228,7 @@ fn appearance(chunk: &Chunk, x: i32, y: i32) -> u8 {
 pub(super) fn visit_tiles(chunk: &Chunk, elevation_view: bool, mut emit: impl FnMut(TileData)) {
     for y in 0..SIDE {
         let mut masks = [0; SIDE as usize];
-        let mut slopes = [Color::NONE; SIDE as usize];
+        let mut colors = [Color::NONE; SIDE as usize];
         for dy in [-1, 1] {
             for x in 0..SIDE {
                 if elevation_view {
@@ -239,18 +239,11 @@ pub(super) fn visit_tiles(chunk: &Chunk, elevation_view: bool, mut emit: impl Fn
                     emit(tile);
                     emit(tile);
                 } else {
-                    // One tile of artistic relief over the full elevation range.
-                    // Central differences use the generator halo on both axes.
-                    // RG slopes, B appearance, A rank. Reserve 255 for elevation.
+                    // Reserve RG for the shared corner slopes packed below.
                     if dy == -1 {
-                        let encode = |dx, dy| {
-                            let delta = chunk.tile(x + dx, y + dy).elevation
-                                - chunk.tile(x - dx, y - dy).elevation;
-                            (128.0 + 127.5 * delta).round().clamp(0., 255.) as u8
-                        };
-                        slopes[x as usize] = Color::srgba_u8(
-                            encode(1, 0),
-                            encode(0, 1),
+                        colors[x as usize] = Color::srgba_u8(
+                            0,
+                            0,
                             appearance(chunk, x, y),
                             chunk.surface(x, y).rank.min(254),
                         );
@@ -267,7 +260,7 @@ pub(super) fn visit_tiles(chunk: &Chunk, elevation_view: bool, mut emit: impl Fn
                     }
                     for dx in [-1, 1] {
                         let mut tile = quadrant(chunk, x, y, dx, dy, *mask);
-                        tile.color = slopes[x as usize];
+                        tile.color = colors[x as usize];
                         emit(tile);
                     }
                 }
@@ -276,18 +269,27 @@ pub(super) fn visit_tiles(chunk: &Chunk, elevation_view: bool, mut emit: impl Fn
     }
 }
 
-// A corner shared across chunks always reads the same four tiles. The
-// two-bit classes interpolate from exposed high ground to the water's edge.
-fn mist_corner(chunk: &Chunk, x: i32, y: i32) -> u8 {
-    let mut elevation = 0.;
-    for (dx, dy) in [(-1, -1), (0, -1), (-1, 0), (0, 0)] {
-        let tile = chunk.tile(x + dx, y + dy);
-        if matches!(tile.terrain, Terrain::ShallowWater | Terrain::DeepWater) {
-            return 3;
-        }
-        elevation += tile.elevation * 0.25;
-    }
-    u8::from(elevation < 0.66) + u8::from(elevation < 0.47)
+// Each corner uses the same four global samples, even across chunk boundaries.
+fn corner(chunk: &Chunk, x: i32, y: i32) -> ([u8; 2], u8) {
+    let tiles = [
+        chunk.tile(x - 1, y - 1),
+        chunk.tile(x, y - 1),
+        chunk.tile(x - 1, y),
+        chunk.tile(x, y),
+    ];
+    let [sw, se, nw, ne] = tiles.map(|tile| tile.elevation);
+    let mean = (sw + se + nw + ne) * 0.25;
+    let mist = if tiles
+        .iter()
+        .any(|t| matches!(t.terrain, Terrain::ShallowWater | Terrain::DeepWater))
+    {
+        3
+    } else {
+        u8::from(mean < 0.66) + u8::from(mean < 0.47)
+    };
+    // One tile of relief over the elevation range; average both parallel slopes.
+    let gradient = [(se - sw) + (ne - nw), (nw - sw) + (ne - se)];
+    (gradient.map(|v| (128. + 127.5 * v).round() as u8), mist)
 }
 
 // Low nibble belongs to Bevy. The next four bits store canopy interception
@@ -336,9 +338,8 @@ pub fn tile_image(chunk: &Chunk, elevation_view: bool) -> Image {
     let mut image = make_chunk_tile_data_image(&UVec2::splat(GRID), &packed);
     if !elevation_view {
         let pixels = image.data.as_mut().unwrap().as_chunks_mut::<8>().0;
-        let row = |y| {
-            std::array::from_fn::<_, { SIDE as usize + 1 }, _>(|x| mist_corner(chunk, x as i32, y))
-        };
+        let row =
+            |y| std::array::from_fn::<_, { SIDE as usize + 1 }, _>(|x| corner(chunk, x as i32, y));
         let mut south = row(0);
         for y in 0..SIDE {
             let north = row(y + 1);
@@ -346,9 +347,15 @@ pub fn tile_image(chunk: &Chunk, elevation_view: bool) -> Image {
                 let start = ((y * GRID as i32 + x) * 2) as usize;
                 let lo = surface_flags(chunk, x, y);
                 let i = x as usize;
-                let hi = south[i] | south[i + 1] << 2 | north[i] << 4 | north[i + 1] << 6;
-                for offset in [0, 1, GRID as usize, GRID as usize + 1] {
+                let corners = [south[i], south[i + 1], north[i], north[i + 1]];
+                let [sw, se, nw, ne] = corners.map(|(_, mist)| mist);
+                let hi = sw | se << 2 | nw << 4 | ne << 6;
+                for (offset, (slope, _)) in [0, 1, GRID as usize, GRID as usize + 1]
+                    .into_iter()
+                    .zip(corners)
+                {
                     let pixel = &mut pixels[start + offset];
+                    pixel[2..4].copy_from_slice(&slope);
                     debug_assert_eq!((pixel[6] & 0xf0, pixel[7]), (0, 0));
                     pixel[6] |= lo;
                     pixel[7] = hi;
@@ -363,13 +370,13 @@ pub fn tile_image(chunk: &Chunk, elevation_view: bool) -> Image {
 }
 
 #[test]
-fn mist_corner_samples_match_across_signed_chunk_edges() {
+fn relief_and_mist_match_across_signed_chunk_edges() {
     let make = |x, y| crate::world::generate(&default(), x, y).unwrap();
     let chunk = make(-2, 0);
     let east = make(-1, 0);
     let south = make(-2, -1);
     for i in 0..=SIDE {
-        assert_eq!(mist_corner(&chunk, SIDE, i), mist_corner(&east, 0, i));
-        assert_eq!(mist_corner(&chunk, i, 0), mist_corner(&south, i, SIDE));
+        assert_eq!(corner(&chunk, SIDE, i), corner(&east, 0, i));
+        assert_eq!(corner(&chunk, i, 0), corner(&south, i, SIDE));
     }
 }

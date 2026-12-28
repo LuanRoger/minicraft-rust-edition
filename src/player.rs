@@ -1,12 +1,15 @@
 use crate::{
-    lighting::Sky,
+    lighting::{LightMap, local::LocalLight},
     rendering::{TILE_SIZE, TerrainCamera, presentation::Zoom},
     streaming::{CAMERA_LIMIT, Stream},
     world::{Feature, Plant, SIDE, Terrain, Tile},
 };
-use bevy::{math::DVec2, prelude::*};
+use bevy::{
+    math::DVec2, mesh::MeshTag, prelude::*, render::render_resource::AsBindGroup,
+    shader::ShaderRef, sprite_render::Material2d,
+};
 
-mod art;
+pub(crate) mod art;
 
 const TILE: i32 = TILE_SIZE as i32;
 
@@ -22,10 +25,51 @@ pub(crate) struct Player {
     revision: Option<u32>,
 }
 
-pub(crate) fn spawn(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+#[derive(Asset, TypePath, AsBindGroup, Clone)]
+pub(crate) struct PlayerMaterial {
+    #[texture(0)]
+    sheet: Handle<Image>,
+    #[texture(7, filterable = false)]
+    light: Handle<Image>,
+    #[texture(8)]
+    pub shadow: Option<Handle<Image>>,
+    #[texture(9)]
+    pub indirect: Option<Handle<Image>>,
+}
+
+impl Material2d for PlayerMaterial {
+    fn fragment_shader() -> ShaderRef {
+        crate::shaders::player()
+    }
+}
+
+pub(crate) fn spawn(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<PlayerMaterial>>,
+    light: Res<LightMap>,
+) {
+    let material = materials.add(PlayerMaterial {
+        sheet: images.add(art::sheet()),
+        light: light.0.clone(),
+        shadow: None,
+        indirect: None,
+    });
     commands.spawn((
         Player::default(),
-        Sprite::from_image(images.add(art::sheet())),
+        Mesh2d(meshes.add(Rectangle::from_length(art::FRAME as f32))),
+        MeshMaterial2d(material),
+        MeshTag::default(),
+        LocalLight {
+            height: 21.,
+            color: LinearRgba::rgb(1., 0.53, 0.18),
+            intensity: 0.,
+            radius: 65.,
+            enabled: false,
+            casts_shadows: true,
+            core: 0.,
+        },
         Visibility::Hidden,
     ));
 }
@@ -62,6 +106,28 @@ fn water(tile: Tile) -> bool {
 }
 
 impl Player {
+    pub(crate) fn shadow_center(
+        &self,
+        transform: &Transform,
+        visible: &Visibility,
+    ) -> Option<Vec2> {
+        (*visible != Visibility::Hidden && !self.swimming).then_some(transform.translation.xy())
+    }
+
+    #[cfg(feature = "debug-tools")]
+    pub(crate) fn preview_at(&mut self, feet: IVec2) {
+        *self = Self {
+            feet: feet.as_dvec2(),
+            facing: IVec2::NEG_Y,
+            ..default()
+        };
+    }
+
+    #[cfg(feature = "debug-tools")]
+    pub(crate) fn preview_camera(&mut self, center: IVec2) {
+        self.scout = Some(center.as_dvec2());
+    }
+
     #[cfg(feature = "debug-tools")]
     pub(crate) fn scouting(&self) -> bool {
         self.scout.is_some()
@@ -203,10 +269,9 @@ pub(crate) fn control(
 
 pub(crate) fn draw(
     stream: Res<Stream>,
-    sky: Res<Sky>,
-    player: Single<(&Player, &mut Sprite, &mut Transform, &mut Visibility)>,
+    player: Single<(&Player, &mut MeshTag, &mut Transform, &mut Visibility)>,
 ) {
-    let (player, mut sprite, mut transform, mut visibility) = player.into_inner();
+    let (player, mut frame, mut transform, mut visibility) = player.into_inner();
     let feet = player.feet.round().as_ivec2();
     if player.revision != Some(stream.revision)
         || player.facing == IVec2::ZERO
@@ -231,14 +296,9 @@ pub(crate) fn draw(
     } else {
         0
     };
-    sprite.flip_x = player.facing.x < 0 || (player.facing.x == 0 && step);
-    let frame = art::FRAME as f32;
-    let start = Vec2::new(column as f32, row as f32) * frame;
-    sprite.rect = Some(Rect::from_corners(start, start + Vec2::splat(frame)));
-    let tint =
-        (sky.ambient + sky.sun.color * sky.sun.intensity + sky.moon.color * sky.moon.intensity)
-            .clamp(Vec3::new(0.24, 0.28, 0.42), Vec3::ONE);
-    sprite.color = Color::linear_rgb(tint.x, tint.y, tint.z);
+    let flip = player.facing.x < 0 || (player.facing.x == 0 && step);
+    // Pass frame and mirror bit with the instance, keeping the material static.
+    frame.value = column | (row << 2) | (u32::from(flip) << 4);
 }
 
 #[cfg(test)]
@@ -276,6 +336,10 @@ mod tests {
         load(&mut stream, -1, [1.; 4]);
         player.advance(&stream, DVec2::NEG_X, 0.25);
         assert!(player.feet.x < 0. && player.swimming);
+        assert_eq!(
+            player.shadow_center(&Transform::default(), &Visibility::Inherited),
+            None
+        );
         let start = player.feet;
         player.advance(&stream, DVec2::new(-1., 1.), 0.25);
         assert!((player.feet.distance(start) - 9.).abs() < 1e-6);

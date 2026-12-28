@@ -1,4 +1,5 @@
 use super::*;
+use crate::{lighting::TerrainMaterial, player::PlayerMaterial, rendering::WaterMaterial};
 use bevy::render::{
     renderer::initialize_renderer,
     settings::{Backends, RenderResources, WgpuSettings},
@@ -224,6 +225,7 @@ fn transport_skips_fireflies_and_invalidates_moved_or_disabled_cores() {
     app.init_resource::<Assets<Image>>()
         .init_resource::<Assets<TerrainMaterial>>()
         .init_resource::<Assets<WaterMaterial>>()
+        .init_resource::<Assets<PlayerMaterial>>()
         .init_resource::<FloorTarget>()
         .insert_resource(Frame {
             supported: true,

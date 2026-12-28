@@ -109,25 +109,23 @@ fn packed_slopes_use_neighbor_elevations_across_zero() {
     let pixels = tile_image(&center, false).data.unwrap();
     let elevation = tile_image(&center, true).data.unwrap();
     for i in 0..SIDE {
-        for (x, y, channel, delta) in [
-            (
-                0,
-                i,
-                0,
-                center.tile(1, i).elevation - west.tile(SIDE - 1, i).elevation,
-            ),
-            (
-                i,
-                0,
-                1,
-                center.tile(i, 1).elevation - south.tile(i, SIDE - 1).elevation,
-            ),
-        ] {
+        for (x, y) in [(0, i), (i, 0)] {
             for row in 0..2 {
                 for col in 0..2 {
                     let index = ((2 * y + row) * GRID as i32 + 2 * x + col) as usize * 8;
-                    let slope = (f32::from(pixels[index + 2 + channel]) - 128.) / 255.;
-                    assert!((slope - delta * 0.5).abs() <= 0.5 / 255. + f32::EPSILON);
+                    let check = |byte, delta: f32| {
+                        let slope = (f32::from(byte) - 128.) / 255.;
+                        assert!((slope - delta * 0.5).abs() <= 0.5 / 255. + f32::EPSILON);
+                    };
+                    if x + col == 0 {
+                        let dx = |j| center.tile(0, j).elevation - west.tile(SIDE - 1, j).elevation;
+                        check(pixels[index + 2], dx(y + row - 1) + dx(y + row));
+                    }
+                    if y + row == 0 {
+                        let dy =
+                            |j| center.tile(j, 0).elevation - south.tile(j, SIDE - 1).elevation;
+                        check(pixels[index + 3], dy(x + col - 1) + dy(x + col));
+                    }
                     assert_eq!(pixels[index + 5], center.surface(x, y).rank.min(254));
                     assert_eq!(elevation[index + 5], 255);
                 }

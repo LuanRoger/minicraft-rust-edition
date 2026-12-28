@@ -8,7 +8,8 @@ struct Vertex {
 }
 
 @vertex
-fn vertex(@builtin(vertex_index) id: u32, @location(0) caster: vec4<f32>) -> Vertex {
+fn vertex(@builtin(vertex_index) id: u32, @location(0) instance: vec4<f32>) -> Vertex {
+    let caster = select(instance, params.player, instance.z == 7.);
     let moon = id >= 6u || params.sun.w == 0.0;
     let light = select(params.sun, params.moon, moon);
     let shape = params.shapes[u32(caster.z)];
@@ -43,7 +44,12 @@ fn boundary(p:vec2<f32>, delta:vec2<f32>, edges:u32) -> f32 {
     let t = (p-face)/select(delta,vec2(1.),delta==vec2(0.));
     let bits = select(vec2(1u,4u),vec2(2u,8u),delta>vec2(0.));
     let valid = ((vec2(edges) & bits)!=vec2(0u)) & (delta!=vec2(0.)) & (t>=vec2(0.)) & (t<=vec2(1.));
-    return select(0.,1.,any(valid & (abs(p.yx-t*delta.yx)<=vec2(8.))));
+    if !any(valid & (abs(p.yx-t*delta.yx)<=vec2(8.))) { return 0.; }
+    // Round only the far corner where two exposed faces meet down-light.
+    let end = (p-delta) * sign(delta);
+    let both = all((vec2(edges) & bits)!=vec2(0u));
+    let extent = select(max(end.x,end.y), 4. + length(max(end-4., vec2(0.))), both);
+    return 1. - smoothstep(8. - max(params.settings.z, 0.01), 8., extent);
 }
 
 @fragment
@@ -104,7 +110,7 @@ fn fragment(in:Vertex) -> @location(0) vec4<f32> {
     let support = silhouette(vec2(pivot.x+p.x/(16.*params.options.x),pivot.y),kind);
     let vertical = support * (1.-smoothstep(0.5,1.5,abs(p.y)));
     coverage = mix(vertical,coverage,smoothstep(0.,2.,span));
-    if kind < 5u && along < -0.8 { coverage = 0.; }
+    if along < -0.8 { coverage = 0.; }
     if kind == 5u {
         // A shallow dome projects to a stretched footprint, not an upright cutout.
         let q = p - in.segment * 0.5;
@@ -136,7 +142,7 @@ fn fragment(in:Vertex) -> @location(0) vec4<f32> {
                 slice_uv.x -= f32(strip_offset(floor(slice_uv.y*16.), in.sway))/16.;
             }
             debug_value = silhouette(slice_uv,kind);
-            if kind >= 5u {
+            if kind == 5u || kind == 6u {
                 let segment = in.segment * (1.-fraction);
                 let nearest = q - segment * clamp(dot(q,segment)/max(dot(segment,segment),0.01),0.,1.);
                 debug_value = select(0.,1.,all(abs(nearest) <= vec2(8.)));

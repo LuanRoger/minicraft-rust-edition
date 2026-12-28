@@ -104,10 +104,20 @@ pub(super) fn install(app: &mut App) {
         .init_resource::<Field>()
         .add_systems(
             PostUpdate,
-            (gather, bloom)
+            (player_light.before(gather), gather, bloom)
                 .after(TransformSystems::Propagate)
                 .after(super::update_sky),
         );
+}
+
+// Fade the player's light with the same sky that will be sampled this frame.
+fn player_light(
+    sky: Res<super::Sky>,
+    player: Single<(&Visibility, &mut LocalLight), With<crate::player::Player>>,
+) {
+    let (visibility, mut light) = player.into_inner();
+    light.intensity = 1.45 * (1. - super::smoothstep(-0.23, 0.12, sky.sun.direction.z));
+    light.enabled = *visibility != Visibility::Hidden && light.intensity > 0.;
 }
 
 fn bloom(

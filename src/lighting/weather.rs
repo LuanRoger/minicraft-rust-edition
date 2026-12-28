@@ -21,7 +21,7 @@ pub(crate) struct Conditions {
 impl Conditions {
     const CLEAR: Self = Self {
         coverage: 0.20,
-        thickness: 0.36,
+        thickness: 0.88,
         wind: 7.,
         rain: 0.,
         humidity: 0.35,
@@ -30,7 +30,7 @@ impl Conditions {
     fn from_moisture(moisture: f32) -> Self {
         Self {
             coverage: Self::CLEAR.coverage + 0.75 * moisture,
-            thickness: Self::CLEAR.thickness + 0.58 * moisture,
+            thickness: Self::CLEAR.thickness + 0.10 * moisture,
             wind: Self::CLEAR.wind + 16. * moisture * moisture,
             rain: smoothstep(0.63, 0.98, moisture),
             humidity: Self::CLEAR.humidity + 0.62 * moisture,
@@ -44,7 +44,7 @@ impl Conditions {
         let wind = ramp(10., 25.) - ramp(55., 84.);
         Self {
             coverage: 0.20 + 0.65 * front + 0.10 * (ramp(25., 35.) - ramp(55., 65.)),
-            thickness: 0.36 + 0.58 * (ramp(22., 34.) - ramp(65., 84.)),
+            thickness: Self::CLEAR.thickness + 0.10 * (ramp(22., 34.) - ramp(65., 84.)),
             wind: 7. + 16. * wind,
             rain: 0.27 * ramp(25., 32.) + 0.73 * ramp(32., 36.) - ramp(55., 64.),
             humidity: 0.35 + 0.62 * (ramp(16., 40.) - ramp(73., 110.)),
@@ -285,10 +285,12 @@ impl Weather {
 
     pub(super) fn apply(&self, sky: &mut Sky) {
         let overcast = smoothstep(0.48, 0.86, self.current.coverage) * self.current.thickness;
-        sky.ambient *= Vec3::ONE.lerp(Vec3::new(0.76, 0.89, 1.12), overcast);
+        // Clouds scatter a fraction of the lost daylight back into the sky.
+        sky.ambient +=
+            Vec3::new(0.22, 0.235, 0.38) * overcast * smoothstep(0., 0.55, sky.sun.direction.z);
         sky.zenith = sky.zenith.lerp(sky.horizon * 0.54, overcast);
         sky.stops -= 0.18 * overcast;
-        sky.saturation -= 0.19 * overcast;
+        sky.saturation -= 0.21 * overcast;
     }
 }
 

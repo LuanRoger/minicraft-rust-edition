@@ -1,0 +1,217 @@
+//! Capture the graded logical canvas without egui or window scaling.
+use crate::{
+    lighting::{Clouds, Weather, WorldClock},
+    player::Player,
+    rendering::{TerrainCamera, particles},
+    streaming::{CAPACITY, Stream},
+};
+use bevy::{
+    camera::RenderTarget,
+    diagnostic::DiagnosticsStore,
+    prelude::*,
+    render::{
+        RenderApp,
+        diagnostic::{DiagnosticsRecorder, RecordDiagnostics},
+        renderer::{PendingCommandBuffers, RenderDevice, RenderGraph, RenderGraphSystems},
+        view::screenshot::{Screenshot, ScreenshotCaptured},
+    },
+    time::TimeUpdateStrategy,
+};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+#[derive(Resource)]
+pub(crate) struct Capture(PathBuf);
+
+impl Capture {
+    pub(crate) fn from_env() -> Option<Self> {
+        let dir = PathBuf::from(std::env::var_os("MINICRAFT_CAPTURE")?);
+        std::fs::create_dir_all(&dir).expect("cannot create capture directory");
+        assert!(
+            dir.read_dir()
+                .expect("cannot read capture directory")
+                .next()
+                .is_none(),
+            "MINICRAFT_CAPTURE requires an empty directory"
+        );
+        Some(Self(dir))
+    }
+}
+
+pub(super) fn install(app: &mut App) {
+    if !app.world().contains_resource::<Capture>() {
+        return;
+    }
+    app.sub_app_mut(RenderApp).add_systems(
+        RenderGraph,
+        (
+            timestamp::<true>.in_set(RenderGraphSystems::Begin),
+            timestamp::<false>
+                .after(RenderGraphSystems::Render)
+                .before(RenderGraphSystems::Submit),
+        ),
+    );
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_nanos(
+        66_666_667,
+    )))
+    .add_systems(PostStartup, setup)
+    .add_systems(
+        PreUpdate,
+        (|mut keys: ResMut<ButtonInput<KeyCode>>| keys.reset_all())
+            .after(bevy::input::InputSystems),
+    )
+    .add_systems(Last, (capture, measure));
+}
+
+// Individual Bevy pass diagnostics reuse names across cameras. Time their
+// command buffers together, excluding swap-chain presentation and readback.
+// Spans are thread-local: both endpoints must run on the render thread.
+fn timestamp<const START: bool>(world: &mut World) {
+    let recorder = world.resource::<DiagnosticsRecorder>();
+    let mut encoder = world
+        .resource::<RenderDevice>()
+        .create_command_encoder(&default());
+    if START {
+        recorder.begin_time_span(&mut encoder, "cameras".into());
+    } else {
+        recorder.end_time_span(&mut encoder);
+    }
+    world
+        .resource_mut::<PendingCommandBuffers>()
+        .push_encoder(encoder, "capture_timing");
+}
+
+fn measure(
+    diagnostics: Res<DiagnosticsStore>,
+    weather: Res<Weather>,
+    mut last: Local<Option<Instant>>,
+) {
+    let now = Instant::now();
+    let Some(prev) = last.replace(now) else {
+        return;
+    };
+    // Avoid readbacks, teleports and the first frames after lighting changes.
+    if matches!(weather.tick, 128..=336 | 472..=556 | 2180..=2676 | 2724..=3220) {
+        let ms = |path| {
+            diagnostics
+                .iter()
+                .find(|d| d.path().as_str() == path)
+                .and_then(|d| d.value())
+                .unwrap_or(f64::NAN)
+        };
+        println!(
+            "sample,{},{:.6},{:.6},{:.6},{:.6}",
+            weather.tick,
+            (now - prev).as_secs_f64() * 1000.,
+            ms("render/cameras/elapsed_cpu"),
+            ms("render/cameras/elapsed_gpu"),
+            ms("render/object_shadows/elapsed_gpu")
+        );
+    }
+}
+
+fn setup(
+    mut time: ResMut<Time<Virtual>>,
+    mut clock: ResMut<WorldClock>,
+    mut weather: ResMut<Weather>,
+    mut clouds: ResMut<Clouds>,
+    mut particles: ResMut<particles::Settings>,
+) {
+    time.pause();
+    clock.paused = true;
+    particles.seed = Some(42);
+    weather.replay(&mut clouds);
+}
+
+fn capture(
+    mut commands: Commands,
+    output: Res<Capture>,
+    camera: Single<(&RenderTarget, &Transform), With<TerrainCamera>>,
+    mut player: Single<&mut Player>,
+    (stream, weather): (Res<Stream>, Res<Weather>),
+    (mut time, mut clock): (ResMut<Time<Virtual>>, ResMut<WorldClock>),
+    mut warmup: Local<u32>,
+) {
+    let tick = weather.tick;
+    let name = if time.is_paused() {
+        if stream.loaded.len() != CAPACITY {
+            *warmup = 0;
+            return;
+        }
+        *warmup += 1;
+        if *warmup < 80 {
+            return;
+        }
+        *warmup = 0;
+        if tick == 60 && player.scouting() {
+            player.toggle_scout();
+            "crossing"
+        } else {
+            time.unpause();
+            if tick != 60 {
+                return;
+            }
+            "return"
+        }
+    } else {
+        match tick {
+            60 => {
+                // Hold the player and simulation fixed across the x=0 chunk boundary.
+                time.pause();
+                player.preview_camera(IVec2::new(-1, 8));
+                "start"
+            }
+            360 => "shore",
+            380 => return clock.seek(17.25),
+            420 => "sunset",
+            440 => return clock.seek(0.),
+            580 => "night",
+            600 => return clock.seek(12.),
+            1500 => "overcast",
+            2700 => "rain",
+            5100 => "recovery",
+            80 | 6300 | 6700 | 6900 => {
+                let feet = match weather.tick {
+                    80 => IVec2::new(-1544, 1336),
+                    6300 => IVec2::new(648, 1640),
+                    6700 => IVec2::new(2520, -328),
+                    _ => IVec2::new(8, 8),
+                };
+                player.preview_at(feet);
+                time.pause();
+                return;
+            }
+            6600 => "clearing",
+            6800 => "mountain",
+            7140 => "spawn",
+            7200.. => panic!("capture did not finish before the end of the replay"),
+            _ => return,
+        }
+    };
+    let (target, transform) = *camera;
+    let center = transform.translation.xy().as_ivec2() + stream.origin_pixels();
+    println!(
+        "capture,{name},{tick},{},{},{:.2}",
+        center.x,
+        center.y,
+        clock.fraction * 24.
+    );
+    let path = output.0.join(format!("{name}.png"));
+    commands.spawn(Screenshot(target.clone())).observe(
+        move |shot: On<ScreenshotCaptured>, mut exit: MessageWriter<AppExit>| {
+            assert_eq!(shot.image.size(), UVec2::new(480, 270));
+            shot.image
+                .clone()
+                .try_into_dynamic()
+                .unwrap()
+                .to_rgb8()
+                .save(&path)
+                .expect("cannot write capture");
+            if name == "spawn" {
+                exit.write(AppExit::Success);
+            }
+        },
+    );
+}

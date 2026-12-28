@@ -36,13 +36,13 @@ impl Default for Clouds {
             enabled: true,
             wind_enabled: true,
             paused: false,
-            coverage: 0.48,
+            coverage: 0.20,
             contrast: 1.0,
-            scale: 384.0,
-            softness: 0.12,
-            altitude: 192.0,
-            solar_strength: 0.36,
-            lunar_strength: 0.12,
+            scale: 144.0,
+            softness: 0.22,
+            altitude: 161.0,
+            solar_strength: 0.88,
+            lunar_strength: 0.32,
             wind_speed: 7.0,
             wind_angle: 25.0,
             view: CloudView::Composite,
@@ -107,7 +107,7 @@ impl Clouds {
 
     pub(crate) fn texels(&self) -> [Vec4; 3] {
         // Keep the uploaded offset precise on long runs. The shader wraps
-        // the noise lattice at the same period, including the second octave.
+        // the noise lattice at the same period for every octave.
         const PERIOD: f64 = 4096.0;
         let offset = ((self.displacement - self.origin.as_dvec2()) / f64::from(self.scale))
             .rem_euclid(DVec2::splat(PERIOD));

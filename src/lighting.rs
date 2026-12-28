@@ -74,8 +74,8 @@ impl Default for WorldClock {
             day_seconds: 600.0,
             speed: 1.0,
             paused: false,
-            orbit_azimuth: 0.0,
-            orbit_tilt: 65.0,
+            orbit_azimuth: 52.0,
+            orbit_tilt: 52.0,
             moon_offset_hours: 12.0,
         }
     }
@@ -158,30 +158,29 @@ impl Sky {
         let twilight = smoothstep(-0.26, 0.0, height);
         let lunar_altitude = smoothstep(0.0, 0.75, moon.z);
         let evening = smoothstep(-0.18, 0.18, -sun.dot(east.as_vec3()));
-        let horizon = Vec3::new(0.245, 0.22, 0.38).lerp(Vec3::new(0.32, 0.153, 0.34), evening);
-        let warm = Vec3::new(1., 0.61, 0.37).lerp(Vec3::new(1., 0.37, 0.17), evening);
-        let noon_fill = 1.0 - 0.65 * 65_f32.to_radians().sin();
+        let horizon = Vec3::new(0.21, 0.18, 0.40).lerp(Vec3::new(0.34, 0.115, 0.29), evening);
+        let warm = Vec3::new(1., 0.54, 0.26).lerp(Vec3::new(1., 0.36, 0.085), evening);
         Self {
             sun: CelestialLight {
                 direction: sun,
-                color: warm.lerp(Vec3::ONE, daylight),
-                intensity: (1.25 - 0.60 * daylight) * smoothstep(0.0, 0.13, height),
+                color: warm.lerp(Vec3::new(1., 0.78, 0.43), daylight),
+                intensity: (4.25 - 2.63 * daylight) * smoothstep(0.0, 0.13, height),
             },
             moon: CelestialLight {
                 direction: moon,
-                color: Vec3::new(0.58, 0.68, 0.88).lerp(Vec3::new(0.70, 0.80, 1.0), lunar_altitude),
-                intensity: 0.09 * smoothstep(0.0, 0.18, moon.z) * (1.0 - daylight),
+                color: Vec3::new(0.55, 0.58, 0.89).lerp(Vec3::new(0.27, 0.48, 1.0), lunar_altitude),
+                intensity: 0.29 * smoothstep(0.0, 0.18, moon.z) * (1.0 - daylight),
             },
-            // Default noon ambient + direct on a flat surface is about 1.0.
-            ambient: Vec3::new(0.043, 0.065, 0.156)
+            // Skylight remains cool in the umbra. Put warmth in the direct term.
+            ambient: Vec3::new(0.028, 0.039, 0.155)
                 .lerp(horizon, twilight)
-                .lerp(Vec3::splat(noon_fill), daylight),
+                .lerp(Vec3::new(0.075, 0.183, 0.35), daylight),
             horizon: Vec3::new(0.051, 0.081, 0.175)
                 .lerp(warm, twilight)
                 .lerp(Vec3::new(0.52, 0.70, 0.86), daylight),
             zenith: Vec3::new(0.014, 0.024, 0.061).lerp(Vec3::new(0.34, 0.59, 0.79), daylight),
-            stops: (0.23 - twilight * 0.13) * (1. - daylight),
-            saturation: 0.84 + 0.20 * twilight - 0.04 * daylight,
+            stops: (0.43 - twilight * 0.23) * (1. - daylight),
+            saturation: 0.76 + 0.19 * twilight + 0.08 * daylight,
         }
     }
 }
@@ -296,9 +295,9 @@ impl Default for Lighting {
             ambient: true,
             directional: true,
             slopes: true,
-            strength: 1.0,
+            strength: 1.65,
             sprite_normals: true,
-            sprite_strength: 0.58,
+            sprite_strength: 1.,
             sprite_view: SpriteView::Lit,
             variation: true,
             details: true,
@@ -335,6 +334,15 @@ impl Material2d for TerrainMaterial {
 // avoids requiring fragment storage buffers. See lighting.wesl for the layout.
 #[derive(Resource, Clone, Default)]
 pub(crate) struct LightMap(pub Handle<Image>);
+
+// All three receivers must follow the same shadow and indirect target resizes.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(crate) struct LightingTargets<'w> {
+    pub images: ResMut<'w, Assets<Image>>,
+    pub terrain: ResMut<'w, Assets<TerrainMaterial>>,
+    pub water: ResMut<'w, Assets<crate::rendering::WaterMaterial>>,
+    pub players: ResMut<'w, Assets<crate::player::PlayerMaterial>>,
+}
 
 // RGBA32F row: sky 0..5, clouds 5..9, shadows 9, sky colors 10..12,
 // local records, GI, wind/waves, moisture profiles and atmosphere.
@@ -486,11 +494,13 @@ fn upload(
     data[WIND + 2..SOIL].copy_from_slice(&shadow.1);
     let soil = weather.soil.texels();
     let wet = soil.iter().any(|profile| profile.max_element() > 0.001);
+    // Ground color noise: 32-pixel cells, same 4096-cell lattice as clouds.
+    let ground = clouds.origin.rem_euclid(IVec2::splat(32 * 4096)).as_vec2();
     data[SOIL] = Vec4::new(
         f32::from(wet && weather.moisture),
         f32::from(wet && weather.pools),
-        0.,
-        0.,
+        ground.x,
+        ground.y,
     );
     data[SOIL + 1..AIR].copy_from_slice(&soil);
     data[AIR] = Vec4::new(
@@ -537,7 +547,7 @@ mod tests {
         for minute in 0..1440 {
             clock.seek(minute as f64 / 60.);
             let sky = Sky::evaluate(&clock);
-            assert!((0.0..=0.25).contains(&sky.stops));
+            assert!((0.0..=0.43).contains(&sky.stops));
             assert!(sky.ambient.min_element() > 0.);
             if sky.sun.direction.z <= 0. {
                 assert_eq!(sky.sun.intensity, 0.);
@@ -546,18 +556,19 @@ mod tests {
     }
 
     #[test]
-    fn diffuse_terms_switch_independently_and_preserve_noon() {
+    fn diffuse_terms_switch_independently_with_warm_day_and_cool_night() {
         let mut clock = WorldClock::default();
         let mut light = Lighting::default();
         let noon = light_data(&Sky::evaluate(&clock), &light);
         let flat = |p: [Vec4; 5]| {
             p[0].truncate() + p[2].truncate() * p[1].z.max(0.) + p[4].truncate() * p[3].z.max(0.)
         };
-        assert!(flat(noon).abs_diff_eq(Vec3::ONE, 1e-6));
+        assert!(flat(noon).x > flat(noon).y && flat(noon).y > flat(noon).z);
+        assert!(noon[0].z > noon[0].x && noon[0].y < flat(noon).y * 0.3);
         clock.seek(0.);
         let sky = Sky::evaluate(&clock);
         let night = light_data(&sky, &light);
-        assert!(flat(night).min_element() > 0.1 && flat(night).max_element() < 0.4);
+        assert!(flat(night).min_element() > 0.07 && flat(night).max_element() < 0.4);
         assert!(flat(night).z > flat(night).x);
         light.directional = false;
         light.slopes = false;
@@ -615,9 +626,8 @@ mod tests {
     fn light_curves_are_finite_and_continuous_with_normalized_directions() {
         let mut clock = WorldClock::default();
         let noon = Sky::evaluate(&clock);
-        assert!((noon.sun.direction.z - 65_f32.to_radians().sin()).abs() < 1e-6);
-        let flat = noon.ambient + noon.sun.color * noon.sun.intensity * noon.sun.direction.z;
-        assert!(flat.abs_diff_eq(Vec3::ONE, 0.002));
+        assert!((noon.sun.direction.z - (clock.orbit_tilt as f32).to_radians().sin()).abs() < 1e-6);
+        assert!(noon.sun.direction.x < 0. && noon.sun.direction.y > 0.);
         for hour in [0.0, 6.0, 12.0, 18.0, 24.0] {
             clock.seek(hour - 0.0001);
             let before = Sky::evaluate(&clock);

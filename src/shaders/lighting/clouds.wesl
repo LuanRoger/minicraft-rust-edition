@@ -18,9 +18,13 @@ fn value_noise(p: vec2<f32>) -> f32 {
 // shape: coverage, contrast, edge softness, debug view.
 fn cloud_density(position: vec2<f32>, plane: vec4<f32>, shape: vec4<f32>) -> f32 {
     let p = position * plane.z - plane.xy;
-    let noise = 0.76 * value_noise(p) + 0.24 * value_noise(p * 2.0 + vec2<f32>(53.0, 91.0));
+    let noise = 0.65 * value_noise(p) + 0.26 * value_noise(p * 2.0 + vec2<f32>(53.0, 91.0))
+        + 0.09 * value_noise(p * 4.0 + vec2<f32>(35.0, 17.0));
     let density = clamp((noise - 0.5) * shape.y + 0.5, 0.0, 1.0);
-    let threshold = mix(1.0 + shape.z, -shape.z, shape.x);
+    // Interpolating noise octaves concentrates the values near 0.5.
+    // Pull the threshold toward the mean but preserve clear/opaque endpoints.
+    let c = 1.0 - 2.0 * shape.x;
+    let threshold = 0.5 + c * mix(0.15, 0.5 + shape.z, c*c*c*c);
     return smoothstep(threshold - shape.z, threshold + shape.z, density);
 }
 
@@ -29,6 +33,6 @@ fn projected_cloud_density(receiver: vec3<f32>, direction: vec3<f32>, plane: vec
     let gap = plane.w - receiver.z;
     if direction.z <= 0.0 || gap <= 0.0 { return 0.0; }
     let distance = min(gap / max(direction.z, 0.001), 1536.0);
-    let fade = smoothstep(0.0, 0.20, direction.z);
+    let fade = smoothstep(0.0, 0.36, direction.z);
     return fade * cloud_density(receiver.xy + direction.xy * distance, plane, shape);
 }

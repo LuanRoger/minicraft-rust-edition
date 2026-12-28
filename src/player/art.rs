@@ -7,12 +7,16 @@ use image::{Rgba, RgbaImage, imageops};
 
 pub(super) const FRAME: u32 = 16;
 
-pub(super) fn sheet() -> Image {
-    let skins = image::load_from_memory(include_bytes!(
+pub(crate) fn skins() -> RgbaImage {
+    image::load_from_memory(include_bytes!(
         "../../resources/resources/textures/skins.png"
     ))
     .expect("bundled Minicraft+ skins PNG")
-    .into_rgba8();
+    .into_rgba8()
+}
+
+pub(super) fn sheet() -> Image {
+    let skins = skins();
     let hud = image::load_from_memory(include_bytes!(
         "../../resources/assets/textures/gui/hud.png"
     ))

@@ -1,3 +1,4 @@
+pub(crate) mod capture;
 mod console;
 mod hardware;
 mod hdr;
@@ -72,6 +73,7 @@ fn draw_chunk_boundaries(overlay: Res<ChunkOverlay>, stream: Res<Stream>, mut gi
 
 impl Plugin for DebugPlugin {
     fn build(&self, app: &mut App) {
+        capture::install(app);
         hdr::install(app);
         app.add_plugins((
             EguiPlugin::default(),
