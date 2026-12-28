@@ -515,7 +515,7 @@ mod tests {
         let wet = Tile {
             terrain: Terrain::ShallowWater,
             elevation: 0.4,
-            plant: None,
+            feature: None,
         };
         assert_eq!(sample(wet, 0.4), [255, 0]);
         assert_eq!(sample(wet, 0.55), [255, 128]);

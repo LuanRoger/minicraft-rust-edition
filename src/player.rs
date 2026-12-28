@@ -2,7 +2,7 @@ use crate::{
     lighting::Sky,
     rendering::{TILE_SIZE, TerrainCamera, presentation::Zoom},
     streaming::{CAMERA_LIMIT, Stream},
-    world::{Plant, SIDE, Terrain, Tile},
+    world::{Feature, Plant, SIDE, Terrain, Tile},
 };
 use bevy::{math::DVec2, prelude::*};
 
@@ -38,11 +38,12 @@ fn tile_at(stream: &Stream, pixels: IVec2) -> Option<Tile> {
 }
 
 fn passable(tile: Tile) -> bool {
-    tile.terrain != Terrain::Rock
-        && !matches!(
-            tile.plant,
-            Some(Plant::Oak | Plant::Birch | Plant::Spruce | Plant::Cactus)
-        )
+    match tile.feature {
+        Some(Feature::StairsDown) => true,
+        Some(Feature::RuinWall | Feature::Chest) => false,
+        Some(Feature::Plant(Plant::Oak | Plant::Birch | Plant::Spruce | Plant::Cactus)) => false,
+        _ => tile.terrain != Terrain::Rock,
+    }
 }
 
 fn fits(stream: &Stream, feet: DVec2) -> Option<bool> {
@@ -198,27 +199,25 @@ pub(crate) fn draw(
         return;
     }
     *visibility = Visibility::Inherited;
-    transform.translation = (feet - stream.origin_pixels() + IVec2::Y * 7)
+    let height = if player.swimming { -1 } else { 3 };
+    transform.translation = (feet - stream.origin_pixels() + IVec2::Y * height)
         .as_vec2()
         .extend(2.);
-    let row = if player.facing.x != 0 {
-        1
-    } else if player.facing.y > 0 {
-        2
+    let step = player.walking && player.stride >= 8.;
+    let column = if player.facing.x != 0 {
+        2 + u32::from(step)
+    } else {
+        u32::from(player.facing.y > 0)
+    };
+    let row = if player.swimming {
+        1 + u32::from(step)
     } else {
         0
     };
-    let phase = (player.stride / 4.) as usize;
-    let frame = if player.swimming {
-        3 + phase % 2
-    } else if player.walking {
-        [0, 1, 0, 2][phase]
-    } else {
-        0
-    };
-    sprite.flip_x = player.facing.x < 0;
-    let start = Vec2::new(frame as f32 * 16., row as f32 * 20.);
-    sprite.rect = Some(Rect::from_corners(start, start + Vec2::new(16., 20.)));
+    sprite.flip_x = player.facing.x < 0 || (player.facing.x == 0 && step);
+    let frame = art::FRAME as f32;
+    let start = Vec2::new(column as f32, row as f32) * frame;
+    sprite.rect = Some(Rect::from_corners(start, start + Vec2::splat(frame)));
     let tint =
         (sky.ambient + sky.sun.color * sky.sun.intensity + sky.moon.color * sky.moon.intensity)
             .clamp(Vec3::new(0.24, 0.28, 0.42), Vec3::ONE);
@@ -280,7 +279,26 @@ mod tests {
                 passable(Tile {
                     terrain: Terrain::Grass,
                     elevation: 0.5,
-                    plant: Some(plant)
+                    feature: Some(Feature::Plant(plant))
+                }),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn stairs_and_ruin_floors_are_walkable() {
+        for (feature, terrain, expected) in [
+            (Feature::StairsDown, Terrain::Rock, true),
+            (Feature::RuinFloor, Terrain::Grass, true),
+            (Feature::RuinWall, Terrain::Grass, false),
+            (Feature::Chest, Terrain::Grass, false),
+        ] {
+            assert_eq!(
+                passable(Tile {
+                    elevation: 0.5,
+                    terrain,
+                    feature: Some(feature)
                 }),
                 expected
             );

@@ -70,6 +70,10 @@ impl Atlas {
         }
     }
 
+    pub(super) fn landmark(&mut self, first: u16, sprite: &RgbaImage, height: f32) {
+        self.stamp(first, sprite, |_| (Vec3::Z, height));
+    }
+
     pub(super) fn plant(&mut self, plant: Plant, sprite: &RgbaImage) {
         self.stamp(plant_layer(plant), sprite, |p| match plant {
             Plant::Oak | Plant::Birch | Plant::Spruce => {

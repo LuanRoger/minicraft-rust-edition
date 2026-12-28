@@ -20,7 +20,7 @@ fn ground_transforms_keep_quadrants_together_and_leave_directional_art_alone() {
         for x in 0..SIDE {
             let cell = chunk.tile(x, y);
             let hash = chunk.surface(x, y).rank;
-            let interior = cell.plant.is_none()
+            let interior = cell.feature.is_none()
                 && [(0, 1), (0, -1), (1, 0), (-1, 0)]
                     .into_iter()
                     .all(|(dx, dy)| chunk.tile(x + dx, y + dy).terrain == cell.terrain);
@@ -31,7 +31,7 @@ fn ground_transforms_keep_quadrants_together_and_leave_directional_art_alone() {
                     let (base, index) = match cell.terrain {
                         Terrain::Grass if interior => (GRASS, 0),
                         Terrain::Sand if interior => (SAND, 1),
-                        Terrain::Sand if cell.plant.is_none() => continue, // authored borders
+                        Terrain::Sand if cell.feature.is_none() => continue, // authored borders
                         _ => {
                             assert_eq!(flags, 0);
                             continue;
@@ -74,7 +74,7 @@ fn signed_detail_placements_are_order_independent_and_clear_of_plants() {
                     }
                     if code >> 4 != 0 {
                         let tile = chunk.tile(x, y);
-                        assert!(tile.plant.is_none());
+                        assert!(tile.feature.is_none());
                         assert!(matches!(
                             tile.terrain,
                             crate::world::Terrain::Grass | crate::world::Terrain::Sand
@@ -179,12 +179,15 @@ fn only_water_border_layers_mark_land_cutouts() {
     );
     let pixels = image.data.unwrap();
     assert_eq!(pixels.len(), ATLAS_LAYERS as usize * 8 * 8 * 4);
+    let layer_bytes = (HALF * HALF * 4) as usize;
     let mut cutouts = [0; 3];
-    let (pixels, details) = pixels.split_at(DETAILS as usize * (HALF * HALF * 4) as usize);
+    let (pixels, overlays) = pixels.split_at(DETAILS as usize * layer_bytes);
+    let (details, landmarks) = overlays.split_at((LANDMARKS - DETAILS) as usize * layer_bytes);
     for layer in details.as_chunks::<{ (HALF * HALF * 4) as usize }>().0 {
         assert!(layer[3..].iter().step_by(4).any(|&a| a == 255));
         assert!(layer[3..].iter().step_by(4).any(|&a| a == 0));
     }
+    assert!(landmarks[3..].iter().step_by(4).all(|&a| a == 255));
     for (i, &alpha) in pixels.iter().skip(3).step_by(4).enumerate() {
         if alpha == 255 {
             continue;
@@ -203,6 +206,37 @@ fn only_water_border_layers_mark_land_cutouts() {
     let extra = &pixels[EXTRA_FRAMES as usize * frame_bytes / 4..];
     assert_eq!(extra.len(), 7 * frame_bytes);
     assert_ne!(pixels[..frame_bytes], extra[..frame_bytes]);
+}
+
+#[test]
+fn surface_landmarks_use_their_own_atlas_quadrants() {
+    let settings = Settings::default();
+    let mut seen = [false; 4];
+    for cy in -1..=1 {
+        for cx in -1..=1 {
+            let chunk = generate(&settings, cx, cy).unwrap();
+            let tiles = tile_data(&chunk, false);
+            for y in 0..SIDE {
+                for x in 0..SIDE {
+                    let Some(feature) = chunk.tile(x, y).feature else {
+                        continue;
+                    };
+                    let first = feature_layer(feature);
+                    if first < LANDMARKS {
+                        continue;
+                    }
+                    seen[((first - LANDMARKS) / 4) as usize] = true;
+                    let bottom_left = (2 * y * GRID as i32 + 2 * x) as usize;
+                    for (offset, quadrant) in
+                        [(0, 2), (1, 3), (GRID as usize, 0), (GRID as usize + 1, 1)].into_iter()
+                    {
+                        assert_eq!(tiles[bottom_left + offset].tileset_index, first + quadrant);
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(seen, [true; 4]);
 }
 
 #[test]

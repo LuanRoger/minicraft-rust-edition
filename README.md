@@ -2,6 +2,13 @@
 
 An independent Rust and Bevy experiment in top-down procedural terrain.
 Explore the surface on foot, swim across water, or scout with a free camera.
+Look for tree groves, stairs down, and chests in abandoned villages. Stairs
+and chests are surface landmarks for now.
+
+The player uses Minicraft+’s default Paul skin and swim graphics from the
+bundled `skins.png` and `hud.png`. See the upstream
+[credits](https://github.com/MinicraftPlus/minicraft-plus-revived/blob/65420db46b8a32fdc81182d1eb7468e959051671/Credits.md)
+and [GPLv3 license](https://github.com/MinicraftPlus/minicraft-plus-revived/blob/65420db46b8a32fdc81182d1eb7468e959051671/LICENSE).
 
 ## Run
 
@@ -36,7 +43,7 @@ cargo run --locked --features debug-tools
   3 × 3 chunks without applying draft settings.
   Changes last until you close the app.
 - **F3 → Environment** lets you pause the world, advance one 60 Hz tick,
-  restart the storm, compare neutral and graded HDR, and inspect luminance,
+  start a test storm, compare neutral and graded HDR, and inspect luminance,
   bloom and out-of-range channels. Camera movement still works while paused.
 - **F6 → Lighting · live** controls the solar clock. Scrub or select a
   preset to pause at that time. Adjust day length, playback speed, and
@@ -49,7 +56,9 @@ cargo run --locked --features debug-tools
   layer. Disabling sprite normals keeps physical heights for cloud shadows.
 - **F6 → Weather, wind and surfaces** shows current conditions. Editing
   coverage, attenuation, wind speed, precipitation or humidity switches to
-  manual targets. **Storm cycle** runs a 90-second front every five minutes.
+  manual targets. During normal play, skies, wind and rain change gradually
+  as randomized fronts pass. **Start storm** runs one test front, then
+  natural weather resumes. Use **Resume natural weather** to leave manual mode.
   Compare **Density** with **Solar transmittance**, or hide rain streaks to
   inspect impacts, wet ground, pools and mist. Sun shafts are experimental.
 - **F6 → Shadows · live** enables or disables sprite silhouettes with contact shadows.
@@ -57,8 +66,7 @@ cargo run --locked --features debug-tools
   lunar, contact and combined visibility. F4 shows pass timings where supported.
 - **F6 → Local lights and bloom** adjusts illumination, local occlusion and
   bloom independently. Use **Local irradiance** and **Emission** to inspect
-  each term. After sunset, look for lanterns among trees and rocks and
-  moving fireflies by the water.
+  each term.
 - **F6 → Global illumination · experimental** defaults to **Direct only**.
   **One bounce** adds indirect light from local emissive sources when present.
   **Resolved** isolates the transport field. F4 shows compute timings on

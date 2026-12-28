@@ -1,32 +1,6 @@
 use super::gpu::Tracer;
 use super::*;
 
-#[test]
-fn night_sites_follow_the_shore_across_origin_changes() {
-    let chunk = crate::world::generate(&default(), -2, 0).unwrap();
-    let mut shore = Shore::new(&chunk, IVec2::new(-2, 0));
-    let center = IVec2::new(-1384, 680);
-    let sites: Vec<_> = shore
-        .lights()
-        .filter(|(p, _)| {
-            let delta = (*p * 16 + 8 - center).abs();
-            delta.x < 240 && delta.y < 135
-        })
-        .collect();
-    assert!(
-        sites.iter().any(|s| s.1) && sites.iter().any(|s| !s.1),
-        "{sites:?}"
-    );
-    let shift = IVec2::new(-5, 5);
-    shore.shift(shift);
-    for (p, bank) in sites {
-        assert!(
-            shore
-                .lights()
-                .any(|(q, b)| q == p - shift * SIDE && bank == b)
-        );
-    }
-}
 use bevy::render::{
     render_resource::*,
     renderer::initialize_renderer,
@@ -64,7 +38,6 @@ fn fallback_and_region_changes_control_texture_and_scene_lifetimes() {
     assert_eq!(empty.params.origin.x, -132);
     let mut shore = Shore {
         chunk: IVec2::new(-1, 0),
-        lights: Vec::new(),
         wet: [0; WORDS],
         objects: vec![Proxy {
             tile: IVec2::new(-1, 2),

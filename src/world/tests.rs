@@ -27,8 +27,7 @@ fn surface_fields_agree_on_signed_margins_and_change_with_seed() {
 #[test]
 fn chunk_storage_keeps_one_margin_and_no_per_tile_alignment_gaps() {
     let chunk = generate(&Settings::default(), 0, 0).unwrap();
-    let fields =
-        size_of::<f32>() + size_of::<Terrain>() + size_of::<Option<Plant>>() + size_of::<Surface>();
+    let fields = size_of::<f32>() + size_of::<Terrain>() + 1 + size_of::<Surface>();
     assert_eq!(Chunk::BYTES_PER_CELL, fields);
     assert_eq!(
         chunk.allocated_tile_bytes(),
@@ -40,7 +39,7 @@ fn chunk_storage_keeps_one_margin_and_no_per_tile_alignment_gaps() {
 fn plants_respect_terrain_and_spacing_including_chunk_edges() {
     let tall = |tile: Tile| {
         matches!(
-            tile.plant,
+            tile.plant(),
             Some(Plant::Oak | Plant::Birch | Plant::Spruce | Plant::Cactus)
         )
     };
@@ -63,7 +62,7 @@ fn plants_respect_terrain_and_spacing_including_chunk_edges() {
                     continue;
                 }
                 count += 1;
-                assert_eq!(tile.plant == Some(Plant::Cactus), ground == Terrain::Sand);
+                assert_eq!(tile.plant() == Some(Plant::Cactus), ground == Terrain::Sand);
                 for dy in -1..=1 {
                     for dx in -1..=1 {
                         if dx != 0 || dy != 0 {
@@ -95,17 +94,113 @@ fn vegetation_does_not_change_the_ground_or_cover_edges() {
         for x in 0..SIDE {
             let tile = plants.tile(x, y);
             let original = bare.tile(x, y);
-            assert_eq!(original.plant, None);
+            assert_eq!(original.plant(), None);
             assert_eq!(tile.elevation, original.elevation);
             assert_eq!(tile.terrain, original.terrain);
-            if tile.plant.is_some() {
+            if tile.plant().is_some() {
                 assert!(matches!(tile.terrain, Terrain::Grass | Terrain::Sand));
+                assert_eq!(original.feature, None);
                 for (dx, dy) in [(0, 1), (0, -1), (1, 0), (-1, 0)] {
                     assert_eq!(plants.tile(x + dx, y + dy).terrain, tile.terrain);
+                }
+            } else {
+                assert_eq!(tile.feature, original.feature);
+            }
+        }
+    }
+}
+
+#[test]
+fn overworld_has_stairs_and_chest_bearing_villages() {
+    let settings = Settings::default();
+    let mut stairs = 0;
+    let mut chests = 0;
+    for cy in -2..=2 {
+        for cx in -2..=2 {
+            let chunk = generate(&settings, cx, cy).unwrap();
+            for y in 0..SIDE {
+                for x in 0..SIDE {
+                    let tile = chunk.tile(x, y);
+                    match tile.feature {
+                        Some(Feature::StairsDown) => {
+                            stairs += 1;
+                            assert!(matches!(tile.terrain, Terrain::Grass | Terrain::Rock));
+                            let open = |dx, dy| {
+                                let next = chunk.tile(x + dx, y + dy);
+                                matches!(next.terrain, Terrain::Grass | Terrain::Sand)
+                                    && next.feature.is_none()
+                            };
+                            assert!(open(-1, 0) || open(1, 0));
+                            assert!(open(0, -1) || open(0, 1));
+                        }
+                        Some(Feature::Chest) => {
+                            chests += 1;
+                            assert_eq!(tile.terrain, Terrain::Grass);
+                            assert_eq!(chunk.tile(x, y + 1).feature, Some(Feature::RuinFloor));
+                        }
+                        Some(Feature::RuinWall | Feature::RuinFloor) => {
+                            assert_eq!(tile.terrain, Terrain::Grass);
+                        }
+                        _ => {}
+                    }
                 }
             }
         }
     }
+    assert!(stairs > 0 && chests > 0);
+}
+
+#[test]
+fn villages_match_across_signed_chunk_seams() {
+    let settings = Settings {
+        frequency: 0.,
+        vegetation: 0.,
+        ..Settings::default()
+    };
+    let mut seam_has_ruin = false;
+    for y in -4..=0 {
+        for x in -4..0 {
+            let right = generate(&settings, x + 1, y).unwrap();
+            let left = generate(&settings, x, y).unwrap();
+            let up = generate(&settings, x, y + 1).unwrap();
+            for i in -1..=SIDE {
+                for offset in [-1, 0] {
+                    let horizontal = left.tile(SIDE + offset, i);
+                    let vertical = left.tile(i, SIDE + offset);
+                    assert_eq!(horizontal, right.tile(offset, i));
+                    assert_eq!(vertical, up.tile(i, offset));
+                    seam_has_ruin |= [horizontal, vertical].iter().any(|tile| {
+                        matches!(tile.feature, Some(Feature::RuinFloor | Feature::RuinWall))
+                    });
+                }
+            }
+        }
+    }
+    assert!(seam_has_ruin);
+}
+
+#[test]
+fn tree_groves_leave_meadows_between_them() {
+    let settings = Settings {
+        frequency: 0.,
+        ..Settings::default()
+    };
+    let chunk = generate(&settings, -1, -1).unwrap();
+    let mut counts = [0; 64];
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            if matches!(
+                chunk.tile(x, y).plant(),
+                Some(Plant::Oak | Plant::Birch | Plant::Spruce)
+            ) {
+                counts[(y / 8 * 8 + x / 8) as usize] += 1;
+            }
+        }
+    }
+    assert!(
+        counts.contains(&0) && counts.into_iter().max().unwrap() >= 6,
+        "{counts:?}"
+    );
 }
 
 #[test]
@@ -225,7 +320,7 @@ fn supported_endpoints_generate_with_maximum_noise_settings() {
                 chunk
                     .rows
                     .iter()
-                    .flat_map(|row| &row.plants)
+                    .flat_map(|row| &row.features)
                     .any(Option::is_some)
             );
         }

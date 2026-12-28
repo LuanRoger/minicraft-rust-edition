@@ -102,7 +102,6 @@ pub struct Shore {
     chunk: IVec2,
     objects: Vec<Proxy>,
     // Chunk-local, so rebasing only moves the chunk origin.
-    lights: Vec<(IVec2, bool)>,
     wet: [u32; WORDS],
 }
 
@@ -116,12 +115,6 @@ impl Shore {
         let half = super::CHUNK_SIZE / 2.;
         let delta = (self.chunk.as_vec2() * super::CHUNK_SIZE + half - center).abs();
         delta.cmple(radius + half).all()
-    }
-
-    pub(crate) fn lights(&self) -> impl Iterator<Item = (IVec2, bool)> + '_ {
-        self.lights
-            .iter()
-            .map(|&(cell, bank)| (self.chunk * SIDE + cell, bank))
     }
 
     pub(crate) fn shift(&mut self, chunks: IVec2) {
@@ -155,7 +148,6 @@ impl Shore {
         let mut shore = Self {
             chunk,
             objects: Vec::new(),
-            lights: Vec::new(),
             wet: [0; WORDS],
         };
         for y in 0..SIDE {
@@ -167,39 +159,18 @@ impl Shore {
                         .any(|(dx, dy)| test(data.tile(x + dx, y + dy).terrain))
                 };
                 let mut edges = 0;
-                // Rank is seeded in global coordinates. Keep a sparse, stationary
-                // source by trees and a few mobile fireflies along the bank.
-                if matches!(tile.terrain, Terrain::Grass | Terrain::Sand) && tile.plant.is_none() {
-                    let rank = data.surface(x, y).rank;
-                    if rank < 18
-                        && adjacent(|t| matches!(t, Terrain::ShallowWater | Terrain::DeepWater))
-                    {
-                        shore.lights.push((IVec2::new(x, y), true));
-                    } else if rank < 4
-                        && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dy)| {
-                            let other = data.tile(x + dx, y + dy);
-                            other.terrain == Terrain::Rock
-                                || matches!(
-                                    other.plant,
-                                    Some(Plant::Oak | Plant::Spruce | Plant::Birch)
-                                )
-                        })
-                    {
-                        shore.lights.push((IVec2::new(x, y), false));
-                    }
-                }
-                let kind = match tile.terrain {
-                    Terrain::ShallowWater | Terrain::DeepWater => {
+                let kind = match (tile.terrain, tile.plant()) {
+                    (Terrain::ShallowWater | Terrain::DeepWater, _) => {
                         let bit = (y * SIDE + x) as usize;
                         shore.wet[bit / 32] |= 1 << (bit % 32);
                         continue;
                     }
-                    _ if tile.plant == Some(Plant::Oak) => Kind::Tree,
-                    _ if tile.plant == Some(Plant::Spruce) => Kind::Spruce,
-                    _ if tile.plant == Some(Plant::Birch) => Kind::Birch,
-                    _ if tile.plant == Some(Plant::Cactus) => Kind::Cactus,
-                    _ if tile.plant == Some(Plant::Fern) => Kind::Fern,
-                    Terrain::Rock => {
+                    (_, Some(Plant::Oak)) => Kind::Tree,
+                    (_, Some(Plant::Spruce)) => Kind::Spruce,
+                    (_, Some(Plant::Birch)) => Kind::Birch,
+                    (_, Some(Plant::Cactus)) => Kind::Cactus,
+                    (_, Some(Plant::Fern)) => Kind::Fern,
+                    (Terrain::Rock, _) if tile.feature.is_none() => {
                         for (i, (dx, dy)) in
                             [(-1, 0), (1, 0), (0, -1), (0, 1)].into_iter().enumerate()
                         {

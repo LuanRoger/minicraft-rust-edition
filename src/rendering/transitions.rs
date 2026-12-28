@@ -94,8 +94,8 @@ fn quadrant(chunk: &Chunk, x: i32, y: i32, dx: i32, dy: i32, rock_mask: u8) -> T
     // World Y points up; sheet rows run down.
     let col = u16::from(dx > 0);
     let row = u16::from(dy < 0);
-    if let Some(plant) = cell.plant {
-        return TileData::from_tileset_index(plant_layer(plant) + row * 2 + col);
+    if let Some(feature) = cell.feature {
+        return TileData::from_tileset_index(feature_layer(feature) + row * 2 + col);
     }
     if base == ROCK {
         return TileData::from_tileset_index(rock_layer(rock_mask, col, row));
@@ -160,7 +160,7 @@ fn appearance(chunk: &Chunk, x: i32, y: i32) -> u8 {
     let mut canopy = false;
     let mut stone = false;
     let mut winner =
-        matches!(tile.terrain, Grass | Sand) && tile.plant.is_none() && field.rank < 44;
+        matches!(tile.terrain, Grass | Sand) && tile.feature.is_none() && field.rank < 44;
     // Keep offsets in sync with ground_art. Even the closest candidate two
     // cells away is 26 pixels distant, outside both exclusion radii.
     let jitter = |variation: i8| (variation.unsigned_abs() % 3) as usize;
@@ -170,9 +170,12 @@ fn appearance(chunk: &Chunk, x: i32, y: i32) -> u8 {
     for (dx, dy) in NEIGHBORS {
         let other = chunk.tile(x + dx, y + dy);
         shore |= matches!(other.terrain, DeepWater | ShallowWater);
-        canopy |= matches!(other.plant, Some(Plant::Oak | Plant::Spruce | Plant::Birch));
+        canopy |= matches!(
+            other.plant(),
+            Some(Plant::Oak | Plant::Spruce | Plant::Birch)
+        );
         stone |= other.terrain == Rock;
-        if winner && other.plant.is_none() && matches!(other.terrain, Grass | Sand) {
+        if winner && other.feature.is_none() && matches!(other.terrain, Grass | Sand) {
             let neighbor = chunk.surface(x + dx, y + dy);
             // Sheet Y runs down. Lexicographic offsets break ties by global cell.
             let delta = IVec2::new(dx, -dy) * TILE_SIZE as i32
@@ -298,20 +301,23 @@ fn surface_flags(chunk: &Chunk, x: i32, y: i32) -> u8 {
     for (dx, dy) in NEIGHBORS.into_iter().step_by(2) {
         let other = chunk.tile(x + dx, y + dy);
         cover += u8::from(matches!(
-            other.plant,
+            other.plant(),
             Some(Plant::Oak | Plant::Birch | Plant::Spruce)
         ));
         let delta = other.elevation - tile.elevation;
         mean += delta * 0.25;
         relief = relief.max(delta.abs());
     }
-    cover = if matches!(tile.plant, Some(Plant::Oak | Plant::Birch | Plant::Spruce)) {
+    cover = if matches!(
+        tile.plant(),
+        Some(Plant::Oak | Plant::Birch | Plant::Spruce)
+    ) {
         3
     } else {
         cover.min(2)
     };
     let capacity = if matches!(tile.terrain, Sand | Grass)
-        && tile.plant.is_none()
+        && tile.feature.is_none()
         && relief < 0.036
         && mean > 0.0025
     {

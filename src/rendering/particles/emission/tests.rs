@@ -18,17 +18,17 @@ fn sites_are_stable_bounded_and_classified_at_signed_coordinates() {
         found[site.style] = true;
         match site.style {
             0 => assert!(matches!(
-                tile.plant,
+                tile.plant(),
                 Some(Plant::Oak | Plant::Birch | Plant::Spruce)
             )),
             1 => {
-                assert!(tile.plant.is_some() || tile.terrain == Terrain::Sand);
+                assert!(tile.plant().is_some() || tile.terrain == Terrain::Sand);
                 assert_eq!(site.dust, tile.terrain == Terrain::Sand);
             }
             2 => {
                 assert!(matches!(tile.terrain, Terrain::Grass | Terrain::Sand));
                 assert!(
-                    tile.plant.is_some()
+                    tile.plant().is_some()
                         || [(-1, 0), (1, 0), (0, -1), (0, 1)]
                             .into_iter()
                             .any(|(dx, dy)| matches!(

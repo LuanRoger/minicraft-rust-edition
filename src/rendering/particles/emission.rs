@@ -131,12 +131,15 @@ impl Sites {
         for y in 0..SIDE {
             for x in 0..SIDE {
                 let tile = chunk.tile(x, y);
-                let (height, radius, profile) = match tile.plant {
+                let plant = tile.plant();
+                let (height, radius, profile) = match plant {
                     Some(Plant::Oak | Plant::Birch | Plant::Spruce) => {
                         (TREE_HEIGHT, TREE_RADIUS, 1)
                     }
                     Some(Plant::Cactus) => (32., 4., 2),
-                    _ if tile.terrain == Terrain::Rock => (crate::rendering::ROCK_HEIGHT, 8., 3),
+                    _ if tile.terrain == Terrain::Rock && tile.feature.is_none() => {
+                        (crate::rendering::ROCK_HEIGHT, 8., 3)
+                    }
                     _ => (0., 0., 0),
                 };
                 surface.extend([1 + tile.terrain as u8, height as u8, radius as u8, profile]);
@@ -144,7 +147,7 @@ impl Sites {
                     continue;
                 }
                 let global = position * SIDE + IVec2::new(x, y);
-                let variant = tile.plant.map_or(16 + tile.terrain as u32, |p| p as u32);
+                let variant = plant.map_or(16 + tile.terrain as u32, |p| p as u32);
                 let cell = (y * CELLS / SIDE * CELLS + x * CELLS / SIDE) as usize;
                 let mut consider = |style| {
                     let id = identity(global, seed, revision, variant, style);
@@ -158,14 +161,14 @@ impl Sites {
                         });
                     }
                 };
-                if matches!(tile.plant, Some(Plant::Oak | Plant::Birch | Plant::Spruce)) {
+                if matches!(plant, Some(Plant::Oak | Plant::Birch | Plant::Spruce)) {
                     consider(0);
                 }
-                if tile.plant.is_some() || tile.terrain == Terrain::Sand {
+                if plant.is_some() || tile.terrain == Terrain::Sand {
                     consider(1);
                 }
                 if matches!(tile.terrain, Terrain::Grass | Terrain::Sand)
-                    && (tile.plant.is_some()
+                    && (plant.is_some()
                         || [(-1, 0), (1, 0), (0, -1), (0, 1)]
                             .into_iter()
                             .any(|(dx, dy)| {

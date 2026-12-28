@@ -240,6 +240,27 @@ pub(super) fn build_tileset() -> Result<(Image, Image)> {
         }
         data.extend(layer.into_raw());
     }
+    let floor = sheet!("wood_floor", 16, 16);
+    let chest = image::load_from_memory(include_bytes!(
+        "../../resources/assets/textures/entity/chest.png"
+    ))?
+    .into_rgba8();
+    for (feature, sprite, ground, height) in [
+        (
+            Feature::StairsDown,
+            sheet!("stairs_down", 16, 16),
+            &dirt,
+            0.,
+        ),
+        (Feature::RuinFloor, floor.clone(), &floor, 0.),
+        (Feature::RuinWall, sheet!("wood_wall", 16, 16), &floor, 16.),
+        (Feature::Chest, chest, &floor, 8.),
+    ] {
+        let first = feature_layer(feature);
+        debug_assert_eq!(data.len(), first as usize * layer_bytes);
+        relief.landmark(first, &sprite, height);
+        data.extend(layers(&sprite, ground));
+    }
     let image = Image::new(
         Extent3d {
             width: HALF,
@@ -264,7 +285,8 @@ fn decorative_pixels_reuse_existing_opaque_swatches() -> Result {
         sheet!("sand", 16, 16),
     ];
     let bytes = build_tileset()?.0.data.unwrap();
-    for pixel in &bytes.as_chunks::<4>().0[DETAILS as usize * (HALF * HALF) as usize..] {
+    let layer = (HALF * HALF) as usize;
+    for pixel in &bytes.as_chunks::<4>().0[DETAILS as usize * layer..LANDMARKS as usize * layer] {
         assert!(pixel[3] == 0 || sources.iter().any(|s| s.pixels().any(|p| p.0 == *pixel)));
     }
     Ok(())

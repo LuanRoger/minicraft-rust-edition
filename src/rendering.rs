@@ -12,7 +12,7 @@ mod tests;
 mod transitions;
 mod water;
 
-use crate::world::{Plant, SIDE};
+use crate::world::{Feature, Plant, SIDE};
 #[cfg(feature = "debug-tools")]
 pub use atlas::Tileset;
 pub use atlas::{ChunkRenderer, load_tileset};
@@ -45,7 +45,8 @@ const WHITE: u16 = PLANTS + 7 * 4;
 // Frame zero stays at WATER so the existing packed shore indices stay valid.
 const EXTRA_FRAMES: u16 = WHITE + 1;
 const DETAILS: u16 = EXTRA_FRAMES + 7 * 4;
-const ATLAS_LAYERS: u16 = DETAILS + 5;
+const LANDMARKS: u16 = DETAILS + 5;
+const ATLAS_LAYERS: u16 = LANDMARKS + 4 * 4;
 const _: () = assert!(DETAILS == 130 && PLANTS == 73);
 
 fn plant_layer(plant: Plant) -> u16 {
@@ -59,4 +60,14 @@ fn plant_layer(plant: Plant) -> u16 {
             Plant::Poppy => 5,
             Plant::Cactus => 6,
         }
+}
+
+fn feature_layer(feature: Feature) -> u16 {
+    match feature {
+        Feature::Plant(plant) => plant_layer(plant),
+        Feature::StairsDown => LANDMARKS,
+        Feature::RuinFloor => LANDMARKS + 4,
+        Feature::RuinWall => LANDMARKS + 8,
+        Feature::Chest => LANDMARKS + 12,
+    }
 }

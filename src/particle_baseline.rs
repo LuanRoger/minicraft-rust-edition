@@ -160,7 +160,6 @@ fn stage(
     }
     weather.scattering = site.name == "shafts";
     weather.mist = site.name != "clear-air";
-    local.night_lights = site.name != "night-dark" && !site.name.starts_with("night-moving");
     local.bloom = site.name != "night-no-bloom";
     if site.name.ends_with("-bounce") {
         gi.mode = 2;

@@ -1,5 +1,23 @@
 # Terrain generation benchmarks
 
+## Overworld landmarks
+
+Ryzen 7 5700X, Linux 7.3.10-6-omarchy, Rust 1.100.1, optimized `bench`
+profile. Criterion compared the default seed at the origin and across the same
+signed 5 × 5 chunk region (`-2..=2` on both axes), with 30 samples, a one-second
+warmup and a three-second measurement target. Threads were not pinned.
+
+| Workload | Before, time estimate | With landmarks | Criterion time change (95% CI) |
+| --- | ---: | ---: | ---: |
+| Origin | 632.04 µs | 625.62 µs | −0.47% to +0.36% |
+| 25 chunks | 17.015 ms | 17.447 ms | +1.85% to +3.13% |
+| 25 chunks, vegetation off | 16.025 ms | 16.386 ms | +1.79% to +2.73% |
+
+Vegetation off still generates landmarks. The chunk allocation is unchanged:
+43,560 bytes for 66 × 66 cells at ten bytes each, confirmed with the separate
+`generation_memory` benchmark. The timing run measures generator
+throughput for one seed and does not measure renderer or frame time.
+
 ## Generator benchmarks
 
 For the latest generator results see [the optimization comparison](#optimization-comparison).

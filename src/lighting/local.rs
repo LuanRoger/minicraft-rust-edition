@@ -20,6 +20,7 @@ pub(crate) struct LocalLight {
 }
 
 impl LocalLight {
+    #[cfg(feature = "debug-tools")]
     pub(crate) fn lantern() -> Self {
         Self {
             height: 21.,
@@ -36,7 +37,6 @@ impl LocalLight {
 #[derive(Resource)]
 pub(crate) struct Settings {
     pub enabled: bool,
-    pub night_lights: bool,
     pub emit: bool,
     pub shadows: bool,
     pub radius: f32,
@@ -52,7 +52,6 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             enabled: true,
-            night_lights: true,
             emit: true,
             shadows: true,
             radius: 1.,
@@ -89,8 +88,7 @@ impl Default for Field {
 pub(super) type Emitter = (Vec2, f32, Vec3);
 
 impl Field {
-    // Sub-cell fireflies contribute direct light without invalidating the
-    // static transport field or being enlarged into coarse, bright patches.
+    // Exclude sub-cell lights from indirect transport to avoid coarse bright patches.
     pub(super) fn emitters(&self) -> impl Iterator<Item = Emitter> + '_ {
         let header = self.data[0];
         self.data[1..]
@@ -165,7 +163,7 @@ pub(super) fn gather(
     shores: Query<&Shore>,
     camera: Single<&Transform, With<TerrainCamera>>,
     floor: Res<FloorTarget>,
-    (water, sky, weather): (Res<WaterSettings>, Res<super::Sky>, Res<super::Weather>),
+    water: Res<WaterSettings>,
     (settings, gi): (Res<Settings>, Option<Res<super::gi::Settings>>),
     mut field: ResMut<Field>,
 ) {
@@ -223,42 +221,6 @@ pub(super) fn gather(
                 *light,
                 1.,
             );
-        }
-    }
-    let night = 1. - super::smoothstep(-0.10, 0.18, sky.sun.direction.z);
-    if settings.night_lights && night > 0. {
-        let margin = (LocalLight::lantern().radius * settings.radius + reach)
-            .max(water.reflections.distance * 16.)
-            + 12.;
-        let hour = u64::from(super::weather::HZ) * 3600;
-        let t = (weather.tick % hour) as f32 * std::f32::consts::TAU / hour as f32;
-        for shore in shores.iter().filter(|s| s.nearby(center, half + margin)) {
-            for (tile, bank) in shore.lights() {
-                let mut xy = tile.as_vec2() * 16. + 8.;
-                let id = (tile.x as u32 as u64) << 32 | tile.y as u32 as u64;
-                if bank {
-                    // Periodic phase stays fixed across a chunk rebase.
-                    let phase = ((tile.x * 5 + tile.y * 3) & 63) as f32;
-                    xy += Vec2::new(5. * (t * 492. + phase).cos(), 3. * (t * 748. + phase).sin());
-                    let pulse = 0.64 + 0.36 * (t * 1200. + phase).sin();
-                    consider(
-                        id,
-                        xy,
-                        LocalLight {
-                            color: LinearRgba::rgb(0.74, 1., 0.24),
-                            height: 5.,
-                            radius: 13.,
-                            intensity: 0.37,
-                            casts_shadows: false,
-                            enabled: true,
-                            core: 1.,
-                        },
-                        pulse * night,
-                    );
-                } else {
-                    consider(id, xy, LocalLight::lantern(), night);
-                }
-            }
         }
     }
     // At a tie the outgoing source and its replacement must both reach

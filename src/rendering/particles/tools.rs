@@ -182,9 +182,10 @@ fn panel(
                         );
                     }
                     if i == 3 {
-                        if ui.add(egui::Slider::new(&mut rain.target.rain, 0.0..=1.0)
+                        let mut target = rain.target;
+                        if ui.add(egui::Slider::new(&mut target.rain, 0.0..=1.0)
                             .text("Rain target · manual")).changed() {
-                            rain.automatic = false;
+                            rain.set_target(target);
                         }
                         ui.add(
                             egui::Slider::new(&mut water.ripple_strength, 0.0..=2.0)

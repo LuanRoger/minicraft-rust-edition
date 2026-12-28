@@ -1,6 +1,9 @@
 use super::{Clouds, Sky, moisture::Soil, smoothstep};
 use bevy::prelude::*;
-use std::time::Duration;
+use std::{
+    hash::{BuildHasher, DefaultHasher, Hash, Hasher, RandomState},
+    time::Duration,
+};
 
 pub(crate) const HZ: u32 = 60;
 pub(crate) const STEPS: usize = 4;
@@ -16,6 +19,25 @@ pub(crate) struct Conditions {
 }
 
 impl Conditions {
+    const CLEAR: Self = Self {
+        coverage: 0.20,
+        thickness: 0.36,
+        wind: 7.,
+        rain: 0.,
+        humidity: 0.35,
+    };
+
+    fn from_moisture(moisture: f32) -> Self {
+        Self {
+            coverage: Self::CLEAR.coverage + 0.75 * moisture,
+            thickness: Self::CLEAR.thickness + 0.58 * moisture,
+            wind: Self::CLEAR.wind + 16. * moisture * moisture,
+            rain: smoothstep(0.63, 0.98, moisture),
+            humidity: Self::CLEAR.humidity + 0.62 * moisture,
+        }
+    }
+
+    #[cfg(feature = "debug-tools")]
     fn storm(seconds: f32) -> Self {
         let ramp = |from, to| smoothstep(from, to, seconds);
         let front = ramp(10., 25.) - ramp(65., 89.);
@@ -44,9 +66,51 @@ impl Conditions {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct Front {
+    start: u64,
+    end: u64,
+    from: f32,
+    to: f32,
+}
+
+impl Front {
+    fn new(seed: u64, tick: u64, from: f32) -> Self {
+        let mut random = DefaultHasher::new();
+        (seed, tick).hash(&mut random);
+        let bits = random.finish();
+        let seconds = 25 + (bits as u32 % 66) as u64;
+        let to = (bits >> 40) as f32 / 16_777_216.;
+        Self {
+            start: tick,
+            end: tick + seconds * u64::from(HZ),
+            from,
+            to,
+        }
+    }
+
+    fn conditions(&mut self, seed: u64, tick: u64) -> Conditions {
+        if tick >= self.end {
+            *self = Self::new(seed, tick, self.to);
+        }
+        let progress = (tick - self.start) as f32 / (self.end - self.start) as f32;
+        // Cloud cover builds before rain starts; fronts roll through without jumping.
+        Conditions::from_moisture(self.from + (self.to - self.from) * smoothstep(0., 1., progress))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Natural(Front),
+    Manual,
+    #[cfg(feature = "debug-tools")]
+    TestStorm,
+}
+
 #[derive(Resource, Clone, Copy, PartialEq)]
 pub(crate) struct Weather {
-    pub automatic: bool,
+    seed: u64,
+    mode: Mode,
     pub paused: bool,
     pub step: bool,
     pub tick: u64,
@@ -66,15 +130,21 @@ pub(crate) struct Weather {
 
 impl Default for Weather {
     fn default() -> Self {
-        let clear = Conditions::storm(0.);
+        Self::with_seed(RandomState::new().hash_one("overworld weather"))
+    }
+}
+
+impl Weather {
+    fn with_seed(seed: u64) -> Self {
         Self {
-            automatic: true,
+            seed,
+            mode: Mode::Natural(Front::new(seed, 0, 0.)),
             paused: false,
             step: false,
             tick: 0,
             remainder: 0,
-            target: clear,
-            current: clear,
+            target: Conditions::CLEAR,
+            current: Conditions::CLEAR,
             sway: true,
             wave_wind: true,
             moisture: true,
@@ -100,26 +170,49 @@ impl Weather {
     pub(crate) fn replay(&mut self, clouds: &mut Clouds) {
         // Keep the comparison settings, including wind direction and the floating origin.
         *self = Self {
+            mode: Mode::TestStorm,
             sway: self.sway,
             wave_wind: self.wave_wind,
             moisture: self.moisture,
             pools: self.pools,
             mist: self.mist,
             scattering: self.scattering,
-            ..default()
+            ..Self::with_seed(self.seed)
         };
         clouds.displacement = default();
         clouds.paused = false;
         self.update_clouds(clouds);
     }
 
+    #[cfg(feature = "debug-tools")]
+    pub(crate) fn resume_natural(&mut self) {
+        if !matches!(self.mode, Mode::Natural(_)) {
+            let moisture =
+                ((self.current.coverage - Conditions::CLEAR.coverage) / 0.75).clamp(0., 1.);
+            self.mode = Mode::Natural(Front::new(self.seed, self.tick, moisture));
+        }
+    }
+
+    #[cfg(feature = "debug-tools")]
+    pub(crate) fn mode_label(&self) -> &'static str {
+        match self.mode {
+            Mode::Natural(_) => "Natural",
+            Mode::Manual => "Manual",
+            Mode::TestStorm => "Test storm",
+        }
+    }
+
+    pub(crate) fn set_target(&mut self, target: Conditions) {
+        self.mode = Mode::Manual;
+        self.target = target;
+    }
+
     pub fn manual(&mut self, clouds: &Clouds, rain: f32) {
-        self.automatic = false;
         self.current.coverage = clouds.coverage;
         self.current.wind = clouds.wind_speed;
         self.current.thickness = clouds.solar_strength;
         self.current.rain = rain;
-        self.target = self.current;
+        self.set_target(self.current);
     }
 
     pub(super) fn advance(&mut self, delta: Duration, clouds: &mut Clouds, sun: f32) {
@@ -149,9 +242,17 @@ impl Weather {
 
     pub(crate) fn advance_one(&mut self, clouds: &mut Clouds) {
         self.tick += 1;
-        if self.automatic {
-            let t = (self.tick % (300 * u64::from(HZ))) as f32 / HZ as f32;
-            self.target = Conditions::storm(t);
+        match &mut self.mode {
+            Mode::Natural(front) => self.target = front.conditions(self.seed, self.tick),
+            Mode::Manual => {}
+            #[cfg(feature = "debug-tools")]
+            Mode::TestStorm => {
+                let elapsed = self.tick as f32 / HZ as f32;
+                self.target = Conditions::storm(elapsed);
+                if elapsed >= 120. {
+                    self.resume_natural();
+                }
+            }
         }
         self.current.follow(self.target);
         self.update_clouds(clouds);
@@ -242,11 +343,13 @@ mod tests {
         assert_eq!(weather.mist_depth(&sky), 0.);
     }
 
+    #[cfg(feature = "debug-tools")]
     #[test]
     fn storm_replay_is_independent_of_frame_grouping_and_pause() {
         let run = |fps: u64| {
             let mut weather = Weather::default();
             let mut clouds = Clouds::default();
+            weather.replay(&mut clouds);
             let mut past = Duration::ZERO;
             let mut samples = Vec::new();
             for frame in 1..=fps * 120 {
@@ -258,6 +361,7 @@ mod tests {
                 }
             }
             assert_eq!(weather.tick, 7200);
+            assert_eq!(weather.mode_label(), "Natural");
             weather.paused = true;
             weather.advance(Duration::from_secs(10), &mut clouds, 0.9);
             assert_eq!(weather.tick, 7200);
@@ -278,5 +382,59 @@ mod tests {
         let wet = replay[8].2[0];
         assert!(wet.x > 0.9 && wet.w > 0.3, "{wet:?}");
         assert!(replay[16].2[0].x > 0.6 && replay[16].2[0].w < replay[12].2[0].w);
+    }
+
+    #[test]
+    fn natural_fronts_vary_by_seed_and_keep_rain_under_clouds() {
+        let run = |seed, fps| {
+            let mut weather = Weather::with_seed(seed);
+            let mut clouds = Clouds::default();
+            let mut samples = vec![];
+            let mut past = Duration::ZERO;
+            let mut previous = Conditions::CLEAR;
+            for frame in 1..=fps * 600 {
+                let now = Duration::from_secs_f64(frame as f64 / fps as f64);
+                weather.advance(now - past, &mut clouds, 0.9);
+                past = now;
+                let current = weather.current;
+                assert!((current.rain - previous.rain).abs() < 0.01);
+                assert!((current.coverage - previous.coverage).abs() < 0.01);
+                previous = current;
+                if current.rain > 0.05 {
+                    assert!(current.coverage > 0.65 && current.humidity > 0.70);
+                    assert!(current.wind > Conditions::CLEAR.wind);
+                }
+                if frame % fps == 0 {
+                    samples.push(current);
+                }
+            }
+            samples
+        };
+        let forecast = run(42, 60);
+        assert_eq!(forecast, run(42, 30));
+        assert_ne!(forecast, run(43, 60));
+        assert!(forecast.iter().any(|w| w.rain > 0.3));
+        assert!(forecast.iter().skip(120).any(|w| w.rain == 0.));
+    }
+
+    #[cfg(feature = "debug-tools")]
+    #[test]
+    fn manual_weather_holds_until_natural_weather_resumes() {
+        let mut weather = Weather::with_seed(42);
+        let mut clouds = Clouds::default();
+        weather.manual(&clouds, 0.3);
+        let manual = weather.current;
+        for _ in 0..120 * HZ {
+            weather.advance_one(&mut clouds);
+        }
+        assert_eq!(weather.current, manual);
+        assert_eq!(weather.mode_label(), "Manual");
+        weather.resume_natural();
+        assert_eq!(weather.mode_label(), "Natural");
+        assert_eq!(weather.current, manual);
+        for _ in 0..120 * HZ {
+            weather.advance_one(&mut clouds);
+        }
+        assert_ne!(weather.current, manual);
     }
 }

@@ -1,6 +1,6 @@
 use super::{
-    CHUNK_LIMIT, Chunk, GenerationError, OCTAVES, Row, SIDE, STRIDE, Settings, Surface, Terrain,
-    classify,
+    CHUNK_LIMIT, Chunk, Feature, GenerationError, OCTAVES, Row, SIDE, STRIDE, Settings, Surface,
+    Terrain, classify, landmarks,
     vegetation::{plant_at, priority},
 };
 use fastnoise_lite::{DomainWarpType, FastNoiseLite, FractalType, NoiseType};
@@ -72,7 +72,7 @@ pub fn generate_with_neighbors(
         let mut row = Row {
             elevation: [0.0; STRIDE],
             terrain: [Terrain::DeepWater; STRIDE],
-            plants: [None; STRIDE],
+            features: [None; STRIDE],
             surface: [Surface::default(); STRIDE],
         };
         for col in 0..STRIDE {
@@ -90,8 +90,11 @@ pub fn generate_with_neighbors(
         rows.push(row);
     }
     if settings.vegetation > 0.0 {
-        populate(&mut rows, &ground, settings, left, bottom);
+        populate_plants(&mut rows, &ground, settings, left, bottom);
     }
+    landmarks::populate(&mut rows, settings.seed, left, bottom, |x, y| {
+        ground.sample(x, y)
+    });
     let neighbor = move |dx: i16, dy: i16| {
         ground
             .sample(left + 1 + i32::from(dx), bottom + 1 + i32::from(dy))
@@ -100,7 +103,7 @@ pub fn generate_with_neighbors(
     Ok((Chunk { rows }, neighbor))
 }
 
-fn populate(rows: &mut [Row], ground: &Ground, settings: &Settings, left: i32, bottom: i32) {
+fn populate_plants(rows: &mut [Row], ground: &Ground, settings: &Settings, left: i32, bottom: i32) {
     let mut forest = FastNoiseLite::with_seed(settings.seed ^ 0x4f21);
     forest.set_frequency(Some(0.035));
     for row in 0..STRIDE {
@@ -128,7 +131,7 @@ fn populate(rows: &mut [Row], ground: &Ground, settings: &Settings, left: i32, b
                 .into_iter()
                 .all(same_ground)
             {
-                rows[row].plants[col] = Some(plant);
+                rows[row].features[col] = Some(Feature::Plant(plant));
             }
         }
     }

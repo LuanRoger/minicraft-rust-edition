@@ -274,7 +274,6 @@ fn stage(
         | "clipping" | "reinhard" | "luma" | "display" | "no-grade" | "identity" => clock.seek(12.),
         _ => {}
     }
-    local.night_lights = !night && run.variant != "night-dark";
     local.enabled = run.variant != "no-light";
     if let Some(sun) = run.variant.strip_prefix("sun-") {
         clock.seek(12.);
@@ -288,13 +287,11 @@ fn stage(
         };
         clock.orbit_tilt = if sun.contains("low") { 10. } else { 30. };
         clouds.enabled = false;
-        local.night_lights = false;
         local.bloom = false;
         weather.mist = false;
     }
     if run.variant.starts_with("lantern") {
         clock.seek(0.);
-        local.night_lights = false;
         local.enabled = !run.variant.contains("-dark");
         local.bloom = run.variant.contains("-bloom");
         local.shadows = !run.variant.contains("-open");

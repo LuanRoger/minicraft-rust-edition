@@ -1,4 +1,5 @@
 mod generation;
+mod landmarks;
 #[cfg(test)]
 mod tests;
 mod vegetation;
@@ -129,11 +130,30 @@ pub enum Plant {
     Cactus,
 }
 
+/// A surface occupant, independent of the underlying terrain and elevation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Feature {
+    Plant(Plant),
+    StairsDown,
+    RuinFloor,
+    RuinWall,
+    Chest,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tile {
     pub elevation: f32,
     pub terrain: Terrain,
-    pub plant: Option<Plant>,
+    pub feature: Option<Feature>,
+}
+
+impl Tile {
+    pub fn plant(self) -> Option<Plant> {
+        match self.feature {
+            Some(Feature::Plant(plant)) => Some(plant),
+            _ => None,
+        }
+    }
 }
 
 const STRIDE: usize = SIDE as usize + 2;
@@ -143,7 +163,7 @@ const STRIDE: usize = SIDE as usize + 2;
 struct Row {
     elevation: [f32; STRIDE],
     terrain: [Terrain; STRIDE],
-    plants: [Option<Plant>; STRIDE],
+    features: [Option<Feature>; STRIDE],
     surface: [Surface; STRIDE],
 }
 
@@ -181,7 +201,7 @@ impl Chunk {
         Tile {
             elevation: row.elevation[col],
             terrain: row.terrain[col],
-            plant: row.plants[col],
+            feature: row.features[col],
         }
     }
 }

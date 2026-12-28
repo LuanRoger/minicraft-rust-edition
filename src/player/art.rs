@@ -3,122 +3,55 @@ use bevy::{
     prelude::Image,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
+use image::{Rgba, RgbaImage, imageops};
 
-const POSES: [[&str; 16]; 3] = [
-    [
-        "....####....",
-        "..##aaaa##..",
-        ".#aahhaaaa#.",
-        ".#aaaagggg#.",
-        "#aag######g#",
-        "#ag#bbbss#g#",
-        "#ag#s#ss#sg#",
-        ".#g#s#ss#s#.",
-        "..#gssssg#..",
-        "..#oooooo#..",
-        ".#aggyygaa#.",
-        ".#agaaaaag#.",
-        ".#s#gggg#s#.",
-        "..##bbbb##..",
-        "...#bb#bb#..",
-        "...###.###..",
-    ],
-    [
-        "....####....",
-        "..##aaaa##..",
-        ".#aahhaaaa#.",
-        ".#aaaagggg#.",
-        "#aaag######.",
-        "#aaggbbsss#.",
-        "#aaggbs#ss#.",
-        ".#agggs#ss#.",
-        "..#gggsss#..",
-        ".##oooooo#..",
-        "#bb#aaaag#..",
-        "#yb#gaa#g#..",
-        "#bb#gss#g#..",
-        ".##gb##bb#..",
-        "....#bbb#...",
-        "....#####...",
-    ],
-    [
-        "....####....",
-        "..##aaaa##..",
-        ".#aahhaaaa#.",
-        ".#aaaaaaag#.",
-        "#aaaaaaaaag#",
-        "#gaaaaaaaag#",
-        "#ggaaaaaagg#",
-        ".#gggaaggg#.",
-        "..#gggggg#..",
-        "..#oooooo#..",
-        ".#a######a#.",
-        ".#a#yyyy#a#.",
-        ".#s#byyb#s#.",
-        "..##bbbb##..",
-        "..#bb#bb#...",
-        "..###.###...",
-    ],
-];
+pub(super) const FRAME: u32 = 16;
 
 pub(super) fn sheet() -> Image {
-    let mut pixels = vec![0; 80 * 60 * 4];
-    for (row, pose) in POSES.iter().enumerate() {
-        for frame in 0..5 {
-            let mut dot = |x: usize, y: usize, color: [u8; 4]| {
-                let i = ((row * 20 + y) * 80 + frame * 16 + x) * 4;
-                pixels[i..i + 4].copy_from_slice(&color);
-            };
-            let swimming = frame >= 3;
-            if !swimming {
-                for x in 2..14 {
-                    dot(x, 17, [12, 18, 29, 105]);
-                    if (4..12).contains(&x) {
-                        dot(x, 18, [12, 18, 29, 80]);
-                    }
-                }
-            }
-            let step = matches!(frame, 1 | 2);
-            for (y, line) in pose.iter().enumerate().take(if swimming { 10 } else { 16 }) {
-                for (x, ink) in line.bytes().enumerate() {
-                    let rgb = match ink {
-                        b'.' => continue,
-                        b'#' => [30, 26, 44],
-                        b'a' => [48, 161, 154],
-                        b'h' => [119, 221, 188],
-                        b'g' => [31, 82, 97],
-                        b'b' => [97, 55, 52],
-                        b's' => [255, 202, 143],
-                        b'o' => [239, 80, 44],
-                        b'y' => [255, 178, 62],
-                        _ => unreachable!(),
-                    };
-                    let lift = step && (y < 14 || (x < 6) == (frame == 1));
-                    let top = if swimming { frame + 3 } else { 2 };
-                    dot(
-                        x + 2,
-                        y + top - usize::from(lift),
-                        [rgb[0], rgb[1], rgb[2], 255],
-                    );
-                }
-            }
-            if swimming {
-                for x in 1..15 {
-                    if (x + frame) % 5 != 0 {
-                        dot(x, 16 + usize::from(x > 3 && x < 12), [177, 237, 246, 210]);
-                    }
-                }
-            }
+    let skins = image::load_from_memory(include_bytes!(
+        "../../resources/resources/textures/skins.png"
+    ))
+    .expect("bundled Minicraft+ skins PNG")
+    .into_rgba8();
+    let hud = image::load_from_memory(include_bytes!(
+        "../../resources/assets/textures/gui/hud.png"
+    ))
+    .expect("bundled Minicraft+ HUD PNG")
+    .into_rgba8();
+
+    // Paul occupies the first four frames: south, north, east idle, east step.
+    let mut paul = imageops::crop_imm(&skins, 0, 0, 4 * FRAME, FRAME).to_image();
+    for pixel in paul.pixels_mut() {
+        // Minicraft+ replaces pure white with the player's default shirt color.
+        if pixel.0 == [255; 4] {
+            *pixel = Rgba([51, 51, 0, 255]);
         }
     }
+
+    let mut atlas = RgbaImage::new(4 * FRAME, 3 * FRAME);
+    imageops::replace(&mut atlas, &paul, 0, 0);
+    let upper_body = imageops::crop_imm(&paul, 0, 0, 4 * FRAME, FRAME / 2).to_image();
+    // Reuse the two original HUD wake frames behind the cropped upper body.
+    for phase in 0..2 {
+        let wake = imageops::crop_imm(&hud, 40, phase * 8, 8, 8).to_image();
+        let mirrored = imageops::flip_horizontal(&wake);
+        let row = i64::from((phase + 1) * FRAME);
+        for column in 0..4 {
+            let x = i64::from(column * FRAME);
+            imageops::replace(&mut atlas, &wake, x, row + 3);
+            imageops::replace(&mut atlas, &mirrored, x + 8, row + 3);
+        }
+        imageops::overlay(&mut atlas, &upper_body, 0, row);
+    }
+
     Image::new(
         Extent3d {
-            width: 80,
-            height: 60,
+            width: atlas.width(),
+            height: atlas.height(),
             depth_or_array_layers: 1,
         },
         TextureDimension::D2,
-        pixels,
+        atlas.into_raw(),
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::RENDER_WORLD,
     )

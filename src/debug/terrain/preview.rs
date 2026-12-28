@@ -1,6 +1,6 @@
 use crate::{
     Stream,
-    world::{SIDE, Terrain},
+    world::{Feature, Plant, SIDE, Terrain},
 };
 use bevy::prelude::*;
 use bevy_egui::egui::{self, Color32, ColorImage, TextureOptions};
@@ -34,12 +34,21 @@ fn draw(stream: &Stream, center: IVec2, elevation: bool) -> ColorImage {
                 image.pixels[start + x as usize] = if elevation {
                     Color32::from_gray((tile.elevation * 255.).round() as u8)
                 } else {
-                    match tile.terrain {
-                        Terrain::DeepWater => Color32::from_rgb(33, 62, 137),
-                        Terrain::ShallowWater => Color32::from_rgb(57, 129, 212),
-                        Terrain::Sand => Color32::from_rgb(234, 209, 123),
-                        Terrain::Grass => Color32::from_rgb(85, 168, 83),
-                        Terrain::Rock => Color32::from_gray(153),
+                    match tile.feature {
+                        Some(Feature::StairsDown) => Color32::WHITE,
+                        Some(Feature::Chest) => Color32::GOLD,
+                        Some(Feature::RuinFloor) => Color32::from_rgb(170, 121, 77),
+                        Some(Feature::RuinWall) => Color32::from_rgb(98, 57, 40),
+                        Some(Feature::Plant(Plant::Oak | Plant::Birch | Plant::Spruce)) => {
+                            Color32::from_rgb(41, 97, 54)
+                        }
+                        _ => match tile.terrain {
+                            Terrain::DeepWater => Color32::from_rgb(33, 62, 137),
+                            Terrain::ShallowWater => Color32::from_rgb(57, 129, 212),
+                            Terrain::Sand => Color32::from_rgb(234, 209, 123),
+                            Terrain::Grass => Color32::from_rgb(85, 168, 83),
+                            Terrain::Rock => Color32::from_gray(153),
+                        },
                     }
                 };
             }

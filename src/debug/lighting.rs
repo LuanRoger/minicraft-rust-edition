@@ -61,7 +61,7 @@ pub(super) fn panel(ui: &mut egui::Ui, live: LiveSettings) {
             time.pause();
             step.0 = true;
         }
-        if ui.button("Replay storm").clicked() {
+        if ui.button("Start storm").clicked() {
             weather.replay(&mut clouds);
             // update_sky and the particle simulation will consume this frame's delta.
             water.replay(time.elapsed_secs_wrapped() - time.delta_secs());
@@ -97,7 +97,9 @@ pub(super) fn panel(ui: &mut egui::Ui, live: LiveSettings) {
     });
     ui.collapsing("Weather, wind and surfaces", |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.checkbox(&mut weather.automatic, "Storm cycle");
+                    if ui.button("Resume natural weather").clicked() {
+                        weather.resume_natural();
+                    }
                     ui.checkbox(&mut weather.paused, "Freeze weather");
                     if ui.button("Step").clicked() {
                         weather.paused = true;
@@ -106,7 +108,8 @@ pub(super) fn panel(ui: &mut egui::Ui, live: LiveSettings) {
                 });
                 let w = weather.current;
                 ui.label(format!(
-                    "{:.2} s · coverage {:.2} · opacity {:.2} · wind {:.1} px/s · rain {:.2} · humidity {:.2}",
+                    "{} · {:.2} s · coverage {:.2} · opacity {:.2} · wind {:.1} px/s · rain {:.2} · humidity {:.2}",
+                    weather.mode_label(),
                     weather.tick as f64 / f64::from(crate::lighting::weather::HZ),
                     w.coverage, w.thickness, w.wind, w.rain, w.humidity
                 ));
@@ -118,8 +121,7 @@ pub(super) fn panel(ui: &mut egui::Ui, live: LiveSettings) {
                 ui.add(egui::Slider::new(&mut target.rain, 0.0..=1.).text("Precipitation"));
                 ui.add(egui::Slider::new(&mut target.humidity, 0.0..=1.).text("Humidity"));
                 if target != weather.target {
-                    weather.automatic = false;
-                    weather.target = target;
+                    weather.set_target(target);
                 }
                 ui.checkbox(&mut clouds.wind_enabled, "Wind");
                 ui.checkbox(&mut weather.sway, "Canopy sway");
@@ -140,7 +142,6 @@ pub(super) fn panel(ui: &mut egui::Ui, live: LiveSettings) {
         });
     }
     ui.collapsing("Local lights and bloom", |ui| {
-        ui.checkbox(&mut local.night_lights, "Night lanterns and bank fireflies");
         ui.label(format!("{} nearby sources", field.count()));
         ui.horizontal_wrapped(|ui| {
             for (view, label) in [(0, "Lit"), (1, "Local irradiance"), (2, "Emission")] {

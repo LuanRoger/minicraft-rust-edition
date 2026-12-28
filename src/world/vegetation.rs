@@ -23,15 +23,28 @@ pub(super) fn plant_at(
 ) -> Option<Plant> {
     let rank = priority(settings.seed, x, y);
     let roll = (rank >> 40) as f32 / 16_777_216.0;
-    // Reject non-minima before paying for the forest noise sample.
-    let spaced =
-        || (-1..=1).all(|dy| (-1..=1).all(|dx| rank <= priority(settings.seed, x + dx, y + dy)));
+    let spaced = || {
+        [
+            (-1, 0),
+            (1, 0),
+            (0, -1),
+            (0, 1),
+            (-1, -1),
+            (-1, 1),
+            (1, -1),
+            (1, 1),
+        ]
+        .into_iter()
+        .all(|(dx, dy)| rank < priority(settings.seed, x + dx, y + dy))
+    };
     if terrain == Terrain::Sand {
         return (roll < 0.055 * settings.vegetation && spaced()).then_some(Plant::Cactus);
     }
-    if spaced() {
+    // Dense groves and open meadows from one continuous field. Skip the
+    // spacing and noise work for rolls that cannot produce a tree.
+    if roll < 0.95 * settings.vegetation && spaced() {
         let density = forest.get_noise_2d(x as f32, y as f32);
-        if roll < (density + 0.2).max(0.0) * 0.42 * settings.vegetation {
+        if roll < (density - 0.05).max(0.0) * settings.vegetation {
             return Some(if density > 0.55 {
                 Plant::Spruce
             } else if rank & 3 == 0 {

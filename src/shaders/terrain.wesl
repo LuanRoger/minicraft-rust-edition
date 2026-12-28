@@ -98,7 +98,7 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     if options.y == 2.0 { return vec4<f32>(normal * 0.5 + 0.5, albedo.a); }
     if options.y == 3.0 { return vec4<f32>(vec3<f32>(height / 44.0), albedo.a); }
     let receiver = vec3<f32>(world, height);
-    let sand = (layer >= 26u && layer < 34u) || layer >= 97u
+    let sand = (layer >= 26u && layer < 34u) || (layer >= 97u && layer < 101u)
         || (layer >= 60u && layer < 64u && material.b > 0.5);
     var id = select(4u, 3u, sand);
     if height > 0.0 {
