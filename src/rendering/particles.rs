@@ -14,7 +14,7 @@ pub(crate) use wind::WindSettings;
 use bevy::{
     prelude::*,
     render::{
-        RenderApp, RenderStartup,
+        Render, RenderApp, RenderSystems,
         extract_component::{ExtractComponent, ExtractComponentPlugin},
         extract_resource::{ExtractResource, ExtractResourcePlugin},
         render_resource::{BufferUsages, TextureFormat},
@@ -25,6 +25,7 @@ use bevy::{
 #[derive(Resource, Clone, ExtractResource)]
 #[extract_app(RenderApp)]
 pub(crate) struct Settings {
+    capacity: simulation::Capacity,
     pub enabled: bool,
     pub effects: [bool; 4],
     pub density: [f32; 4],
@@ -47,6 +48,7 @@ pub(crate) struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            capacity: simulation::Capacity::DEFAULT,
             enabled: true,
             effects: [true; 4],
             density: [1.; 4],
@@ -75,14 +77,7 @@ const HDR: TextureFormat = TextureFormat::Rgba16Float;
 pub(crate) struct ParticleView;
 
 pub(crate) fn install(app: &mut App) {
-    let (capacity, rain) = options(std::env::args().skip(1));
-    if let Some(rate) = rain {
-        let clouds = *app.world().resource::<crate::lighting::Clouds>();
-        app.world_mut()
-            .resource_mut::<crate::lighting::Weather>()
-            .manual(&clouds, rate);
-    }
-    simulation::install(app, capacity);
+    simulation::install(app);
     drawing::install(app);
     app.init_resource::<Settings>()
         .add_plugins(ExtractResourcePlugin::<Settings>::default());
@@ -91,33 +86,7 @@ pub(crate) fn install(app: &mut App) {
     app.add_plugins(ExtractComponentPlugin::<ParticleView>::default())
         .add_systems(PostStartup, mark_view);
     app.sub_app_mut(RenderApp)
-        .insert_resource(capacity)
-        .add_systems(RenderStartup, setup);
-}
-
-fn options(args: impl IntoIterator<Item = String>) -> (simulation::Capacity, Option<f32>) {
-    let mut capacity = simulation::Capacity::DEFAULT;
-    let mut rain = None;
-    for arg in args {
-        match arg.as_str() {
-            _ if arg.starts_with("--particles=") => {
-                capacity = arg["--particles=".len()..]
-                    .parse()
-                    .expect("invalid particle capacity");
-            }
-            _ if arg.starts_with("--particle-rain=") => {
-                rain = Some(
-                    arg["--particle-rain=".len()..]
-                        .parse::<f32>()
-                        .ok()
-                        .filter(|value| (0.0..=1.0).contains(value))
-                        .expect("use --particle-rain=<0 to 1>"),
-                );
-            }
-            _ => {}
-        }
-    }
-    (capacity, rain)
+        .add_systems(Render, setup.in_set(RenderSystems::PrepareResources));
 }
 
 fn mark_view(mut commands: Commands, camera: Single<Entity, With<TerrainCamera>>) {
@@ -128,8 +97,15 @@ fn setup(
     mut commands: Commands,
     device: Res<RenderDevice>,
     adapter: Res<RenderAdapter>,
-    capacity: Res<simulation::Capacity>,
+    queue: Res<bevy::render::renderer::RenderQueue>,
+    frame: Res<simulation::Frame>,
+    mut previous: Local<Option<simulation::Capacity>>,
 ) {
+    let capacity = frame.capacity;
+    if *previous == Some(capacity) {
+        return;
+    }
+    *previous = Some(capacity);
     if !capacity.supported(&device, &adapter) {
         warn!(
             "Particles effective mode: off (device cannot simulate {} slots)",
@@ -137,15 +113,18 @@ fn setup(
         );
         return;
     }
-    commands.insert_resource(simulation::GpuSimulation::new(
+    let simulation = simulation::GpuSimulation::new(
         &device,
-        *capacity,
+        capacity,
         if cfg!(feature = "debug-tools") {
             BufferUsages::COPY_SRC
         } else {
             BufferUsages::empty()
         },
-    ));
+    );
+    let drawing = drawing::setup(&device, &queue, &adapter, &simulation);
+    commands.insert_resource(simulation);
+    commands.insert_resource(drawing);
 }
 
 #[cfg(test)]
@@ -153,11 +132,41 @@ mod tests {
     use super::*;
 
     #[test]
-    fn particles_start_enabled_with_rain_off() {
-        let (capacity, rain) = options(Vec::new());
-        assert_eq!(capacity.get(), 65_536);
-        assert_eq!(rain, None);
-        assert_eq!(options(["--particle-rain=0".into()]).1, Some(0.));
-        assert!(Settings::default().enabled);
+    fn particles_start_enabled_with_default_capacity() {
+        let settings = Settings::default();
+        assert_eq!(settings.capacity.get(), 65_536);
+        assert!(settings.enabled);
+    }
+
+    #[test]
+    #[ignore = "requires native Vulkan compute"]
+    fn gpu_particle_capacity_replaces_buffers_and_drawing() {
+        use bevy::{
+            render::{
+                renderer::initialize_renderer,
+                settings::{Backends, RenderResources, WgpuSettings},
+            },
+            tasks::block_on,
+        };
+        let RenderResources(device, queue, _, adapter, ..) = block_on(initialize_renderer(
+            Backends::VULKAN,
+            None,
+            &WgpuSettings::default(),
+        ));
+        let mut world = World::new();
+        world.insert_resource(device);
+        world.insert_resource(queue);
+        world.insert_resource(adapter);
+        world.init_resource::<simulation::Frame>();
+        for count in [65_536, 128, 65_536] {
+            world.resource_mut::<simulation::Frame>().capacity =
+                simulation::Capacity::new(count).unwrap();
+            world.run_system_cached(setup).unwrap();
+            let gpu = world.resource::<simulation::GpuSimulation>();
+            assert_eq!(gpu.capacity.get(), count);
+            assert_eq!(gpu.state.size(), u64::from(count) * 64);
+            assert!(world.is_resource_changed::<drawing::Drawing>());
+            world.clear_trackers();
+        }
     }
 }

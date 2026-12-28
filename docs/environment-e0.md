@@ -1,10 +1,8 @@
 # E0 — renderer baseline
 
-Run `bash scripts/e0.sh` from the repository root with ImageMagick 7, GNU
-timeout and a visible GPU window. Keep the window geometry constant. For a
-single pair use `cargo run --locked --features debug-tools -- --particle-rain=1 --e0 shore full`.
-Outputs in `target/e0/` are RGB PNGs (`logical` before presentation and
-`window` after presentation) and per-run logs with device features and format flags.
+Historical captures; the E0 runner and scripted scenes are no longer shipped.
+The runner saved RGB PNGs (`logical` before presentation and `window` after
+presentation) and per-run logs with device features and format flags.
 These are display-encoded captures, not floating point radiance dumps.
 
 Native 480×270 center crops, left to right: shore and canopy, negative

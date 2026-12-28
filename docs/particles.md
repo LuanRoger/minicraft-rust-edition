@@ -79,16 +79,15 @@ Use consistent world units per second. Gravity is negative if height increases u
 
 Acceptance: particles spawn, move, expire and reuse capacity without races, unbounded growth, frame-dependent rates or CPU readback. A paused simulation remains visually stable when the camera moves.
 
-### 3.4 Run the simulation demo
+### 3.4 Run the simulation checks
 
 ```sh
-cargo run --release --locked -- --particles
-cargo run --release --locked --features debug-tools -- --particles=64
+cargo run --release --locked --features debug-tools
 cargo test --locked gpu_spawns_moves_pauses_expires_and_reuses_slots -- --ignored
 ```
 
-Phase 4 replaces the fixed demo emitters with streamed sites. The **F8**
-debug panel pauses, steps one 1/60 s tick, and resets particle simulation.
+Particles use streamed sites. Use **F8 → Particle capacity → Apply** to resize
+the pool. The panel also pauses, steps one 1/60 s tick, and resets simulation.
 Capacity defaults to 65,536 slots (4 MiB of particle state); an even capacity
 from 2 to 262,144 can be set at launch. Unsupported devices log that the
 simulation is off. Particles are enabled by default; use **F8 → Enable
@@ -323,7 +322,7 @@ Use shared simulation/rendering infrastructure with effect-specific parameters a
 
 ### 7.4 Rain
 
-- [x] **F8 → Rain and impacts → Rain intensity** sets the target. The full ramp takes two simulation seconds. Default target is zero. `--particle-rain=0.5` remains a reproducible startup setting for benchmark captures.
+- [x] **F8 → Rain and impacts** sets a manual rain target. The full ramp takes about two simulation seconds. Use **F6 → Resume natural weather** to leave manual mode.
 - [x] Align streaks to projected velocity in 11.25° steps. The default flipbook alternates two streak lengths at 12 Hz.
 - [x] Stress simulation, ground retirement and translucent overdraw at full intensity. Surface queries and secondary impact events belong to Phase 8.
 

@@ -63,9 +63,7 @@ Extract a coherent frame snapshot into Bevy's render world. Keep large chunk and
 ## E1 — Break terrain repetition without hiding the pixel art
 
 Reference pairs: [clearing, grove and shoreline](environment-e1.png), top to bottom.
-Left: terrain albedo at noon. Right: lit at 18:00. Use `--features debug-tools
--- --e0 shore dusk` with `cargo run --locked`, substituting `clearing` or
-`canopy` and `neutral` for the other captures. Both signed E0 pans matched
+Left: terrain albedo at noon. Right: lit at 18:00. Both signed E0 pans matched
 exactly without particles or bloom. At [thumbnail size](environment-e1-thumbnail.png)
 the clearing has a continuous pale green center, the grove has many dark
 clusters and the lake breaks up the shore. A 40×14 reduction of each noon
@@ -185,10 +183,7 @@ assets; defer additional artwork until a specific missing silhouette appears.
 [Shoreline diagnostics at 4×](environment-e2.png), left to right by row:
 lit and anchor overlay; height weights and ground receivers; contact and
 proximity; solar visibility without either ambient term and overcast without
-contact. Reproduce with `cargo run --locked --features debug-tools -- --e0
-shore anchors`, replacing `anchors` with `full`, `weights`, `receivers`,
-`contact-mask`, `ao-mask`, `projection` or `overcast`. F6 exposes the same
-shadow diagnostics. Cyan marks bounds, yellow the support, red the pivot
+contact. F6 exposes the shadow diagnostics. Cyan marks bounds, yellow the support, red the pivot
 and green the projection. The center cactus has zero weight on its last
 opaque row and projection coverage on that row and the next sand pixel.
 

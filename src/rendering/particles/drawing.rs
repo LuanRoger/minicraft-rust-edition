@@ -4,7 +4,7 @@ use bevy::{
     core_pipeline::{Core2d, Core2dSystems, core_2d::CORE_2D_DEPTH_FORMAT},
     prelude::*,
     render::{
-        Extract, ExtractSchedule, RenderApp, RenderStartup,
+        Extract, ExtractSchedule, RenderApp,
         camera::ExtractedCamera,
         diagnostic::RecordDiagnostics,
         render_asset::RenderAssets,
@@ -45,8 +45,7 @@ pub(super) fn install(app: &mut App) {
     render
         .init_resource::<ReliefAtlas>()
         .init_resource::<ShadowImage>()
-        .add_systems(ExtractSchedule, extract_relief)
-        .add_systems(RenderStartup, setup.after(super::setup));
+        .add_systems(ExtractSchedule, extract_relief);
     render.add_systems(
         Core2d,
         draw.after(Core2dSystems::MainPass)
@@ -67,16 +66,14 @@ pub(super) struct Drawing {
     drawn: std::sync::atomic::AtomicBool,
 }
 
-fn setup(
-    mut commands: Commands,
-    device: Res<RenderDevice>,
-    queue: Res<RenderQueue>,
-    adapter: Res<RenderAdapter>,
-    simulation: Option<Res<GpuSimulation>>,
-) {
-    let Some(simulation) = simulation else { return };
-    let shader = shader(&device);
-    let view_layout = view_layout(&device);
+pub(super) fn setup(
+    device: &RenderDevice,
+    queue: &RenderQueue,
+    adapter: &RenderAdapter,
+    simulation: &GpuSimulation,
+) -> Drawing {
+    let shader = shader(device);
+    let view_layout = view_layout(device);
     let relief_layout = device.create_bind_group_layout(
         "particle relief",
         &[
@@ -117,7 +114,7 @@ fn setup(
         && limits.max_storage_buffer_binding_size >= Visibility::index_bytes(half);
     let visibility = use_indirect.then(|| {
         Visibility::new(
-            &device,
+            device,
             &shader,
             &view_layout,
             &simulation.state,
@@ -130,8 +127,8 @@ fn setup(
         )
     });
     let (sprites, batches) = prepare_sprites(
-        &device,
-        &queue,
+        device,
+        queue,
         &shader,
         (&view_layout, &relief_layout),
         &simulation.state,
@@ -139,8 +136,8 @@ fn setup(
     );
     let forced_direct = (cfg!(feature = "debug-tools") && use_indirect).then(|| {
         prepare_sprites(
-            &device,
-            &queue,
+            device,
+            queue,
             &shader,
             (&view_layout, &relief_layout),
             &simulation.state,
@@ -153,7 +150,7 @@ fn setup(
         "fixed direct"
     };
     info!("Particles effective mode: compute + {mode} draw ({count} slots)");
-    commands.insert_resource(Drawing {
+    Drawing {
         view_layout,
         relief_layout,
         sprites,
@@ -163,7 +160,7 @@ fn setup(
         forced_direct,
         #[cfg(feature = "debug-tools")]
         drawn: false.into(),
-    });
+    }
 }
 
 fn shader(device: &RenderDevice) -> ShaderModule {
@@ -556,6 +553,12 @@ fn draw(
     let Some(relief) = assets.images.get(&assets.atlas.0) else {
         return;
     };
+    let state = simulation.state.id();
+    if cached.state != Some(state) {
+        cached.state = Some(state);
+        cached.view = None;
+        cached.relief = None;
+    }
     if cached
         .view
         .as_ref()
@@ -588,6 +591,7 @@ fn draw(
         relief: relief_cache,
         visual,
         last_visual,
+        ..
     } = &mut *cached;
     let values = Visual {
         streaks: u32::from(settings.streaks),
@@ -714,6 +718,7 @@ struct DrawAssets<'w> {
 struct Bindings {
     visual: UniformBuffer<Visual>,
     last_visual: Option<Visual>,
+    state: Option<BufferId>,
     view: Option<(BufferId, BindGroup)>,
     relief: Option<([TextureViewId; 4], BindGroup)>,
 }

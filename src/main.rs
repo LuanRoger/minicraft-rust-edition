@@ -1,10 +1,6 @@
 #[cfg(feature = "debug-tools")]
 mod debug;
-#[cfg(feature = "debug-tools")]
-mod environment;
 mod lighting;
-#[cfg(feature = "debug-tools")]
-mod particle_baseline;
 mod player;
 mod rendering;
 #[cfg(test)]
@@ -48,20 +44,9 @@ fn main() {
         );
     #[cfg(feature = "debug-tools")]
     app.add_plugins(debug::DebugPlugin);
-    #[cfg(feature = "debug-tools")]
-    particle_baseline::install(&mut app);
     rendering::install_particles(&mut app);
-    #[cfg(feature = "debug-tools")]
-    environment::install(&mut app);
-    #[cfg(feature = "debug-tools")]
-    let interactive = !app.world().contains_resource::<environment::Capture>()
-        && !app.world().contains_resource::<particle_baseline::Site>();
-    #[cfg(not(feature = "debug-tools"))]
-    let interactive = true;
-    if interactive {
-        app.add_systems(Startup, player::spawn)
-            .add_systems(Update, player::control.before(stream_chunks))
-            .add_systems(Update, player::draw.after(stream_chunks));
-    }
+    app.add_systems(Startup, player::spawn)
+        .add_systems(Update, player::control.before(stream_chunks))
+        .add_systems(Update, player::draw.after(stream_chunks));
     app.run();
 }

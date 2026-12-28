@@ -8,9 +8,9 @@ fn capacity_and_shader_layout() {
     Input::assert_uniform_compat();
     assert_eq!(Capacity::DEFAULT.bytes(), 4 * 1024 * 1024);
     assert_eq!(Capacity::DEFAULT.groups(), 1024);
-    assert_eq!("66".parse::<Capacity>().unwrap().groups(), 2);
-    for invalid in ["0", "1", "3", "262146", "no"] {
-        assert!(invalid.parse::<Capacity>().is_err());
+    assert_eq!(Capacity::new(66).unwrap().groups(), 2);
+    for invalid in [0, 1, 3, 262_146] {
+        assert!(Capacity::new(invalid).is_none());
     }
 }
 

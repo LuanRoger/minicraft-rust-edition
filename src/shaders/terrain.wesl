@@ -53,10 +53,6 @@ fn ground_art(source: vec3<f32>, layer: u32, p: vec2<u32>, code: u32) -> vec3<f3
 
 @fragment
 fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
-    if light_texel(8).y == 4.0 {
-        let level = array(0.18, 0.5, 1.0, 2.0, 4.0, 8.0)[u32(input.position.x) / 16u % 6u];
-        return vec4(vec3(level), 1.0);
-    }
     let grid = textureDimensions(tiles);
     let piece = textureDimensions(atlas);
     let pos = min(vec2<u32>(input.uv * vec2<f32>(grid * piece)), grid * piece - 1u);

@@ -102,6 +102,7 @@ impl Front {
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
     Natural(Front),
+    #[cfg(any(test, feature = "debug-tools"))]
     Manual,
     #[cfg(feature = "debug-tools")]
     TestStorm,
@@ -202,11 +203,13 @@ impl Weather {
         }
     }
 
+    #[cfg(any(test, feature = "debug-tools"))]
     pub(crate) fn set_target(&mut self, target: Conditions) {
         self.mode = Mode::Manual;
         self.target = target;
     }
 
+    #[cfg(test)]
     pub fn manual(&mut self, clouds: &Clouds, rain: f32) {
         self.current.coverage = clouds.coverage;
         self.current.wind = clouds.wind_speed;
@@ -244,6 +247,7 @@ impl Weather {
         self.tick += 1;
         match &mut self.mode {
             Mode::Natural(front) => self.target = front.conditions(self.seed, self.tick),
+            #[cfg(any(test, feature = "debug-tools"))]
             Mode::Manual => {}
             #[cfg(feature = "debug-tools")]
             Mode::TestStorm => {

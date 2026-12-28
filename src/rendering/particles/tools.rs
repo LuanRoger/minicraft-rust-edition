@@ -18,7 +18,7 @@ use bevy::{
         Render, RenderApp, RenderSystems,
         extract_resource::{ExtractResource, ExtractResourcePlugin},
         render_resource::*,
-        renderer::{RenderDevice, RenderQueue},
+        renderer::{RenderAdapter, RenderDevice, RenderQueue},
     },
 };
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
@@ -87,16 +87,17 @@ struct Controls<'w> {
     wind: ResMut<'w, WindSettings>,
     water: ResMut<'w, WaterSettings>,
     overlay: ResMut<'w, Overlay>,
+    device: Res<'w, RenderDevice>,
+    adapter: Res<'w, RenderAdapter>,
 }
 
 fn panel(
     mut contexts: EguiContexts,
     keys: Res<ButtonInput<KeyCode>>,
-    mut open: Local<bool>,
+    (mut open, mut pending_capacity): (Local<bool>, Local<Option<u32>>),
     controls: Controls,
     snapshot: Res<Snapshot>,
     diagnostics: Res<DiagnosticsStore>,
-    benchmark: Option<Res<crate::particle_baseline::Site>>,
 ) -> Result {
     let Controls {
         frame,
@@ -105,8 +106,10 @@ fn panel(
         mut wind,
         mut water,
         mut overlay,
+        device,
+        adapter,
     } = controls;
-    if benchmark.is_some() || !toggle(&keys, KeyCode::F8, &mut open) {
+    if !toggle(&keys, KeyCode::F8, &mut open) {
         if overlay.collect {
             overlay.collect = false;
         }
@@ -118,6 +121,27 @@ fn panel(
         .vscroll(true)
         .show(contexts.ctx_mut()?, |ui| {
             ui.checkbox(&mut settings.enabled, "Enable particles");
+            ui.horizontal(|ui| {
+                use super::simulation::Capacity;
+                let requested = pending_capacity.get_or_insert(settings.capacity.get());
+                ui.add(
+                    egui::DragValue::new(requested)
+                        .range(Capacity::MIN.get()..=Capacity::MAX.get())
+                        .speed(2)
+                        .prefix("Particle capacity "),
+                );
+                let capacity = Capacity::new(*requested).filter(|capacity| {
+                    *capacity != settings.capacity && capacity.supported(&device, &adapter)
+                });
+                if ui
+                    .add_enabled(capacity.is_some(), egui::Button::new("Apply"))
+                    .on_disabled_hover_text("Choose a different even capacity supported by the GPU.")
+                    .clicked()
+                    && let Some(capacity) = capacity
+                {
+                    settings.capacity = capacity;
+                }
+            });
             ui.checkbox(&mut settings.streaks, "Rain streaks (impacts continue)");
             ui.checkbox(&mut settings.impacts, "Splashes, drips and ripple impulses");
             ui.horizontal(|ui| {
@@ -359,6 +383,7 @@ struct Counter {
     pipeline: ComputePipeline,
     bindings: BindGroup,
     count: Buffer,
+    capacity: super::simulation::Capacity,
 }
 
 #[derive(Default)]
@@ -413,6 +438,13 @@ fn sample(
         bytes: gpu.memory_bytes() + bytes,
         ..default()
     };
+    if readback
+        .counter
+        .as_ref()
+        .is_some_and(|counter| counter.capacity != gpu.capacity)
+    {
+        readback.counter = None;
+    }
     let counter = readback.counter.get_or_insert_with(|| {
         let shader = device
             .wgpu_device()
@@ -459,6 +491,7 @@ fn sample(
             pipeline,
             bindings,
             count,
+            capacity: gpu.capacity,
         }
     });
     // Preserve the last hit positions while paused or between simulation ticks.

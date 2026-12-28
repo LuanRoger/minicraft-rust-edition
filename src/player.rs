@@ -17,6 +17,7 @@ pub(crate) struct Player {
     stride: f64,
     walking: bool,
     swimming: bool,
+    #[cfg(feature = "debug-tools")]
     scout: Option<DVec2>,
     revision: Option<u32>,
 }
@@ -61,6 +62,17 @@ fn water(tile: Tile) -> bool {
 }
 
 impl Player {
+    #[cfg(feature = "debug-tools")]
+    pub(crate) fn scouting(&self) -> bool {
+        self.scout.is_some()
+    }
+
+    #[cfg(feature = "debug-tools")]
+    pub(crate) fn toggle_scout(&mut self) {
+        self.scout = self.scout.is_none().then_some(self.feet);
+        self.walking = false;
+    }
+
     fn place(&mut self, stream: &Stream) {
         let pos = self.feet.round().as_ivec2();
         let coord = pos.div_euclid(IVec2::splat(SIDE * TILE));
@@ -166,18 +178,23 @@ pub(crate) fn control(
     }
     let held = |key| f64::from(keys.pressed(key));
     let direction = DVec2::new(held(KeyD) - held(KeyA), held(KeyW) - held(KeyS));
-    if keys.just_pressed(KeyC) {
-        player.scout = player.scout.is_none().then_some(player.feet);
-        player.walking = false;
-    }
-    let focus = if let Some(pos) = &mut player.scout {
+    #[cfg(feature = "debug-tools")]
+    let scout_focus = player.scout.as_mut().map(|pos| {
         let limit = DVec2::splat(f64::from(CAMERA_LIMIT));
         *pos = (*pos + direction.normalize_or_zero() * 480. * time.delta_secs_f64())
             .clamp(-limit, limit);
         *pos
-    } else {
+    });
+    let follow_player = || {
         player.advance(&stream, direction, time.delta_secs_f64());
         player.feet
+    };
+    #[cfg(feature = "debug-tools")]
+    let focus = scout_focus.unwrap_or_else(follow_player);
+    #[cfg(not(feature = "debug-tools"))]
+    let focus = {
+        let mut follow_player = follow_player;
+        follow_player()
     };
     camera.translation = (focus.round().as_ivec2() - stream.origin_pixels())
         .as_vec2()

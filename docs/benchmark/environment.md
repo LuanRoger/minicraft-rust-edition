@@ -6,22 +6,12 @@ Each panel is the native 480 × 270 world image.
 
 ![Shoreline before and after at dusk, midnight and peak rain](environment.png)
 
-## Reproduce
+## Historical capture setup
 
-Run from the repository root on a fixed-size display at 100% UI scale with
-ImageMagick 7 and GNU `timeout`. The script builds release with `debug-tools`.
-
-```sh
-bash scripts/environment.sh all
-bash scripts/environment.sh bench shore storm
-bash scripts/environment.sh bench night-moving night-moving-bounce mist shafts
-```
-
-Use `sun`, `color`, `storm`, `pan` or `lights` instead of `all` for a focused
-check. `target/e0/` contains logical and window PNGs, per-scene logs and
-timestamped benchmark directories. Repeat at each output size. Storm runs
-use 5,400 weather ticks after a 10 s warm-up. Pause, single-step and replay
-are available under F3 → Environment (F6).
+The retired scenario runner used a fixed-size display at 100% UI scale and a
+release build with `debug-tools`. Storm runs used 5,400 weather ticks after
+a 10 s warm-up. Pause, single-step and **Start storm** are still available
+under F6 for interactive testing.
 
 ## Frame cost
 

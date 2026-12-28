@@ -272,9 +272,7 @@ pub(crate) enum SpriteView {
     #[cfg(feature = "debug-tools")]
     Height,
     #[cfg(feature = "debug-tools")]
-    Strip,
-    #[cfg(feature = "debug-tools")]
-    Moisture,
+    Moisture = 5,
     #[cfg(feature = "debug-tools")]
     Pools,
     #[cfg(feature = "debug-tools")]

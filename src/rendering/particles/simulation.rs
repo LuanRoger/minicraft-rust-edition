@@ -21,7 +21,7 @@ use bevy::{
         texture::GpuImage,
     },
 };
-use std::{str::FromStr, time::Duration};
+use std::time::Duration;
 
 #[cfg(test)]
 mod tests;
@@ -45,9 +45,8 @@ fn create_ripple_map(
     mut images: ResMut<Assets<Image>>,
     device: Res<RenderDevice>,
     adapter: Res<RenderAdapter>,
-    capacity: Res<Simulation>,
 ) {
-    if !capacity.capacity.supported(&device, &adapter) {
+    if !Capacity::MIN.supported(&device, &adapter) {
         return;
     }
     let mut image = Image::new_uninit(
@@ -64,23 +63,26 @@ fn create_ripple_map(
     commands.insert_resource(RippleMap(images.add(image)));
 }
 
-#[derive(Resource, Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Capacity(u32);
 
-impl FromStr for Capacity {
-    type Err = &'static str;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        let count = value.parse::<u32>().map_err(|_| "invalid capacity")?;
-        if !(2..=262_144).contains(&count) || count % 2 != 0 {
-            return Err("capacity must be even and within 2..=262144");
-        }
-        Ok(Self(count))
+impl Default for Capacity {
+    fn default() -> Self {
+        Self::DEFAULT
     }
 }
 
 impl Capacity {
+    pub(super) const MIN: Self = Self(2);
     pub(super) const DEFAULT: Self = Self(65_536);
+    #[cfg(any(test, feature = "debug-tools"))]
+    pub(super) const MAX: Self = Self(262_144);
+
+    #[cfg(any(test, feature = "debug-tools"))]
+    pub(super) fn new(count: u32) -> Option<Self> {
+        ((Self::MIN.0..=Self::MAX.0).contains(&count) && count.is_multiple_of(2))
+            .then_some(Self(count))
+    }
 
     pub(super) fn get(self) -> u32 {
         self.0
@@ -182,6 +184,7 @@ struct Input {
 
 #[derive(Resource, Clone, Default)]
 pub(super) struct Frame {
+    pub(super) capacity: Capacity,
     serial: u64,
     input: Input,
     pages: Pages,
@@ -281,11 +284,11 @@ impl Simulation {
     }
 }
 
-pub(super) fn install(app: &mut App, capacity: Capacity) {
+pub(super) fn install(app: &mut App) {
     app.add_plugins(ExtractResourcePlugin::<RippleMap>::default())
         .add_systems(Startup, create_ripple_map);
     app.insert_resource(Simulation {
-        capacity,
+        capacity: Capacity::DEFAULT,
         clock: default(),
         cursors: default(),
         world: None,
@@ -315,11 +318,15 @@ fn prepare(
     #[cfg(feature = "debug-tools")] tools: Res<super::tools::Overlay>,
 ) {
     let dropped = simulation.clock.dropped_ticks;
-    frame.clear = settings.reset || (!settings.enabled && simulation.clock.tick != 0);
+    frame.clear = settings.reset
+        || simulation.capacity != settings.capacity
+        || (!settings.enabled && simulation.clock.tick != 0);
     if frame.clear {
         settings.reset = false;
+        simulation.capacity = settings.capacity;
         simulation.world = None;
     }
+    frame.capacity = simulation.capacity;
     simulation.clock.paused = settings.paused || !settings.enabled;
     let single_step = settings.step;
     if settings.step {

@@ -2,7 +2,8 @@
 
 Earlier captures are historical. The compatibility spike, shared wind field,
 and firefly terrain lights were removed. Draw strategy now lives in the F8
-panel, so commands using those old flags require their original revision.
+panel. The benchmark scenes and startup flags have since been removed; all
+commands below using them require the original revision.
 Particles now run by default; use F8 to disable them interactively.
 
 ## Dependencies and device

@@ -164,7 +164,6 @@ fn caustic_light(world: vec2<f32>, time: f32, depth: f32) -> f32 {
 
 @fragment
 fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
-    if light_texel(8).y == 4.0 { discard; }
     let size = textureDimensions(field);
     let interior = size - vec2<u32>(2u);
     let uv = vec2<f32>(input.uv.x, 1.0 - input.uv.y);

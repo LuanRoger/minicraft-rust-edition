@@ -21,8 +21,8 @@ cargo run --locked --features debug-tools
 
 - **WASD** moves the player. The camera follows. Trees, cacti and rock block
   movement. Entering water automatically switches to slower swimming.
-- **C** detaches the camera for fast **WASD** scouting. Press **C** again
-  to return to the player. Coordinates are in world pixels, with north positive.
+- In `debug-tools`, use **F3 → Terrain → Enable free camera** for fast **WASD**
+  scouting, and **Return to player** to follow the player again.
 - The adaptive, integer-scaled pixel grid fills the window. Resizing changes
   the visible terrain area. Debug windows stay at window resolution.
 - Water uses sky reflections by default. With `debug-tools`, choose **Off**,
@@ -32,6 +32,7 @@ cargo run --locked --features debug-tools
 - With `debug-tools` enabled, **F1** toggles Hardware, **F2** Performance,
   **F3** World inspector, **F4** Rendering, **F5** Log Console, **F7** Water
   and **F8** Particles. **F6** opens the Environment tab of the F3 inspector.
+  **F8 → Particle capacity → Apply** changes the slot count and resets active particles.
   F4 shows the physical window and logical world sizes, HDR memory estimate
   and available CPU and GPU pass timings.
 - Edit the seed, noise, warp or terrain thresholds, then click **Regenerate**.

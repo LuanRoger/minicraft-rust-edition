@@ -17,7 +17,11 @@ pub(super) fn panel(
     camera: Single<(&Transform, &Camera), With<crate::rendering::TerrainCamera>>,
     stream: Res<Stream>,
     mut config: ResMut<WorldConfig>,
-    (mut overlay, live): (ResMut<ChunkOverlay>, lighting::LiveSettings),
+    (mut overlay, live, mut player): (
+        ResMut<ChunkOverlay>,
+        lighting::LiveSettings,
+        Single<&mut crate::player::Player>,
+    ),
 ) -> Result {
     let Inspector {
         visible,
@@ -49,6 +53,14 @@ pub(super) fn panel(
             ui.label(format!("Chunk: {}, {}", chunk.x, chunk.y));
             ui.small(format!("Bounds: ±{CHUNK_LIMIT} chunks per axis"));
             ui.checkbox(&mut overlay.0, "Chunk boundaries");
+            let camera_button = if player.scouting() {
+                "Return to player"
+            } else {
+                "Enable free camera"
+            };
+            if ui.button(camera_button).clicked() {
+                player.toggle_scout();
+            }
             ui.label(format!("Active seed: {}", config.settings.seed));
             if let Some(size) = view.physical_target_size() {
                 let first = crate::rendering::presentation::view_origin(pos, size);

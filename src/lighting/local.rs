@@ -19,21 +19,6 @@ pub(crate) struct LocalLight {
     pub core: f32,
 }
 
-impl LocalLight {
-    #[cfg(feature = "debug-tools")]
-    pub(crate) fn lantern() -> Self {
-        Self {
-            height: 21.,
-            color: LinearRgba::rgb(1., 0.265, 0.066),
-            intensity: 3.3,
-            radius: 64.,
-            enabled: true,
-            casts_shadows: true,
-            core: 2.,
-        }
-    }
-}
-
 #[derive(Resource)]
 pub(crate) struct Settings {
     pub enabled: bool,
