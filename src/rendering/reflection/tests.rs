@@ -70,6 +70,20 @@ fn fallback_and_region_changes_control_texture_and_scene_lifetimes() {
     let resized = app.world().resource::<Frame>();
     assert!(Arc::ptr_eq(&loaded.scene, &resized.scene));
     assert_ne!(loaded.target, resized.target);
+    // Harvest replaces a component on the same entity. Invalidate both the
+    // ray-query scene and shadow casters even when the camera stays still.
+    let target = resized.target.clone();
+    app.world_mut()
+        .get_mut::<Shore>(id)
+        .unwrap()
+        .objects
+        .clear();
+    app.update();
+    let edited = app.world().resource::<Frame>();
+    assert!(!Arc::ptr_eq(&loaded.scene, &edited.scene));
+    assert_eq!(edited.target, target);
+    assert!(edited.scene.objects.is_empty());
+    assert_eq!(loaded.scene.mask, edited.scene.mask);
     app.world_mut().despawn(id);
     app.update();
     assert!(app.world().resource::<Frame>().scene.objects.is_empty());

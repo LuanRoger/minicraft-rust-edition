@@ -1,0 +1,481 @@
+//! One local player. Simulation owns all transfers; rendering only reads the result.
+mod effects;
+mod hud;
+mod items;
+#[cfg(test)]
+mod tests;
+
+use super::*;
+use crate::{
+    lighting::Weather,
+    streaming::{self, WorldConfig},
+};
+use effects::Effects;
+use items::DURABILITY;
+pub(crate) use items::{Bag, Item, Stack};
+
+const MAX_DROPS: usize = 128;
+const REACH: i32 = 19;
+
+pub(crate) fn install(app: &mut App) {
+    app.init_resource::<Game>()
+        .add_systems(PostStartup, hud::setup)
+        .add_systems(Update, hud::pointer.before(super::control))
+        .add_systems(
+            Update,
+            (
+                play.after(streaming::stream_chunks).before(super::draw),
+                streaming::refresh,
+                (effects::draw, hud::draw),
+            )
+                .chain(),
+        );
+}
+
+#[derive(Debug)]
+pub(crate) struct Vitals {
+    pub(crate) health: u8,
+    pub(crate) stamina: f32,
+    pub(crate) hunger: f32,
+    pub(crate) exhausted: bool,
+    rest: f32,
+    recovery: f32,
+    injury: f32,
+}
+
+impl Default for Vitals {
+    fn default() -> Self {
+        Self {
+            health: 10,
+            stamina: 100.,
+            hunger: 100.,
+            exhausted: false,
+            rest: 0.,
+            recovery: 0.,
+            injury: 0.,
+        }
+    }
+}
+
+impl Vitals {
+    fn spend(&mut self, cost: f32) {
+        self.stamina = (self.stamina - cost).max(0.);
+        self.exhausted |= self.stamina == 0.;
+        self.rest = 0.65;
+        self.hunger = (self.hunger - cost * 0.10).max(0.);
+    }
+
+    fn damage(&mut self) {
+        if self.injury <= 0. {
+            self.health = self.health.saturating_sub(1);
+            self.injury = 1.25;
+            self.recovery = 0.;
+        }
+    }
+
+    fn update(&mut self, dt: f32, swimming: bool, sprinting: bool) {
+        if dt <= 0. {
+            return;
+        }
+        self.injury -= dt;
+        self.rest -= dt;
+        self.hunger = (self.hunger - dt * 0.15).max(0.);
+        if swimming || (sprinting && !self.exhausted) {
+            self.spend(dt * if swimming { 8. } else { 18. });
+        } else if self.rest <= 0. {
+            self.stamina = (self.stamina + dt * if self.hunger > 0. { 22. } else { 9. }).min(100.);
+            if self.stamina >= 30. {
+                self.exhausted = false;
+            }
+        }
+        if (swimming && self.exhausted) || self.hunger == 0. {
+            self.damage();
+        } else if self.health < 10 && self.hunger >= 65. && self.injury <= 0. {
+            self.recovery += dt;
+            if self.recovery >= 6. {
+                self.health += 1;
+                self.hunger -= 4.;
+                self.recovery = 0.;
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Target {
+    cell: IVec2,
+    loot: Item,
+    tool: Option<Item>,
+    hits: u8,
+}
+
+impl Target {
+    fn needs(self, bag: &Bag) -> Option<&'static str> {
+        match self.tool {
+            Some(tool) if bag.held().map(|s| s.item) != Some(tool) => Some(if tool == Item::Pick {
+                "NEED PICKAXE"
+            } else {
+                "NEED AXE"
+            }),
+            _ => None,
+        }
+    }
+
+    fn at(stream: &Stream, cell: IVec2) -> Option<Self> {
+        let tile = stream.tile(cell)?;
+        let (loot, tool, hits) = match tile.feature {
+            Some(Feature::Plant(Plant::Oak | Plant::Birch | Plant::Spruce)) => {
+                (Item::Wood, Some(Item::Axe), 3)
+            }
+            Some(Feature::Plant(Plant::Cactus)) => (Item::Cactus, Some(Item::Axe), 2),
+            Some(Feature::Plant(Plant::Fern)) => (Item::Seeds, None, 1),
+            Some(Feature::Plant(_)) => (Item::Flower, None, 1),
+            None if tile.terrain == Terrain::Rock => (Item::Stone, Some(Item::Pick), 3),
+            _ => return None,
+        };
+        Some(Self {
+            cell,
+            loot,
+            tool,
+            hits,
+        })
+    }
+
+    fn find(player: &Player, stream: &Stream) -> Option<Self> {
+        let feet = player.feet.round().as_ivec2();
+        let cell = feet.div_euclid(IVec2::splat(TILE));
+        let next = cell + player.facing;
+        let distance = (next * TILE + 8 - feet).dot(player.facing);
+        if distance <= REACH
+            && let Some(target) = Self::at(stream, next)
+        {
+            return Some(target);
+        }
+        Self::at(stream, cell)
+    }
+}
+
+pub(crate) struct Drop {
+    pub(crate) stack: Stack,
+    pos: IVec2,
+    age: f32,
+    manual: bool,
+}
+
+#[derive(Resource)]
+pub(crate) struct Game {
+    pub(crate) enabled: bool,
+    pub(super) blocked: bool,
+    settings: Option<crate::world::Settings>,
+    pub(crate) stats: Vitals,
+    pub(crate) bag: Bag,
+    pub(crate) drops: Vec<Drop>,
+    target: Option<Target>,
+    hits: u8,
+    cooldown: f32,
+    respawn: f32,
+    pub(crate) notice: &'static str,
+    notice_time: f32,
+    pub(crate) fx: Effects,
+}
+
+impl Default for Game {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            blocked: false,
+            settings: None,
+            stats: default(),
+            bag: default(),
+            drops: Vec::new(),
+            target: None,
+            hits: 0,
+            cooldown: 0.,
+            respawn: 0.,
+            notice: Self::INTRO,
+            notice_time: 6.,
+            fx: default(),
+        }
+    }
+}
+
+impl Game {
+    const INTRO: &'static str = "WASD MOVE  1-6 ITEM  SPACE USE";
+    pub(super) fn speed(&self, swimming: bool, keys: &ButtonInput<KeyCode>) -> f64 {
+        if !self.enabled {
+            1.
+        } else if self.stats.exhausted {
+            0.6
+        } else if !swimming && keys.pressed(KeyCode::ShiftLeft) {
+            1.55
+        } else {
+            1.
+        }
+    }
+
+    pub(super) fn hurt(&self) -> bool {
+        self.stats.injury > 1.05
+    }
+    pub(super) fn dead(&self) -> bool {
+        self.respawn > 0.
+    }
+
+    fn say(&mut self, text: &'static str) {
+        self.notice = text;
+        self.notice_time = 1.35;
+    }
+
+    fn eat(&mut self) {
+        if self.stats.hunger > 99. && self.stats.health == 10 && self.stats.stamina > 99. {
+            return self.say("ALREADY FULL");
+        }
+        self.bag.remove_one();
+        self.stats.hunger = (self.stats.hunger + 28.).min(100.);
+        self.stats.stamina = (self.stats.stamina + 35.).min(100.);
+        self.stats.exhausted = false;
+        self.stats.health = (self.stats.health + 1).min(10);
+        self.say("ATE APPLE");
+    }
+
+    fn strike(&mut self, stream: &mut Stream) {
+        let Some(target) = self.target else {
+            return self.say("FACE A TREE ROCK OR PLANT");
+        };
+        if let Some(hint) = target.needs(&self.bag) {
+            if target.loot == Item::Cactus {
+                self.stats.damage();
+            }
+            return self.say(hint);
+        }
+        let cost = if target.tool.is_none() { 4. } else { 12. };
+        if self.stats.exhausted || self.stats.stamina < cost {
+            return self.say("REST A MOMENT");
+        }
+        let done = self.hits + 1 == target.hits;
+        let apple = target.loot == Item::Wood;
+        if done && self.drops.len() + 1 + usize::from(apple) > MAX_DROPS {
+            return self.say("COLLECT DROPS FIRST");
+        }
+        if done && !stream.harvest(target.cell) {
+            return;
+        }
+        self.stats.spend(cost);
+        if target.tool.is_some() {
+            self.bag.slots[self.bag.selected].as_mut().unwrap().uses -= 1;
+        }
+        self.hits += 1;
+        self.cooldown = 0.28;
+        self.notice = "";
+        self.fx.impact(target, done);
+        if done {
+            let pos = target.cell * TILE + 8;
+            self.drops.push(Drop {
+                stack: Stack::new(target.loot, target.hits),
+                pos,
+                age: 0.,
+                manual: false,
+            });
+            if apple {
+                self.drops.push(Drop {
+                    stack: Stack::new(Item::Apple, 1),
+                    pos: pos + IVec2::X * 6,
+                    age: 0.,
+                    manual: false,
+                });
+            }
+            self.target = None;
+            self.hits = 0;
+        }
+    }
+
+    fn act(&mut self, keys: &ButtonInput<KeyCode>, stream: &mut Stream, player: &Player) {
+        if self.bag.moving.is_some() {
+            return;
+        }
+        if keys.just_pressed(KeyCode::KeyQ) {
+            if self.drops.len() >= MAX_DROPS {
+                return self.say("COLLECT DROPS FIRST");
+            }
+            if let Some(stack) = self.bag.remove_one() {
+                let feet = player.feet.round().as_ivec2();
+                let ahead = feet + player.facing * 16;
+                let pos = if tile_at(stream, ahead).is_some_and(passable) {
+                    ahead
+                } else {
+                    feet
+                };
+                self.drops.push(Drop {
+                    stack,
+                    pos,
+                    age: 0.,
+                    manual: true,
+                });
+                self.say("DROPPED");
+            }
+            return;
+        }
+        let pressed = keys.just_pressed(KeyCode::Space);
+        if !pressed
+            && (self.bag.open
+                || self.target.is_none()
+                || !keys.pressed(KeyCode::Space)
+                || self.cooldown > 0.)
+        {
+            return;
+        }
+        match self.bag.held() {
+            Some(Stack {
+                item: Item::Apple, ..
+            }) => {
+                if pressed {
+                    self.eat();
+                }
+            }
+            Some(s) if s.item.tool() && s.uses == 0 => {
+                if self.stats.stamina < 30. {
+                    return self.say("REST TO REPAIR");
+                }
+                if !pressed {
+                    return self.say("SPACE TO REPAIR");
+                }
+                self.bag.slots[self.bag.selected].as_mut().unwrap().uses = DURABILITY;
+                self.stats.spend(30.);
+                self.say("REPAIRED");
+            }
+            _ if self.bag.open => self.bag.open = false,
+            _ if player.swimming => self.say("REACH LAND FIRST"),
+            _ if self.cooldown <= 0. => self.strike(stream),
+            _ => (),
+        }
+    }
+
+    fn collect(&mut self, feet: IVec2, dt: f32) {
+        let mut message = None;
+        let mut full = false;
+        self.drops.retain_mut(|drop| {
+            drop.age += dt;
+            if drop.age > 180. {
+                if !drop.stack.item.tool() {
+                    return false;
+                }
+                // The starter tools have no other source. Keep them until a slot opens.
+                if !self.bag.has_space(drop.stack.item) {
+                    return true;
+                }
+                drop.pos = feet;
+            }
+            let range = if drop.manual { 10 } else { 23 };
+            if drop.age < if drop.manual { 1. } else { 0.35 }
+                || (drop.pos - feet).abs().max_element() > range
+                || (drop.pos - feet).length_squared() > range * range
+            {
+                return true;
+            }
+            let before = drop.stack.count;
+            self.bag.take(&mut drop.stack);
+            if drop.stack.count < before {
+                self.fx.pickup(drop.pos, drop.stack.item);
+                message = Some(match drop.stack.item {
+                    Item::Axe => "+ AXE",
+                    Item::Pick => "+ PICKAXE",
+                    Item::Wood => "+ WOOD",
+                    Item::Stone => "+ STONE",
+                    Item::Apple if message == Some("+ WOOD") => "+ WOOD AND APPLE",
+                    Item::Apple => "+ APPLE",
+                    Item::Seeds => "+ SEEDS",
+                    Item::Flower => "+ FLOWER",
+                    Item::Cactus => "+ CACTUS",
+                });
+            }
+            full |= drop.stack.count > 0;
+            drop.stack.count > 0
+        });
+        if full {
+            self.say("BAG FULL");
+        } else if let Some(message) = message {
+            self.say(message);
+        }
+    }
+}
+
+fn play(
+    mut game: ResMut<Game>,
+    mut player: Single<&mut Player>,
+    mut stream: ResMut<Stream>,
+    config: Res<WorldConfig>,
+    keys: Res<ButtonInput<KeyCode>>,
+    time: Res<Time>,
+    weather: Res<Weather>,
+) {
+    if !game.enabled
+        || (game.settings != Some(config.settings) && config.settings.validate().is_err())
+    {
+        return;
+    }
+    if game.settings != Some(config.settings) {
+        *game = Game {
+            settings: Some(config.settings),
+            blocked: game.blocked,
+            ..default()
+        };
+    }
+    let dt = time.delta_secs();
+    game.fx.age(dt);
+    game.cooldown -= dt;
+    game.notice_time -= dt;
+    if game.notice_time <= 0. {
+        game.notice = "";
+    }
+    if game.dead() {
+        game.respawn -= dt;
+        if !game.dead() {
+            game.stats = default();
+            **player = Player::default();
+            game.say("RESPAWNED");
+        }
+        return;
+    }
+    if game.blocked
+        || config.elevation_view
+        || player.facing == IVec2::ZERO
+        || player.revision != Some(stream.revision)
+    {
+        game.target = None;
+        game.hits = 0;
+        return;
+    }
+    let feet = player.feet.round().as_ivec2();
+    let Some(tile) = tile_at(&stream, feet) else {
+        return;
+    };
+    let target = (!game.bag.open
+        && !player.swimming
+        && game.bag.held().is_none_or(|s| s.item != Item::Apple))
+    .then(|| Target::find(&player, &stream))
+    .flatten();
+    if matches!(game.notice, "NEED AXE" | "NEED PICKAXE")
+        && target.and_then(|t| t.needs(&game.bag)) != Some(game.notice)
+    {
+        game.notice = "";
+    }
+    if game.target != target || game.cooldown < -1.5 {
+        game.hits = 0;
+        game.target = target;
+    }
+    if !game.bag.open {
+        let running = player.walking && keys.pressed(KeyCode::ShiftLeft);
+        game.stats.update(dt, player.swimming, running);
+        game.fx.step(&player, tile, &weather);
+        game.collect(feet, dt);
+    }
+    if game.stats.health > 0 && dt > 0. {
+        game.act(&keys, &mut stream, &player);
+    }
+    if game.stats.health == 0 {
+        game.respawn = 1.6;
+        game.target = None;
+        game.hits = 0;
+        game.fx = default();
+        game.say("FAINTED");
+    }
+}

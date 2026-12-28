@@ -1,6 +1,6 @@
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
-import package::shaders::lighting::gust::tree_pixel;
-import package::shaders::lighting::{ground_normal, light_texel, local_emission, lantern_frame, WIND, AIR, gi_preview};
+import package::shaders::lighting::gust::plant_pixel;
+import package::shaders::lighting::{ground_normal, light_texel, local_emission, lantern_frame, WIND, AIR, CONTACT, gi_preview};
 import package::shaders::lighting::soil::shade_soil;
 import package::shaders::lighting::mist::mist;
 
@@ -72,20 +72,24 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     if (tile.a & 4u) != 0u { pixel.y = piece.y - 1u - pixel.y; }
     if (tile.a & 2u) != 0u { pixel = pixel.yx; }
     let world = floor(input.world_position.xy) + 0.5;
-    let tree = tile.r >= 73u && tile.r < 85u;
+    let contact = light_texel(CONTACT);
+    let plant = tile.r >= 73u && (tile.r < 85u || (tile.r < 97u && contact.w > 0.0 && distance(world, contact.xy) < 36.0));
     var layer = tile.r;
-    if tree {
-        let sample = tree_pixel(tile.r, pixel, world, light_texel(WIND));
+    if plant {
+        let sample = plant_pixel(tile.r, pixel, world, light_texel(WIND), contact);
         pixel = sample.xy;
         layer = sample.z;
     }
     let material = textureLoad(relief, pixel, layer, 0);
-    // Tree layers include baked grass. Sway only the opaque tree pixels.
-    if tree && material.a == 0.0 {
+    // Plant layers include baked grass. Move only the foreground pixels.
+    if plant && material.a == 0.0 {
         pixel = pos % piece;
         layer = 13u + (tile.r - 73u) % 4u;
     }
     var albedo = textureLoad(atlas, pixel, layer, 0);
+    if contact.w == 1.0 && contact.z > 1.0 && material.a > 0.0 && distance(world, contact.xy) < 8.0 {
+        albedo = vec4(mix(albedo.rgb, vec3(1.0, 0.86, 0.55), 0.38), albedo.a);
+    }
     // Plant layers start at 73; leave their baked outlines and flowers intact.
     if tile.r < 73u {
         let code = select(tile.b & ~15u, tile.b, light_texel(AIR).w > 0.0);

@@ -136,6 +136,10 @@ impl Default for Weather {
 }
 
 impl Weather {
+    pub(crate) fn wet_ground(&self, sand: bool) -> bool {
+        self.soil.texels()[if sand { 0 } else { 4 }].x > 0.55
+    }
+
     fn with_seed(seed: u64) -> Self {
         Self {
             seed,

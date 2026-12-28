@@ -47,6 +47,15 @@ fn time<T>(label: &str, bytes: usize, mut workload: impl FnMut() -> T) {
 #[ignore = "opt-in release rendering benchmark"]
 fn rendering_cpu_baseline() {
     let settings = world::Settings::default();
+    let mut chunk = world::generate(&settings, 0, 0).unwrap();
+    assert!(chunk.clear_resource(2, 1));
+    time("edited tiles + shore + sites", 131072, || {
+        let image = rendering::tile_image(&chunk, false);
+        let shore = rendering::reflection::Shore::new(&chunk, IVec2::ZERO);
+        let sites = rendering::Sites::new(&chunk, IVec2::ZERO, settings.seed, 1)
+            .with_occluders(IVec2::ZERO, &image);
+        (image, shore, sites)
+    });
     let (tiles, water) = chunk_fixture(&settings);
     time("chunk tiles", tiles().data.unwrap().len(), tiles);
     time("chunk water + shore", water().data.unwrap().len(), water);

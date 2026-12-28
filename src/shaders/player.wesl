@@ -22,5 +22,5 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     if view >= 5.0 { discard; }
     let lit = shade_with_visibility(art.rgb, normal, vec3(world, height), 8u, vec3(0.0),
         smoothstep(0.0, 8.0, height));
-    return vec4(lit, 1.0);
+    return vec4(select(lit, mix(lit, vec3(1.0, 0.1, 0.06), 0.78), (frame & 32u) != 0u), 1.0);
 }

@@ -1,5 +1,6 @@
 # Benchmarks
 
+- [First gathering trip](gameplay/README.md): gameplay replay, UI captures and rendering costs.
 - [Visual remaster](remaster/README.md): paired native screenshots, regression checks, frame timings and memory.
 - [Terrain generation and memory](generation.md): Criterion, heap and in-game memory measurements.
 - [Terrain presentation](presentation.md): historical direct and pixel-grid comparison.

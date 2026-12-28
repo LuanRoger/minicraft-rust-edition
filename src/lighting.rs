@@ -351,7 +351,9 @@ const GI_MAPPING: usize = LOCAL_HEADER + local::TEXELS;
 const WIND: usize = GI_MAPPING + 2;
 const SOIL: usize = WIND + 5;
 const AIR: usize = SOIL + 1 + moisture::PROFILES;
-const LIGHT_TEXELS: usize = AIR + 2;
+const WAKES: usize = AIR + 2;
+const CONTACT: usize = WAKES + 4;
+const LIGHT_TEXELS: usize = CONTACT + 1;
 
 #[test]
 fn shader_matches_light_texture_layout() {
@@ -363,6 +365,8 @@ fn shader_matches_light_texture_layout() {
         ("WIND", WIND),
         ("SOIL", SOIL),
         ("AIR", AIR),
+        ("WAKES", WAKES),
+        ("CONTACT", CONTACT),
     ] {
         let declaration = format!("const {name}: i32 = {offset};");
         assert!(
@@ -387,9 +391,9 @@ fn create_light_map(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
 }
 
 fn extract_sky(
+    game: Extract<Option<Res<crate::player::gameplay::Game>>>,
     mut commands: Commands,
-    sky: Extract<Res<Sky>>,
-    lighting: Extract<Res<Lighting>>,
+    (sky, lighting): (Extract<Res<Sky>>, Extract<Res<Lighting>>),
     (clouds, weather): (Extract<Res<Clouds>>, Extract<Res<Weather>>),
     map: Extract<Res<LightMap>>,
     frame: Extract<Res<crate::rendering::reflection::Frame>>,
@@ -400,13 +404,21 @@ fn extract_sky(
     commands.insert_resource(**clouds);
     commands.insert_resource(**weather);
     commands.insert_resource((**map).clone());
-    commands.insert_resource(ShadowMapping(frame.shadows.binding(), frame.waves()));
+    let contact = game
+        .as_ref()
+        .map_or(Vec4::ZERO, |g| g.fx.contact(clouds.origin));
+    commands.insert_resource(ShadowMapping(
+        frame.shadows.binding(),
+        frame.waves(),
+        frame.wakes(),
+        contact,
+    ));
     commands.insert_resource((**local).clone());
     commands.insert_resource((**gi).clone());
 }
 
 #[derive(Resource)]
-struct ShadowMapping(Vec4, [Vec4; 3]);
+struct ShadowMapping(Vec4, [Vec4; 3], [Vec4; 4], Vec4);
 
 fn light_data(sky: &Sky, lighting: &Lighting) -> [Vec4; 5] {
     let ambient = if lighting.ambient {
@@ -492,6 +504,8 @@ fn upload(
         f32::from(weather.wave_wind),
     );
     data[WIND + 2..SOIL].copy_from_slice(&shadow.1);
+    data[WAKES..CONTACT].copy_from_slice(&shadow.2);
+    data[CONTACT] = shadow.3;
     let soil = weather.soil.texels();
     let wet = soil.iter().any(|profile| profile.max_element() > 0.001);
     // Ground color noise: 32-pixel cells, same 4096-cell lattice as clouds.

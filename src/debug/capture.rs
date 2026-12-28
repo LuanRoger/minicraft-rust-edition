@@ -23,7 +23,7 @@ use std::{
 };
 
 #[derive(Resource)]
-pub(crate) struct Capture(PathBuf);
+pub(crate) struct Capture(PathBuf, pub(crate) Option<UVec2>);
 
 impl Capture {
     pub(crate) fn from_env() -> Option<Self> {
@@ -36,7 +36,14 @@ impl Capture {
                 .is_none(),
             "MINICRAFT_CAPTURE requires an empty directory"
         );
-        Some(Self(dir))
+        let size = std::env::var("MINICRAFT_PLAY")
+            .ok()
+            .map(|mode| match mode.as_str() {
+                "small" => UVec2::new(640, 360),
+                "large" => UVec2::new(1920, 1080),
+                _ => UVec2::new(1280, 720),
+            });
+        Some(Self(dir, size))
     }
 }
 
@@ -53,17 +60,28 @@ pub(super) fn install(app: &mut App) {
                 .before(RenderGraphSystems::Submit),
         ),
     );
-    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_nanos(
-        66_666_667,
-    )))
-    .add_systems(PostStartup, setup)
-    .add_systems(
-        PreUpdate,
-        (|mut keys: ResMut<ButtonInput<KeyCode>>| keys.reset_all())
-            .after(bevy::input::InputSystems),
-    )
-    .add_systems(Last, (capture, measure));
+    app.add_systems(PostStartup, setup);
+    if app.world().resource::<Capture>().1.is_some() {
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_nanos(
+            16_666_667,
+        )))
+        .init_resource::<play::Run>()
+        .add_systems(PreUpdate, play::drive.after(bevy::input::InputSystems))
+        .add_systems(Last, play::record);
+    } else {
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_nanos(
+            66_666_667,
+        )))
+        .add_systems(
+            PreUpdate,
+            (|mut keys: ResMut<ButtonInput<KeyCode>>| keys.reset_all())
+                .after(bevy::input::InputSystems),
+        )
+        .add_systems(Last, (capture, measure));
+    }
 }
+
+mod play;
 
 // Individual Bevy pass diagnostics reuse names across cameras. Time their
 // command buffers together, excluding swap-chain presentation and readback.
@@ -94,32 +112,41 @@ fn measure(
     };
     // Avoid readbacks, teleports and the first frames after lighting changes.
     if matches!(weather.tick, 128..=336 | 472..=556 | 2180..=2676 | 2724..=3220) {
-        let ms = |path| {
-            diagnostics
-                .iter()
-                .find(|d| d.path().as_str() == path)
-                .and_then(|d| d.value())
-                .unwrap_or(f64::NAN)
-        };
-        println!(
-            "sample,{},{:.6},{:.6},{:.6},{:.6}",
-            weather.tick,
-            (now - prev).as_secs_f64() * 1000.,
-            ms("render/cameras/elapsed_cpu"),
-            ms("render/cameras/elapsed_gpu"),
-            ms("render/object_shadows/elapsed_gpu")
-        );
+        sample(&diagnostics, weather.tick, now - prev);
     }
 }
 
+fn sample(diagnostics: &DiagnosticsStore, tick: u64, elapsed: Duration) {
+    let ms = |path| {
+        diagnostics
+            .iter()
+            .find(|d| d.path().as_str() == path)
+            .and_then(|d| d.value())
+            .unwrap_or(f64::NAN)
+    };
+    println!(
+        "sample,{},{:.6},{:.6},{:.6},{:.6}",
+        tick,
+        elapsed.as_secs_f64() * 1000.,
+        ms("render/cameras/elapsed_cpu"),
+        ms("render/cameras/elapsed_gpu"),
+        ms("render/object_shadows/elapsed_gpu")
+    );
+}
+
 fn setup(
+    output: Res<Capture>,
+    mut game: ResMut<crate::player::gameplay::Game>,
     mut time: ResMut<Time<Virtual>>,
     mut clock: ResMut<WorldClock>,
     mut weather: ResMut<Weather>,
     mut clouds: ResMut<Clouds>,
     mut particles: ResMut<particles::Settings>,
 ) {
-    time.pause();
+    game.enabled = output.1.is_some();
+    if !game.enabled {
+        time.pause();
+    }
     clock.paused = true;
     particles.seed = Some(42);
     weather.replay(&mut clouds);

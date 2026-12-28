@@ -20,10 +20,18 @@ pub(crate) struct Grid<'w, 's> {
 }
 
 impl Grid<'_, '_> {
-    fn layout(&self) -> (f32, UVec2) {
-        let layout = grid_layout(self.window.physical_size(), self.zoom.0);
+    pub(crate) fn screen(&self) -> (UVec2, f32) {
         #[cfg(feature = "debug-tools")]
-        if self.capture.is_some() {
+        if let Some(size) = self.capture.as_ref().and_then(|c| c.1) {
+            return (size, 1.);
+        }
+        (self.window.physical_size(), self.window.scale_factor())
+    }
+
+    fn layout(&self) -> (f32, UVec2) {
+        let layout = grid_layout(self.screen().0, self.zoom.0);
+        #[cfg(feature = "debug-tools")]
+        if self.capture.as_ref().is_some_and(|c| c.1.is_none()) {
             return (layout.0, SIZE);
         }
         layout
@@ -117,6 +125,7 @@ pub fn setup(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
     #[cfg(feature = "debug-tools")] mut egui: ResMut<bevy_egui::EguiGlobalSettings>,
+    #[cfg(feature = "debug-tools")] capture: Option<Res<crate::debug::capture::Capture>>,
 ) {
     let layer = RenderLayers::layer(1);
     let screen = commands
@@ -137,6 +146,14 @@ pub fn setup(
         commands
             .entity(screen)
             .insert(bevy_egui::PrimaryEguiContext);
+        if let Some(size) = capture.and_then(|c| c.1) {
+            let mut image =
+                Image::new_target_texture(size.x, size.y, TextureFormat::Bgra8UnormSrgb, None);
+            image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
+            commands
+                .entity(screen)
+                .insert(RenderTarget::Image(images.add(image).into()));
+        }
     }
     #[cfg(not(feature = "debug-tools"))]
     let _ = screen;
@@ -199,7 +216,7 @@ pub fn fit_canvas(
     mut images: ResMut<Assets<Image>>,
     mut last: Local<Option<UVec2>>,
 ) {
-    let size = grid.window.physical_size();
+    let size = grid.screen().0;
     if *last != Some(size) || grid.zoom.is_changed() {
         let (scale, target) = grid.layout();
         lighting.detail_limit = if scale < grid_layout(size, 0).0 {

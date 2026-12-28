@@ -12,6 +12,8 @@ const GI_MAPPING: i32 = 101;
 const WIND: i32 = 103;
 const SOIL: i32 = 108;
 const AIR: i32 = 121;
+const WAKES: i32 = 123;
+const CONTACT: i32 = 127;
 
 fn light_texel(index: i32) -> vec4<f32> {
     return textureLoad(lights, vec2<i32>(index, 0), 0);

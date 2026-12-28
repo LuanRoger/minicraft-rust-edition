@@ -2,6 +2,26 @@ use super::*;
 use crate::world;
 
 #[test]
+fn felling_a_tree_retires_its_emitter_and_impact_surface() {
+    let settings = world::Settings::default();
+    let mut chunk = world::generate(&settings, 0, 0).unwrap();
+    let build = |chunk: &Chunk| {
+        Sites::new(chunk, IVec2::ZERO, settings.seed, 0)
+            .with_occluders(IVec2::ZERO, &crate::rendering::tile_image(chunk, false))
+    };
+    let before = build(&chunk);
+    let tree = before.records.iter().find(|s| s.style == 0).unwrap();
+    let p = tree.tile;
+    assert!(chunk.clear_resource(p.x, p.y));
+    let after = build(&chunk);
+    let offset = 8 + (p.y * SIDE + p.x) as usize * 4;
+    assert_ne!(before.surface[offset + 1], 0);
+    assert_eq!(after.surface[offset + 1..offset + 4], [0, 0, 0]);
+    assert!(after.records.iter().all(|s| s.id != tree.id));
+    assert_ne!(after.occluders, before.occluders);
+}
+
+#[test]
 fn sites_are_stable_bounded_and_classified_at_signed_coordinates() {
     let settings = world::Settings::default();
     let position = IVec2::new(-5, 5);

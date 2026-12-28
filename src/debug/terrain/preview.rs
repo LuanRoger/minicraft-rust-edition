@@ -7,11 +7,12 @@ use bevy_egui::egui::{self, Color32, ColorImage, TextureOptions};
 use std::time::Instant;
 
 const WIDTH: usize = 3 * SIDE as usize;
+type ChunkKey = Option<(Entity, usize)>;
 
 #[derive(Default)]
 pub(super) struct Preview {
     elevation: bool,
-    key: Option<(IVec2, [Option<Entity>; 9], bool)>,
+    key: Option<(IVec2, [ChunkKey; 9], bool)>,
     texture: Option<egui::TextureHandle>,
     micros: f64,
 }
@@ -64,9 +65,13 @@ impl Preview {
             ui.selectable_value(&mut self.elevation, false, "Terrain");
             ui.selectable_value(&mut self.elevation, true, "Elevation");
         });
-        // Resident chunks are immutable. Replacements get new entity generations.
-        let ids =
-            std::array::from_fn(|i| stream.loaded.get(&position(center, i)).map(|entry| entry.0));
+        let ids = std::array::from_fn(|i| {
+            let p = position(center, i);
+            stream
+                .loaded
+                .get(&p)
+                .map(|entry| (entry.0, stream.edits(p)))
+        });
         let key = (center, ids, self.elevation);
         if self.key != Some(key) {
             let start = Instant::now();
@@ -135,6 +140,9 @@ fn preview_tracks_only_visible_chunks_and_flips_world_y() {
         );
     }
     assert!(show(&stream, false));
+    assert!(stream.harvest(IVec2::new(2, 1)));
+    assert!(show(&stream, false));
+    assert!(!show(&stream, false));
     assert!(show(&stream, true));
     assert!(!show(&stream, true));
     let image = draw(&stream, center, true);

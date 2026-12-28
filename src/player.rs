@@ -10,6 +10,7 @@ use bevy::{
 };
 
 pub(crate) mod art;
+pub(crate) mod gameplay;
 
 const TILE: i32 = TILE_SIZE as i32;
 
@@ -19,7 +20,7 @@ pub(crate) struct Player {
     facing: IVec2,
     stride: f64,
     walking: bool,
-    swimming: bool,
+    pub(crate) swimming: bool,
     #[cfg(feature = "debug-tools")]
     scout: Option<DVec2>,
     revision: Option<u32>,
@@ -75,11 +76,7 @@ pub(crate) fn spawn(
 }
 
 fn tile_at(stream: &Stream, pixels: IVec2) -> Option<Tile> {
-    let cell = pixels.div_euclid(IVec2::splat(TILE));
-    let side = IVec2::splat(SIDE);
-    let (_, chunk) = stream.loaded.get(&cell.div_euclid(side))?;
-    let local = cell.rem_euclid(side);
-    Some(chunk.tile(local.x, local.y))
+    stream.tile(pixels.div_euclid(IVec2::splat(TILE)))
 }
 
 fn passable(tile: Tile) -> bool {
@@ -106,6 +103,11 @@ fn water(tile: Tile) -> bool {
 }
 
 impl Player {
+    #[cfg(feature = "debug-tools")]
+    pub(crate) fn position(&self) -> IVec2 {
+        self.feet.round().as_ivec2()
+    }
+
     pub(crate) fn shadow_center(
         &self,
         transform: &Transform,
@@ -223,7 +225,7 @@ impl Player {
 
 pub(crate) fn control(
     keys: Res<ButtonInput<KeyCode>>,
-    time: Res<Time>,
+    (mut game, time): (ResMut<gameplay::Game>, Res<Time>),
     mut player: Single<&mut Player>,
     stream: Res<Stream>,
     mut zoom: ResMut<Zoom>,
@@ -232,7 +234,23 @@ pub(crate) fn control(
 ) {
     #[cfg(feature = "debug-tools")]
     if input.wants_any_keyboard_input() {
+        player.walking = false;
+        game.blocked = true;
         return;
+    }
+    game.blocked = false;
+    #[cfg(feature = "debug-tools")]
+    if player.scouting() {
+        game.blocked = true;
+    }
+    if game.enabled && !game.blocked {
+        if !game.dead() {
+            game.bag.navigate(&keys);
+        }
+        if game.bag.open || game.dead() {
+            player.walking = false;
+            return;
+        }
     }
     use KeyCode::*;
     if keys.just_pressed(Minus) {
@@ -252,7 +270,8 @@ pub(crate) fn control(
         *pos
     });
     let follow_player = || {
-        player.advance(&stream, direction, time.delta_secs_f64());
+        let speed = game.speed(player.swimming, &keys);
+        player.advance(&stream, direction, time.delta_secs_f64() * speed);
         player.feet
     };
     #[cfg(feature = "debug-tools")]
@@ -268,12 +287,14 @@ pub(crate) fn control(
 }
 
 pub(crate) fn draw(
+    game: Res<gameplay::Game>,
     stream: Res<Stream>,
     player: Single<(&Player, &mut MeshTag, &mut Transform, &mut Visibility)>,
 ) {
     let (player, mut frame, mut transform, mut visibility) = player.into_inner();
     let feet = player.feet.round().as_ivec2();
-    if player.revision != Some(stream.revision)
+    if game.dead()
+        || player.revision != Some(stream.revision)
         || player.facing == IVec2::ZERO
         || tile_at(&stream, feet).is_none()
     {
@@ -298,7 +319,7 @@ pub(crate) fn draw(
     };
     let flip = player.facing.x < 0 || (player.facing.x == 0 && step);
     // Pass frame and mirror bit with the instance, keeping the material static.
-    frame.value = column | (row << 2) | (u32::from(flip) << 4);
+    frame.value = column | (row << 2) | (u32::from(flip) << 4) | (u32::from(game.hurt()) << 5);
 }
 
 #[cfg(test)]

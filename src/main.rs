@@ -55,6 +55,7 @@ fn main() {
     #[cfg(feature = "debug-tools")]
     app.add_plugins(debug::DebugPlugin);
     rendering::install_particles(&mut app);
+    player::gameplay::install(&mut app);
     app.add_plugins(bevy::sprite_render::Material2dPlugin::<
         player::PlayerMaterial,
     >::default())

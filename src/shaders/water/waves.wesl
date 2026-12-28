@@ -16,7 +16,8 @@ fn flow(p: vec2<f32>) -> vec2<f32> {
 }
 
 fn surface_normal(world_pixel: vec2<f32>, time: f32, waves: array<vec4<f32>, 3>, rate: f32,
-        variation: f32, phases: vec4<f32>, offset: vec4<f32>, wind: vec4<f32>) -> vec3<f32> {
+        variation: f32, phases: vec4<f32>, offset: vec4<f32>, wind: vec4<f32>,
+        wake: vec2<f32>) -> vec3<f32> {
     if waves[0].w == 0.0 { return vec3<f32>(0.0, 0.0, 1.0); }
     let angle = time * rate;
     let drift = vec2<f32>(cos(angle), sin(angle));
@@ -33,7 +34,24 @@ fn surface_normal(world_pixel: vec2<f32>, time: f32, waves: array<vec4<f32>, 3>,
     }
     let pulse = sin(6.2831853 * (dot(world_pixel, vec2<f32>(1.0 / 320.0, 1.0 / 512.0)) + wind.x));
     let response = clamp(wind.zw * 0.0018, vec2<f32>(-0.05), vec2<f32>(0.05));
-    return normalize(vec3<f32>(-slope + response * pulse, 1.0));
+    return normalize(vec3<f32>(-slope + response * pulse + wake, 1.0));
+}
+
+fn wake_slope(world_pixel: vec2<f32>, wakes: array<vec4<f32>, 4>) -> vec2<f32> {
+    var slope = vec2<f32>(0.0);
+    if wakes[0].w > 0.0 {
+        for (var j = 0u; j < 4u; j++) {
+            let d = world_pixel - wakes[j].xy;
+            let radius = length(d);
+            let age = wakes[j].z;
+            let phase = radius - (3.0 + age * 30.0);
+            if abs(phase) < 5.0 {
+                let envelope = (1.0 - abs(phase) * 0.2) * (1.0 - age / 0.72);
+                slope += d / max(radius, 1.0) * sin(phase) * (0.55 * envelope * wakes[j].w);
+            }
+        }
+    }
+    return -slope;
 }
 
 const REFLECTION_CELL_SIZE: f32 = 2.0;

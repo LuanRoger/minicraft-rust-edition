@@ -1,7 +1,8 @@
 # Minicraft Rust Edition
 
 An independent Rust and Bevy experiment in top-down procedural terrain.
-Explore the surface on foot, swim across water, or scout with a free camera.
+Explore on foot, swim, gather resources and manage a small inventory.
+See the [gameplay screenshots, replay and measurements](docs/benchmark/gameplay/README.md).
 Look for tree groves, stairs down, and chests in abandoned villages. Stairs
 and chests are surface landmarks for now.
 
@@ -9,7 +10,8 @@ and chests are surface landmarks for now.
 or [run the screenshot checks](docs/benchmark/remaster/README.md#reproduce-the-captures).
 
 The player uses Minicraft+’s default Paul skin and swim graphics from the
-bundled `skins.png` and `hud.png`. See the upstream
+bundled `skins.png` and `hud.png`. The inventory uses the supplied GUI
+sheets and item sprites under `resources/assets/textures/`. See the upstream
 [credits](https://github.com/MinicraftPlus/minicraft-plus-revived/blob/65420db46b8a32fdc81182d1eb7468e959051671/Credits.md)
 and [GPLv3 license](https://github.com/MinicraftPlus/minicraft-plus-revived/blob/65420db46b8a32fdc81182d1eb7468e959051671/LICENSE).
 
@@ -24,6 +26,23 @@ cargo run --locked --features debug-tools
 
 - **WASD** moves the player. The camera follows. Trees, cacti and rock block
   movement. Entering water automatically switches to slower swimming.
+- Hold **Left Shift** to run. Rest on land to regain energy. Swimming with
+  no energy or going hungry costs health. Apples restore food, energy and
+  one heart. Fainting returns you to spawn with your inventory.
+- Face a resource and hold **Space**. Gold corners mark a usable target;
+  coral indicates a different tool. Start with **1** axe (trees and cacti),
+  **2** pickaxe (rock), **3** apples. Gather flowers and ferns with an
+  empty slot or either tool. Walk near drops to collect them. At zero
+  durability, release and press **Space** to repair for 30 energy.
+- **1–6** or a click selects a belt slot. **E** / **Tab** opens or closes
+  the bag. Select with **WASD**, arrows or a click; **Enter** equips and
+  closes. **M** starts a move; select the destination and press **M** again,
+  **Enter**, or click to swap. **Esc** cancels. **Space** eats a selected
+  apple. **Q** drops one item. The bag pauses player needs.
+- Harvested tiles persist across streaming for this session. Changing
+  generator settings starts a fresh world. Loose resources last three
+  minutes of active play. After that, dropped tools return to the first
+  free slot with their remaining durability.
 - In `debug-tools`, use **F3 → Terrain → Enable free camera** for fast **WASD**
   scouting, and **Return to player** to follow the player again.
 - The adaptive, integer-scaled pixel grid fills the window. Resizing changes

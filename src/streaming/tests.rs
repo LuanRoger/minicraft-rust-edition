@@ -1,5 +1,6 @@
 use super::*;
 use crate::lighting::TerrainMaterial;
+use crate::world::SIDE;
 use bevy::asset::AssetPlugin;
 use bevy::sprite_render::MeshMaterial2d;
 use std::time::{Duration, Instant};
@@ -45,6 +46,119 @@ fn streaming_app() -> (App, Entity) {
         .spawn((Camera2d, rendering::TerrainCamera))
         .id();
     (app, camera)
+}
+
+#[test]
+#[ignore = "opt-in release streaming benchmark"]
+fn streaming_crossings() {
+    let (mut app, camera) = streaming_app();
+    app.init_resource::<rendering::ParticleEmission>();
+    update_until(&mut app, |_, s| s.loaded.len() == CAPACITY);
+    let mut samples = Vec::new();
+    for x in (1..=20).chain((0..20).rev()) {
+        let previous = app.world().resource::<Stream>().generated;
+        let start = Instant::now();
+        app.world_mut()
+            .get_mut::<Transform>(camera)
+            .unwrap()
+            .translation
+            .x = x as f32 * CHUNK_SIZE;
+        update_until(&mut app, |_, s| s.loaded.len() == CAPACITY);
+        let stream = app.world().resource::<Stream>();
+        assert_eq!(stream.generated - previous, 5);
+        samples.push(start.elapsed().as_micros());
+    }
+    samples.sort_unstable();
+    println!(
+        "40 crossings, 5 chunks each: {} / {} µs (median / p95)",
+        (samples[19] + samples[20]) / 2,
+        samples[37]
+    );
+}
+
+#[test]
+fn edits_update_live_assets_halos_and_survive_eviction() {
+    let (mut app, camera) = streaming_app();
+    app.init_resource::<rendering::ParticleEmission>()
+        .add_systems(Update, refresh.after(stream_chunks));
+    update_until(&mut app, |_, s| s.loaded.len() == CAPACITY);
+    let at = |app: &App, p| app.world().resource::<Stream>().tile(p).unwrap();
+    let edge = (-SIDE..SIDE)
+        .map(|y| IVec2::new(-1, y))
+        .find(|&p| {
+            let t = at(&app, p);
+            t.plant().is_some() || (t.terrain == world::Terrain::Rock && t.feature.is_none())
+        })
+        .unwrap();
+    let tree = (0..SIDE * SIDE)
+        .map(|i| IVec2::new(i % SIDE, i / SIDE))
+        .find(|&p| {
+            matches!(
+                at(&app, p).plant(),
+                Some(world::Plant::Oak | world::Plant::Birch | world::Plant::Spruce)
+            )
+        })
+        .unwrap();
+    let stream = app.world().resource::<Stream>();
+    let old = stream.loaded[&IVec2::ZERO].0;
+    let generated = stream.generated;
+    let blocker = |w: &World, id| {
+        w.get::<rendering::reflection::Shore>(id)
+            .unwrap()
+            .local_blockers()
+            .any(|(_, b)| b.xy() == (tree * 16 + 8).as_vec2())
+    };
+    assert!(blocker(app.world(), old));
+    let tiles = |w: &World| {
+        let material = w.get::<MeshMaterial2d<TerrainMaterial>>(old).unwrap();
+        let handle = &w
+            .resource::<Assets<TerrainMaterial>>()
+            .get(&material.0)
+            .unwrap()
+            .tile_data;
+        let image = w.resource::<Assets<Image>>().get(handle).unwrap();
+        (handle.id(), image.data.clone())
+    };
+    let before = tiles(app.world());
+    let original = at(&app, edge);
+    let mut stream = app.world_mut().resource_mut::<Stream>();
+    for p in [edge, tree] {
+        assert!(stream.harvest(p));
+        assert!(!stream.harvest(p));
+    }
+    app.update();
+    assert!(!blocker(app.world(), old));
+    let after = tiles(app.world());
+    assert_eq!(before.0, after.0);
+    assert_ne!(before.1, after.1);
+    assert_eq!(app.world().resource::<Stream>().generated, generated);
+    let verify = |app: &App| {
+        let t = at(app, edge);
+        assert_eq!(t.elevation, original.elevation);
+        assert!(t.feature.is_none() && t.terrain != world::Terrain::Rock);
+        assert!(at(app, tree).feature.is_none());
+        let s = app.world().resource::<Stream>();
+        let halo = &s.loaded[&IVec2::new(0, edge.y.div_euclid(SIDE))].1;
+        assert_eq!(halo.tile(-1, edge.y.rem_euclid(SIDE)), t);
+    };
+    verify(&app);
+    for x in [8. * CHUNK_SIZE, 0.] {
+        app.world_mut()
+            .get_mut::<Transform>(camera)
+            .unwrap()
+            .translation
+            .x = x;
+        update_until(&mut app, |_, s| s.loaded.len() == CAPACITY);
+        assert!(app.world().get_entity(old).is_err());
+    }
+    verify(&app);
+    assert!(!blocker(
+        app.world(),
+        app.world().resource::<Stream>().loaded[&IVec2::ZERO].0
+    ));
+    app.world_mut().resource_mut::<WorldConfig>().settings.seed += 1;
+    app.update();
+    assert!(app.world().resource::<Stream>().cleared.is_empty());
 }
 
 #[test]

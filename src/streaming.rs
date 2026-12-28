@@ -32,6 +32,9 @@ pub(crate) struct Stream {
     pub(crate) revision: u32,
     pub(crate) loaded: HashMap<IVec2, (Entity, world::Chunk)>,
     pending: HashMap<IVec2, Task<Result<PreparedChunk, world::GenerationError>>>,
+    settings: Option<world::Settings>,
+    cleared: HashMap<IVec2, Vec<IVec2>>,
+    dirty: Vec<IVec2>,
     pub(crate) generated: u64,
     #[cfg(feature = "debug-tools")]
     pub(crate) chunk_timings: debug::ChunkTimings,
@@ -51,11 +54,15 @@ fn prepare(
     config: WorldConfig,
     position: IVec2,
     revision: Option<u32>,
+    cleared: &[IVec2],
 ) -> Result<PreparedChunk, world::GenerationError> {
     #[cfg(feature = "debug-tools")]
     let start = Instant::now();
-    let (chunk, neighbor) =
+    let (mut chunk, neighbor) =
         world::generate_with_neighbors(&config.settings, position.x, position.y)?;
+    for cell in cleared {
+        chunk.clear_resource(cell.x, cell.y);
+    }
     #[cfg(feature = "debug-tools")]
     let elapsed = start.elapsed();
     let tiles = rendering::tile_image(&chunk, config.elevation_view);
@@ -127,6 +134,9 @@ pub(crate) fn stream_chunks(
     if stream.center != Some(center) || config.is_changed() {
         if config.is_changed() {
             stream.revision = stream.revision.wrapping_add(1);
+            if stream.settings.replace(config.settings) != Some(config.settings) {
+                stream.cleared.clear();
+            }
         }
         stream.evict(&mut commands, center, config.is_changed());
         // Recenter infrequently, in whole particle page rings. Keep resident
@@ -169,6 +179,46 @@ pub(crate) fn stream_chunks(
 }
 
 impl Stream {
+    pub(crate) fn tile(&self, cell: IVec2) -> Option<world::Tile> {
+        let side = IVec2::splat(world::SIDE);
+        let (_, chunk) = self.loaded.get(&cell.div_euclid(side))?;
+        let p = cell.rem_euclid(side);
+        Some(chunk.tile(p.x, p.y))
+    }
+
+    /// Commit once at the owner, then mirror the edit into all overlapping halos.
+    pub(crate) fn harvest(&mut self, cell: IVec2) -> bool {
+        let side = IVec2::splat(world::SIDE);
+        let owner = cell.div_euclid(side);
+        let Some((_, chunk)) = self.loaded.get_mut(&owner) else {
+            return false;
+        };
+        let p = cell.rem_euclid(side);
+        if !chunk.clear_resource(p.x, p.y) {
+            return false;
+        }
+        let lo = (cell - 1).div_euclid(side);
+        let hi = (cell + 1).div_euclid(side);
+        for y in lo.y..=hi.y {
+            for x in lo.x..=hi.x {
+                let key = IVec2::new(x, y);
+                let local = cell - key * side;
+                self.cleared.entry(key).or_default().push(local);
+                // A running worker owns a pre-edit snapshot.
+                self.pending.remove(&key);
+                if let Some((_, chunk)) = self.loaded.get_mut(&key) {
+                    if key != owner {
+                        chunk.clear_resource(local.x, local.y);
+                    }
+                    if !self.dirty.contains(&key) {
+                        self.dirty.push(key);
+                    }
+                }
+            }
+        }
+        true
+    }
+
     pub(crate) fn origin_pixels(&self) -> IVec2 {
         self.origin * CHUNK_SIZE as i32
     }
@@ -176,6 +226,11 @@ impl Stream {
     #[cfg(feature = "debug-tools")]
     pub(crate) fn pending_count(&self) -> usize {
         self.pending.len()
+    }
+
+    #[cfg(feature = "debug-tools")]
+    pub(crate) fn edits(&self, position: IVec2) -> usize {
+        self.cleared.get(&position).map_or(0, Vec::len)
     }
 
     fn evict(&mut self, commands: &mut Commands, center: IVec2, reset: bool) {
@@ -241,9 +296,41 @@ impl Stream {
         }
         missing.sort_by_key(|p| ((p.as_vec2() + 0.5).distance_squared(focus) * 1000.0) as u32);
         for p in missing.into_iter().take(MAX_PENDING - self.pending.len()) {
-            let task =
-                AsyncComputeTaskPool::get().spawn(async move { prepare(config, p, revision) });
+            let cleared = self.cleared.get(&p).cloned().unwrap_or_default();
+            let task = AsyncComputeTaskPool::get()
+                .spawn(async move { prepare(config, p, revision, &cleared) });
             self.pending.insert(p, task);
         }
+    }
+}
+
+/// Terrain, floor and water share the same tile image. No edit changes wet/dry
+/// classification, so the depth field, meshes and all material bindings survive.
+pub(crate) fn refresh(
+    mut stream: ResMut<Stream>,
+    config: Res<WorldConfig>,
+    chunks: Query<&MeshMaterial2d<crate::lighting::TerrainMaterial>>,
+    materials: Res<Assets<crate::lighting::TerrainMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+    mut commands: Commands,
+    particles: Option<Res<rendering::ParticleEmission>>,
+) {
+    while let Some(key) = stream.dirty.pop() {
+        let Some((entity, chunk)) = stream.loaded.get(&key) else {
+            continue;
+        };
+        let tiles = rendering::tile_image(chunk, config.elevation_view);
+        let mut shore = rendering::reflection::Shore::new(chunk, key);
+        shore.shift(stream.origin);
+        commands.entity(*entity).insert(shore);
+        if particles.is_some() && !config.elevation_view {
+            let mut sites =
+                rendering::Sites::new(chunk, key, config.settings.seed, stream.revision)
+                    .with_occluders(key, &tiles);
+            sites.shift(stream.origin);
+            commands.entity(*entity).insert(sites);
+        }
+        let material = materials.get(&chunks.get(*entity).unwrap().0).unwrap();
+        images.insert(material.tile_data.id(), tiles).unwrap();
     }
 }

@@ -62,7 +62,7 @@ fn gpu_occlusion_uses_signed_pages_silhouettes_and_height() {
             source: ShaderSource::Wgsl(
                 concat!(
                     include_str!("../../../shaders/lighting/gust.wesl"),
-                    "const WIND = 103; fn light_texel(i:i32) -> vec4<f32> { return vec4(0.0); }\n",
+                    "const WIND = 103; const CONTACT = 127; fn light_texel(i:i32) -> vec4<f32> { return vec4(0.0); }\n",
                     include_str!("../../../shaders/particle_occlusion.wgsl"),
                     r#"
 @group(2) @binding(2) var<storage, read_write> output: array<u32, 6>;

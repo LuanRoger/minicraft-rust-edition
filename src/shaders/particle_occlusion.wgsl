@@ -38,8 +38,8 @@ fn sprite_occludes(projected: vec2<f32>, ground_y: f32, height: f32) -> bool {
     if (flags & 4u) != 0u { uv.y = PIECE - 1 - uv.y; }
     if (flags & 2u) != 0u { uv = uv.yx; }
     var layer = packed & 65535u;
-    if layer >= 73u && layer < 85u {
-        let sample = tree_pixel(layer, vec2<u32>(uv), projected, light_texel(WIND));
+    if layer >= 73u && layer < 97u {
+        let sample = plant_pixel(layer, vec2<u32>(uv), projected, light_texel(WIND), light_texel(CONTACT));
         uv = vec2<i32>(sample.xy);
         layer = sample.z;
     }

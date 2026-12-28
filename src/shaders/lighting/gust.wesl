@@ -18,11 +18,17 @@ fn strip_offset(row: f32, crown: f32) -> i32 {
     return i32(round(crown * t * t));
 }
 
-fn tree_pixel(layer: u32, pixel: vec2<u32>, world: vec2<f32>, wind: vec4<f32>) -> vec3<u32> {
+fn plant_pixel(layer: u32, pixel: vec2<u32>, world: vec2<f32>, wind: vec4<f32>, contact: vec4<f32>) -> vec3<u32> {
     let first = layer - (layer - 73u) % 4u;
     let col = (layer - first) % 2u;
     let row = (layer - first) / 2u * 8u + pixel.y;
     let center = floor(world / 16.0) * 16.0 + 8.0;
-    let x = u32(clamp(i32(col * 8u + pixel.x) - strip_offset(f32(row), crown_sway(center, wind)), 0, 15));
+    let d = center - contact.xy;
+    var push = 0.0;
+    if contact.w == 1.0 && dot(d, d) < 1.0 { push = contact.z; }
+    if contact.w == 0.5 { push = sign(d.x) * 1.8 * (1.0 - smoothstep(10.0, 23.0, length(d))); }
+    var shift = i32(round(push * clamp((14.0 - f32(row)) / 9.0, 0.0, 1.0)));
+    if layer < 85u { shift = strip_offset(f32(row), crown_sway(center, wind) + push); }
+    let x = u32(clamp(i32(col * 8u + pixel.x) - shift, 0, 15));
     return vec3<u32>(x % 8u, pixel.y, first + row / 8u * 2u + x / 8u);
 }

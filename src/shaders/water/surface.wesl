@@ -3,9 +3,9 @@ import package::shaders::lighting::soil::shade_soil;
 import package::shaders::lighting::mist::mist;
 import package::shaders::lighting::{shade_diffuse, reflected_sky, reflection_hit, light_texel, shadow_view,
     directional, directional_visibility, object_visibility, local_irradiance, local_emission, reflected_emitters,
-    gi_preview, indirect_light, AIR};
+    gi_preview, indirect_light, AIR, WAKES};
 import bevy_sprite_render::mesh2d::view_bindings::globals;
-import package::shaders::water::waves::{flow, surface_normal, reflection_texel, reflection_origin, REFLECTION_CELL_SIZE};
+import package::shaders::water::waves::{flow, surface_normal, wake_slope, reflection_texel, reflection_origin, REFLECTION_CELL_SIZE};
 import package::shaders::lighting::clouds::lattice_value;
 
 struct Surface {
@@ -230,8 +230,10 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     if settings.view == 2u { return vec4<f32>(vec3<f32>(depth), 1.0); }
     if settings.view == 3u { return vec4<f32>(vec3<f32>(distance / settings.coast.z), 1.0); }
     let sand = settings.sand_layer + q.x % 2u + 2u * (1u - q.y % 2u);
+    let wakes = array<vec4<f32>, 4>(light_texel(WAKES), light_texel(WAKES+1), light_texel(WAKES+2), light_texel(WAKES+3));
+    let wake = wake_slope(world, wakes);
     let waves = surface_normal(world, time, settings.waves, settings.drift, settings.variation,
-        light_texel(105), light_texel(106), light_texel(107));
+        light_texel(105), light_texel(106), light_texel(107), wake);
     let slope = rain_slope(world);
     if view == 8.0 {
         return vec4(abs(slope) * 8.0, length(slope) * 4.0, 1.0);
@@ -294,7 +296,7 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let foam = shoreline(world, distance, time, art.b < 0.5);
     // Even under an overcast sky, opposing sides of an impact catch
     // different light. Use only the steep part of the existing wavelet.
-    let crest = dot(slope, vec2(0.38, 0.92));
+    let crest = dot(slope + wake * 0.52, vec2(0.38, 0.92));
     color *= 1.0 - 0.24 * smoothstep(0.018, 0.075, -crest);
     color += vec3(0.42, 0.75, 0.92) * flat_light * (0.22 * smoothstep(0.015, 0.075, crest));
     let lit_surface = mix(color, vec3<f32>(0.79, 0.98, 0.94) * flat_light, foam);
@@ -320,7 +322,7 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
                 limit = sample.a;
                 let origin = reflection_origin(cell_id);
                 let hit_normal = surface_normal(origin.xy, time, settings.waves, settings.drift, settings.variation,
-                    light_texel(105), light_texel(106), light_texel(107));
+                    light_texel(105), light_texel(106), light_texel(107), wake_slope(origin.xy, wakes));
                 let hit_ray = reflect(settings.incident.xyz, hit_normal);
                 reflection = reflection_hit(sample.rgb, origin + hit_ray * sample.a);
             }

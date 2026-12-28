@@ -280,6 +280,7 @@ struct Region {
 
 #[derive(bevy::ecs::system::SystemParam)]
 struct SceneInputs<'w> {
+    game: Option<Res<'w, crate::player::gameplay::Game>>,
     water: Res<'w, WaterSettings>,
     time: Res<'w, Time>,
     floor: Res<'w, FloorTarget>,
@@ -300,6 +301,7 @@ fn update(
     mut targets: LightingTargets,
 ) {
     let SceneInputs {
+        game,
         water: settings,
         time,
         floor,
@@ -345,6 +347,10 @@ fn update(
         .as_ref()
         .map_or([Vec4::ZERO; 2], |c| c.wave_offsets(s.waves, wave_wind));
     frame.params.offsets = offsets;
+    let origin = clouds.as_ref().map_or(IVec2::ZERO, |c| c.origin);
+    frame.params.wakes = game
+        .as_ref()
+        .map_or([Vec4::ZERO; 4], |g| g.fx.water(origin));
     frame.params.gust = if wave_wind { gust } else { Vec4::ZERO };
     if weather.as_ref().is_some_and(|w| w.sway) {
         frame.shadows.params.wind = gust;
@@ -418,6 +424,7 @@ fn update(
     let first =
         super::presentation::view_origin(camera, view).div_euclid(IVec2::splat(CELL_SIZE as i32));
     frame.params = Params {
+        wakes: frame.params.wakes,
         offsets,
         gust: frame.params.gust,
         waves: s.waves,
@@ -439,9 +446,14 @@ struct Params {
     origin: IVec4,
     offsets: [Vec4; 2],
     gust: Vec4,
+    wakes: [Vec4; 4],
 }
 
 impl Frame {
+    pub(crate) fn wakes(&self) -> [Vec4; 4] {
+        self.params.wakes
+    }
+
     pub(crate) fn waves(&self) -> [Vec4; 3] {
         [
             self.params.offsets[0],

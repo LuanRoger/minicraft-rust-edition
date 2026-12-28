@@ -182,6 +182,19 @@ pub struct Chunk {
 }
 
 impl Chunk {
+    /// Remove a surface resource, preserving elevation and the original soil fields.
+    /// Applies equally to a cell and its copies in neighboring margins.
+    pub fn clear_resource(&mut self, x: i32, y: i32) -> bool {
+        let row = &mut self.rows[(y + 1) as usize];
+        let col = (x + 1) as usize;
+        match row.features[col] {
+            Some(Feature::Plant(_)) => row.features[col] = None,
+            None if row.terrain[col] == Terrain::Rock => row.terrain[col] = Terrain::Grass,
+            _ => return false,
+        }
+        true
+    }
+
     pub const BYTES_PER_CELL: usize = size_of::<Row>() / STRIDE;
 
     /// Heap payload reserved for all cell fields, including padding.
