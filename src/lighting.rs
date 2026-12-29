@@ -125,6 +125,7 @@ pub(crate) struct CelestialLight {
 
 #[derive(Clone, Copy, Debug, PartialEq, Resource)]
 pub(crate) struct Sky {
+    pub(crate) layer: crate::world::Layer,
     pub(crate) sun: CelestialLight,
     pub(crate) moon: CelestialLight,
     pub(crate) ambient: Vec3,
@@ -161,6 +162,7 @@ impl Sky {
         let horizon = Vec3::new(0.21, 0.18, 0.40).lerp(Vec3::new(0.34, 0.115, 0.29), evening);
         let warm = Vec3::new(1., 0.54, 0.26).lerp(Vec3::new(1., 0.36, 0.085), evening);
         Self {
+            layer: crate::world::Layer::Surface,
             sun: CelestialLight {
                 direction: sun,
                 color: warm.lerp(Vec3::new(1., 0.78, 0.43), daylight),
@@ -210,6 +212,7 @@ fn smoothstep(low: f32, high: f32, value: f32) -> f32 {
 
 pub(crate) fn update_sky(
     time: Res<Time<Virtual>>,
+    stream: Option<Res<crate::Stream>>,
     mut clock: ResMut<WorldClock>,
     mut sky: ResMut<Sky>,
     mut clouds: ResMut<Clouds>,
@@ -222,6 +225,25 @@ pub(crate) fn update_sky(
     let mut next_clouds = *clouds;
     weather.advance(time.delta(), &mut next_clouds, atmosphere.sun.direction.z);
     weather.apply(&mut atmosphere);
+    use crate::world::Layer;
+    atmosphere.layer = stream.map_or(Layer::Surface, |s| s.layer);
+    if atmosphere.layer.underground() {
+        atmosphere.sun.direction = Vec3::NEG_Z;
+        atmosphere.moon.direction = Vec3::NEG_Z;
+        atmosphere.sun.intensity = 0.;
+        atmosphere.moon.intensity = 0.;
+        atmosphere.ambient = match atmosphere.layer {
+            Layer::Iron => Vec3::new(0.23, 0.32, 0.48),
+            Layer::Gold => Vec3::new(0.18, 0.32, 0.35),
+            Layer::Lava => Vec3::new(0.33, 0.22, 0.34),
+            _ => Vec3::new(0.28, 0.20, 0.44),
+        };
+        atmosphere.horizon = atmosphere.ambient * 0.23;
+        atmosphere.zenith = atmosphere.ambient * 0.06;
+        atmosphere.ambient *= 0.53;
+        atmosphere.stops = 0.22;
+        atmosphere.saturation = 1.02;
+    }
     sky.set_if_neq(atmosphere);
     clouds.set_if_neq(next_clouds);
 }
@@ -353,7 +375,8 @@ const SOIL: usize = WIND + 5;
 const AIR: usize = SOIL + 1 + moisture::PROFILES;
 const WAKES: usize = AIR + 2;
 const CONTACT: usize = WAKES + 4;
-const LIGHT_TEXELS: usize = CONTACT + 1;
+const ENVIRONMENT: usize = CONTACT + 1;
+const LIGHT_TEXELS: usize = ENVIRONMENT + 1;
 
 #[test]
 fn shader_matches_light_texture_layout() {
@@ -367,6 +390,7 @@ fn shader_matches_light_texture_layout() {
         ("AIR", AIR),
         ("WAKES", WAKES),
         ("CONTACT", CONTACT),
+        ("ENVIRONMENT", ENVIRONMENT),
     ] {
         let declaration = format!("const {name}: i32 = {offset};");
         assert!(
@@ -390,35 +414,87 @@ fn create_light_map(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     commands.insert_resource(LightMap(images.add(image)));
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+struct Atmosphere<'w> {
+    sky: Res<'w, Sky>,
+    lighting: Res<'w, Lighting>,
+    clouds: Res<'w, Clouds>,
+    weather: Res<'w, Weather>,
+    time: Res<'w, Time<Virtual>>,
+}
+
 fn extract_sky(
     game: Extract<Option<Res<crate::player::gameplay::Game>>>,
+    cameras: Extract<Query<&Transform, With<crate::rendering::TerrainCamera>>>,
     mut commands: Commands,
-    (sky, lighting): (Extract<Res<Sky>>, Extract<Res<Lighting>>),
-    (clouds, weather): (Extract<Res<Clouds>>, Extract<Res<Weather>>),
-    map: Extract<Res<LightMap>>,
-    frame: Extract<Res<crate::rendering::reflection::Frame>>,
+    environment: Extract<Atmosphere>,
+    (map, frame): (
+        Extract<Res<LightMap>>,
+        Extract<Res<crate::rendering::reflection::Frame>>,
+    ),
     (local, gi): (Extract<Res<local::Field>>, Extract<Res<gi::Frame>>),
 ) {
+    let Atmosphere {
+        sky,
+        lighting,
+        clouds,
+        weather,
+        time,
+    } = &*environment;
     commands.insert_resource(**sky);
     commands.insert_resource(**lighting);
-    commands.insert_resource(**clouds);
-    commands.insert_resource(**weather);
+    let (visible_clouds, conditions) = sky.visible_weather(**clouds, **weather);
+    commands.insert_resource(visible_clouds);
+    commands.insert_resource(conditions);
     commands.insert_resource((**map).clone());
     let contact = game
         .as_ref()
         .map_or(Vec4::ZERO, |g| g.fx.contact(clouds.origin));
+    let parallax = if sky.layer == crate::world::Layer::Sky {
+        let camera = cameras.single().map_or(Vec2::ZERO, |t| t.translation.xy());
+        let offset = (clouds.origin.as_dvec2() + camera.as_dvec2()) * 0.5 + clouds.displacement;
+        (camera.as_dvec2() - offset.rem_euclid(bevy::math::DVec2::splat(64. * 4096.))).as_vec2()
+    } else {
+        Vec2::ZERO
+    };
+    let seconds = if matches!(
+        sky.layer,
+        crate::world::Layer::Lava | crate::world::Layer::Dungeon
+    ) {
+        time.elapsed_secs_wrapped()
+    } else {
+        0.
+    };
     commands.insert_resource(ShadowMapping(
         frame.shadows.binding(),
         frame.waves(),
         frame.wakes(),
         contact,
+        parallax.extend(seconds).extend(sky.layer as u8 as f32),
     ));
     commands.insert_resource((**local).clone());
     commands.insert_resource((**gi).clone());
 }
 
 #[derive(Resource)]
-struct ShadowMapping(Vec4, [Vec4; 3], [Vec4; 4], Vec4);
+struct ShadowMapping(Vec4, [Vec4; 3], [Vec4; 4], Vec4, Vec4);
+
+impl Sky {
+    fn visible_weather(self, mut clouds: Clouds, mut weather: Weather) -> (Clouds, Weather) {
+        if self.layer.underground() {
+            clouds.enabled = false;
+            weather.current.rain = 0.;
+            weather.current.wind = 0.;
+            weather.sway = false;
+            weather.wave_wind = false;
+            weather.moisture = false;
+            weather.pools = false;
+            weather.mist = false;
+            weather.scattering = false;
+        }
+        (clouds, weather)
+    }
+}
 
 fn light_data(sky: &Sky, lighting: &Lighting) -> [Vec4; 5] {
     let ambient = if lighting.ambient {
@@ -506,6 +582,7 @@ fn upload(
     data[WIND + 2..SOIL].copy_from_slice(&shadow.1);
     data[WAKES..CONTACT].copy_from_slice(&shadow.2);
     data[CONTACT] = shadow.3;
+    data[ENVIRONMENT] = shadow.4;
     let soil = weather.soil.texels();
     let wet = soil.iter().any(|profile| profile.max_element() > 0.001);
     // Ground color noise: 32-pixel cells, same 4096-cell lattice as clouds.
@@ -565,6 +642,40 @@ mod tests {
             assert!(sky.ambient.min_element() > 0.);
             if sky.sun.direction.z <= 0. {
                 assert_eq!(sky.sun.intensity, 0.);
+            }
+        }
+    }
+
+    #[test]
+    fn storm_and_daylight_stay_outside_and_return_after_ascent() {
+        use crate::world::Layer;
+        let mut app = App::new();
+        app.init_resource::<Time<Virtual>>()
+            .init_resource::<crate::Stream>()
+            .add_plugins(LightingPlugin);
+        let world = app.world_mut();
+        world.resource_mut::<Weather>().current.rain = 1.;
+        world.resource_mut::<WorldClock>().seek(12.);
+        for layer in [
+            Layer::Iron,
+            Layer::Gold,
+            Layer::Lava,
+            Layer::Dungeon,
+            Layer::Sky,
+            Layer::Surface,
+        ] {
+            world.resource_mut::<crate::Stream>().layer = layer;
+            world.run_schedule(PostUpdate);
+            let sky = world.resource::<Sky>();
+            let (clouds, weather) =
+                sky.visible_weather(*world.resource::<Clouds>(), *world.resource::<Weather>());
+            if layer.underground() {
+                assert_eq!(sky.sun.intensity + sky.moon.intensity, 0.);
+                assert!(!clouds.enabled && !weather.moisture && !weather.pools);
+                assert_eq!(weather.current.rain + weather.mist_depth(sky), 0.);
+            } else {
+                assert!(sky.sun.intensity > 0.);
+                assert_eq!(weather.current.rain, 1.);
             }
         }
     }

@@ -61,7 +61,14 @@ pub(super) fn install(app: &mut App) {
         ),
     );
     app.add_systems(PostStartup, setup);
-    if app.world().resource::<Capture>().1.is_some() {
+    if std::env::var("MINICRAFT_PLAY").as_deref() == Ok("layers") {
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_nanos(
+            16_666_667,
+        )))
+        .init_resource::<layers::Run>()
+        .add_systems(PreUpdate, layers::drive.after(bevy::input::InputSystems))
+        .add_systems(Last, layers::record);
+    } else if app.world().resource::<Capture>().1.is_some() {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_nanos(
             16_666_667,
         )))
@@ -81,6 +88,7 @@ pub(super) fn install(app: &mut App) {
     }
 }
 
+mod layers;
 mod play;
 
 // Individual Bevy pass diagnostics reuse names across cameras. Time their

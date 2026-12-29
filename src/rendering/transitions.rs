@@ -12,6 +12,12 @@ fn material(terrain: Terrain) -> u16 {
         Terrain::Grass => GRASS,
         Terrain::Sand => SAND,
         Terrain::Rock => ROCK,
+        Terrain::Dirt => DIRT,
+        Terrain::Ash => ASH,
+        Terrain::Obsidian => OBSIDIAN,
+        Terrain::Cloud => CLOUD,
+        Terrain::Lava => LAVA,
+        Terrain::Void => VOID,
     }
 }
 
@@ -100,6 +106,20 @@ fn quadrant(chunk: &Chunk, x: i32, y: i32, dx: i32, dy: i32, rock_mask: u8) -> T
     if base == ROCK {
         return TileData::from_tileset_index(rock_layer(rock_mask, col, row));
     }
+    if base == CLOUD || base == LAVA {
+        let index = rock_layer(rock_mask, col, row) - ROCK;
+        let layer = if base == CLOUD {
+            CLOUD + index
+        } else if (4..13).contains(&index) {
+            LAVA + 28 + index
+        } else {
+            LAVA + row * 2 + col
+        };
+        return TileData::from_tileset_index(layer);
+    }
+    if base >= DIRT {
+        return TileData::from_tileset_index(base + row * 2 + col);
+    }
     // Only unlit grass and sand interiors are orientation-independent.
     // Transform quadrant addresses and their local UVs together.
     if matches!(base, GRASS | SAND)
@@ -154,6 +174,18 @@ fn appearance(chunk: &Chunk, x: i32, y: i32) -> u8 {
     if matches!(tile.terrain, DeepWater | ShallowWater) {
         // Match particle surface pages even when the generator thresholds change.
         return 1 + tile.terrain as u8;
+    }
+    if chunk.layer.underground() {
+        // Reuse the outdoor variation byte for four two-bit heat samples.
+        let mut heat = 0;
+        for (i, (dx, dy)) in [(-1, -1), (1, -1), (-1, 1), (1, 1)].into_iter().enumerate() {
+            let mut count = 0;
+            for (u, v) in [(x + dx, y), (x, y + dy), (x + dx, y + dy)] {
+                count += u8::from(chunk.tile(u, v).terrain == Lava);
+            }
+            heat |= count << (2 * i);
+        }
+        return heat;
     }
     let field = chunk.surface(x, y);
     let mut shore = false;
@@ -249,10 +281,12 @@ pub(super) fn visit_tiles(chunk: &Chunk, elevation_view: bool, mut emit: impl Fn
                         );
                     }
                     let mask = &mut masks[x as usize];
-                    if dy == -1 && chunk.tile(x, y).terrain == Terrain::Rock {
+                    let terrain = chunk.tile(x, y).terrain;
+                    if dy == -1 && matches!(terrain, Terrain::Rock | Terrain::Cloud | Terrain::Lava)
+                    {
                         let mut raw = 0;
                         for (bit, (sx, sy)) in NEIGHBORS.into_iter().enumerate() {
-                            if chunk.tile(x + sx, y + sy).terrain == Terrain::Rock {
+                            if chunk.tile(x + sx, y + sy).terrain == terrain {
                                 raw |= 1 << bit;
                             }
                         }
@@ -279,7 +313,13 @@ fn corner(chunk: &Chunk, x: i32, y: i32) -> ([u8; 2], u8) {
     ];
     let [sw, se, nw, ne] = tiles.map(|tile| tile.elevation);
     let mean = (sw + se + nw + ne) * 0.25;
-    let mist = if tiles
+    let mist = if chunk.layer.underground() {
+        tiles
+            .iter()
+            .filter(|t| t.terrain == Terrain::Rock)
+            .count()
+            .min(3) as u8
+    } else if tiles
         .iter()
         .any(|t| matches!(t.terrain, Terrain::ShallowWater | Terrain::DeepWater))
     {

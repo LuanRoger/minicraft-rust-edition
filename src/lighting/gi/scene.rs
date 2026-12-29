@@ -29,6 +29,9 @@ pub(super) fn world_scene(
         .iter()
         .filter(|(_, s)| s.nearby(origin.as_vec2() + half, half + 8.))
     {
+        for xy in shore.lava_sources() {
+            stamp(xy, 8., [3.5, 0.57, 0.04, 2.]);
+        }
         for (kind, proxy) in shore.local_blockers() {
             // Only solid stems and exposed rock faces intercept planar rays.
             use crate::rendering::reflection::BlockerKind;

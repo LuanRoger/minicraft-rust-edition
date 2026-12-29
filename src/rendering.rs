@@ -46,7 +46,16 @@ const WHITE: u16 = PLANTS + 7 * 4;
 const EXTRA_FRAMES: u16 = WHITE + 1;
 const DETAILS: u16 = EXTRA_FRAMES + 7 * 4;
 const LANDMARKS: u16 = DETAILS + 5;
-const ATLAS_LAYERS: u16 = LANDMARKS + 4 * 4;
+const UP: u16 = LANDMARKS + 4 * 4;
+const ORES: u16 = UP + 4;
+const DIRT: u16 = ORES + 6 * 4;
+const ASH: u16 = DIRT + 4;
+const OBSIDIAN: u16 = ASH + 4;
+const VOID: u16 = OBSIDIAN + 4;
+const CLOUD: u16 = VOID + 4;
+const LAVA: u16 = CLOUD + 17;
+const ATLAS_LAYERS: u16 = LAVA + 32 + 9;
+const _: () = assert!(ORES == 155 && VOID == 191 && LAVA == 212 && ATLAS_LAYERS <= 256);
 const _: () = assert!(DETAILS == 130 && PLANTS == 73);
 
 fn plant_layer(plant: Plant) -> u16 {
@@ -66,6 +75,13 @@ fn feature_layer(feature: Feature) -> u16 {
     match feature {
         Feature::Plant(plant) => plant_layer(plant),
         Feature::StairsDown => LANDMARKS,
+        Feature::StairsUp => UP,
+        Feature::IronOre => ORES,
+        Feature::GoldOre => ORES + 4,
+        Feature::GemOre => ORES + 8,
+        Feature::LapisOre => ORES + 12,
+        Feature::CloudOre => ORES + 16,
+        Feature::ObsidianOre => ORES + 20,
         Feature::RuinFloor => LANDMARKS + 4,
         Feature::RuinWall => LANDMARKS + 8,
         Feature::Chest => LANDMARKS + 12,

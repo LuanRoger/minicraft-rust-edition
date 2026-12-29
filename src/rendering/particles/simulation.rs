@@ -319,6 +319,7 @@ fn prepare(
 ) {
     let dropped = simulation.clock.dropped_ticks;
     frame.clear = settings.reset
+        || frame.input.revision != stream.revision
         || simulation.capacity != settings.capacity
         || (!settings.enabled && simulation.clock.tick != 0);
     if frame.clear {
@@ -339,11 +340,14 @@ fn prepare(
         settings.enabled && single_step,
     );
     frame.input.wind = wind.sample(&clouds);
+    if stream.layer.underground() {
+        frame.input.wind.ground = Vec2::ZERO;
+    }
     let origin = stream.origin_pixels();
     frame.input.shift = (origin - *previous).as_vec2();
     *previous = origin;
     frame.input.origin = origin;
-    frame.input.sway = u32::from(weather.sway);
+    frame.input.sway = u32::from(weather.sway && !stream.layer.underground());
     frame.input.suppress_impacts = u32::from(!settings.impacts);
     let [plane, shape, _] = clouds.texels();
     frame.input.plane = plane;
@@ -356,6 +360,12 @@ fn prepare(
     }
     let step_count = frame.input.step_count as usize;
     for (i, step) in frame.input.steps[..step_count].iter_mut().enumerate() {
+        if stream.layer.underground() {
+            step.rain = 0.;
+            step.gust = Vec4::ZERO;
+            step.ground = Vec2::ZERO;
+            continue;
+        }
         let sample = if weather.steps == step_count {
             weather.samples[i]
         } else {

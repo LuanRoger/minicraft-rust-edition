@@ -37,6 +37,15 @@ fn draw(stream: &Stream, center: IVec2, elevation: bool) -> ColorImage {
                 } else {
                     match tile.feature {
                         Some(Feature::StairsDown) => Color32::WHITE,
+                        Some(Feature::StairsUp) => Color32::CYAN,
+                        Some(
+                            Feature::GoldOre
+                            | Feature::IronOre
+                            | Feature::CloudOre
+                            | Feature::GemOre
+                            | Feature::LapisOre
+                            | Feature::ObsidianOre,
+                        ) => Color32::YELLOW,
                         Some(Feature::Chest) => Color32::GOLD,
                         Some(Feature::RuinFloor) => Color32::from_rgb(170, 121, 77),
                         Some(Feature::RuinWall) => Color32::from_rgb(98, 57, 40),
@@ -49,6 +58,12 @@ fn draw(stream: &Stream, center: IVec2, elevation: bool) -> ColorImage {
                             Terrain::Sand => Color32::from_rgb(234, 209, 123),
                             Terrain::Grass => Color32::from_rgb(85, 168, 83),
                             Terrain::Rock => Color32::from_gray(153),
+                            Terrain::Lava => Color32::from_rgb(244, 80, 22),
+                            Terrain::Dirt => Color32::from_rgb(95, 69, 50),
+                            Terrain::Ash => Color32::from_gray(64),
+                            Terrain::Obsidian => Color32::from_rgb(71, 35, 89),
+                            Terrain::Void => Color32::from_rgb(51, 91, 154),
+                            Terrain::Cloud => Color32::from_gray(196),
                         },
                     }
                 };

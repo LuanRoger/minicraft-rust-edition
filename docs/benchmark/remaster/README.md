@@ -21,7 +21,7 @@ window scaling and egui. No artwork, map data or captured colors were edited.
 | --- | --- |
 | **Spawn · noon · tick 60** ![Original spawn beach](before/start.png) | **Sun between clouds** ![Sunlit grass above dark blue water](after/start.png) |
 | **Shore · noon · 360** ![Original sunny shore](before/shore.png) | **Warm sand and turquoise shallows** ![Cliff, trees and sunlit shore](after/shore.png) |
-| **Clearing · noon · 6600** ![Original grove and rocks](before/clearing.png) | **Tree silhouettes and rock bevels** ![Sunlit grove with cool shade at the boulders](after/clearing.png) |
+| **Clearing · noon · 6600** ![Original grove and rocks](before/clearing.png) | **Tree silhouettes and rock bevels** ![Sunlit grove with cool shade at the boulders](after/clearing-2026-remaster.png) |
 | **Mountains · noon · 6800** ![Original cliffs](before/mountain.png) | **A cloud crosses the plateau** ![Cool shaded plateau with light along the ledges](after/mountain.png) |
 | **Shore · 17:15 · 420** ![Original sunset](before/sunset.png) | **Long shadows and gold wave crests** ![Sunset at the same shoreline](after/sunset.png) |
 | **Shore · midnight · 580** ![Original clear night](before/night.png) | **Moonlit trees and player light** ![Warm foreground on a blue night](after/night.png) |
@@ -91,6 +91,10 @@ noon at 600. It holds simulation time for 80 frames with all 25 chunks
 resident after loading or moving the camera. It resets keyboard input and
 fixes the canvas size independently of the display. These waits and clock
 jumps are part of the test. They do not measure time to first playable frame.
+
+The gallery preserves the historical clearing. The [current reference](after/clearing.png)
+adds the sky staircase at image pixel (136, 15). All changes fit inside
+that 16×16 tile. See [world layers](../layers/README.md).
 
 [`compare_visuals`](../../../examples/compare_visuals.rs) checks the ten
 reviewed images and two camera invariants. It fails on missing images,

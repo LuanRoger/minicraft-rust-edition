@@ -185,7 +185,17 @@ fn only_water_border_layers_mark_land_cutouts() {
         assert!(layer[3..].iter().step_by(4).any(|&a| a == 255));
         assert!(layer[3..].iter().step_by(4).any(|&a| a == 0));
     }
-    assert!(landmarks[3..].iter().step_by(4).all(|&a| a == 255));
+    let ground = &landmarks[..(CLOUD + 4 - LANDMARKS) as usize * layer_bytes];
+    assert!(ground[3..].iter().step_by(4).all(|&a| a == 255));
+    for first in [CLOUD + 4, LAVA + 32] {
+        let start = (first - LANDMARKS) as usize * layer_bytes;
+        assert!(
+            landmarks[start + 3..start + 9 * layer_bytes]
+                .iter()
+                .step_by(4)
+                .any(|&a| a == 0)
+        );
+    }
     for (i, &alpha) in pixels.iter().skip(3).step_by(4).enumerate() {
         if alpha == 255 {
             continue;
@@ -209,7 +219,7 @@ fn only_water_border_layers_mark_land_cutouts() {
 #[test]
 fn surface_landmarks_use_their_own_atlas_quadrants() {
     let settings = Settings::default();
-    let mut seen = [false; 4];
+    let mut seen = [false; 5];
     for cy in -1..=1 {
         for cx in -1..=1 {
             let chunk = generate(&settings, cx, cy).unwrap();
@@ -234,7 +244,7 @@ fn surface_landmarks_use_their_own_atlas_quadrants() {
             }
         }
     }
-    assert_eq!(seen, [true; 4]);
+    assert_eq!(seen, [true; 5]);
 }
 
 #[test]

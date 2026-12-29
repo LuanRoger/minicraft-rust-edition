@@ -81,10 +81,10 @@ fn tile_at(stream: &Stream, pixels: IVec2) -> Option<Tile> {
 
 fn passable(tile: Tile) -> bool {
     match tile.feature {
-        Some(Feature::StairsDown) => true,
-        Some(Feature::RuinWall | Feature::Chest) => false,
-        Some(Feature::Plant(Plant::Oak | Plant::Birch | Plant::Spruce | Plant::Cactus)) => false,
-        _ => tile.terrain != Terrain::Rock,
+        Some(Feature::StairsDown | Feature::StairsUp) => true,
+        Some(Feature::Plant(Plant::Poppy | Plant::Fern | Plant::Daisy) | Feature::RuinFloor)
+        | None => !matches!(tile.terrain, Terrain::Rock | Terrain::Void),
+        _ => false,
     }
 }
 
@@ -147,11 +147,15 @@ impl Player {
         let Some((_, chunk)) = stream.loaded.get(&coord) else {
             return;
         };
-        if self.facing != IVec2::ZERO {
+        if self.facing != IVec2::ZERO
+            && let Some(tile) = tile_at(stream, pos)
+            && tile.terrain != Terrain::Lava
+        {
             match fits(stream, self.feet) {
                 None => return,
                 Some(true) => {
                     self.revision = Some(stream.revision);
+                    self.swimming = water(tile);
                     return;
                 }
                 Some(false) => (),
@@ -163,11 +167,10 @@ impl Player {
                 let local = IVec2::new(i % SIDE, i / SIDE);
                 let t = chunk.tile(local.x, local.y);
                 let p = (coord * SIDE + local) * TILE + TILE / 2;
-                (passable(t) && p.abs().max_element() <= CAMERA_LIMIT as i32).then_some((
-                    water(t),
-                    (p - pos).length_squared(),
-                    p,
-                ))
+                (passable(t)
+                    && t.terrain != Terrain::Lava
+                    && p.abs().max_element() <= CAMERA_LIMIT as i32)
+                    .then_some((water(t), (p - pos).length_squared(), p))
             })
             .min_by_key(|&(wet, distance, _)| (wet, distance));
         self.revision = Some(stream.revision);
@@ -203,7 +206,11 @@ impl Player {
         } else {
             direction.as_ivec2()
         };
-        let speed = if self.swimming { 36. } else { 64. };
+        let speed = if self.swimming || tile.terrain == Terrain::Lava {
+            36.
+        } else {
+            64.
+        };
         let delta = direction.normalize() * speed * dt;
         let steps = (delta.length() / 2.).ceil() as i32;
         let start = self.feet;
@@ -225,9 +232,9 @@ impl Player {
 
 pub(crate) fn control(
     keys: Res<ButtonInput<KeyCode>>,
+    (mut config, stream): (ResMut<crate::WorldConfig>, Res<Stream>),
     (mut game, time): (ResMut<gameplay::Game>, Res<Time>),
     mut player: Single<&mut Player>,
-    stream: Res<Stream>,
     mut zoom: ResMut<Zoom>,
     mut camera: Single<&mut Transform, With<TerrainCamera>>,
     #[cfg(feature = "debug-tools")] input: Res<bevy_egui::input::EguiWantsInput>,
@@ -253,6 +260,32 @@ pub(crate) fn control(
         }
     }
     use KeyCode::*;
+    if keys.just_pressed(KeyF)
+        && game.enabled
+        && !game.blocked
+        && !config.elevation_view
+        && !time.delta().is_zero()
+        && player.revision == Some(stream.revision)
+        && config.layer == stream.layer
+        && let Some(stairs) =
+            tile_at(&stream, player.feet.round().as_ivec2()).and_then(|tile| tile.feature)
+        && let Some(layer) = stream.layer.travel(stairs)
+    {
+        config.layer = layer;
+        let cell = player
+            .feet
+            .round()
+            .as_ivec2()
+            .div_euclid(IVec2::splat(TILE));
+        player.feet = (cell * TILE + TILE / 2).as_dvec2();
+        player.walking = false;
+        player.swimming = false;
+        player.revision = None;
+        camera.translation = (cell * TILE + TILE / 2 - stream.origin_pixels())
+            .as_vec2()
+            .extend(0.);
+        return;
+    }
     if keys.just_pressed(Minus) {
         zoom.0 = (zoom.0 - 1).max(-1);
     } else if keys.just_pressed(Equal) {

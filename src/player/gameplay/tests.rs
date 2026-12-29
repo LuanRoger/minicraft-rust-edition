@@ -21,6 +21,57 @@ fn fixture() -> (Stream, Player) {
 }
 
 #[test]
+fn mine_collect_and_leave_drops_on_their_own_layer() {
+    let mut stream = Stream::default();
+    let chunk = world::generate_layer(&default(), Layer::Gold, 0, 0)
+        .unwrap()
+        .0;
+    stream.layer = Layer::Gold;
+    stream
+        .loaded
+        .insert(IVec2::ZERO, (Entity::PLACEHOLDER, chunk));
+    let target = (0..SIDE * SIDE)
+        .filter_map(|i| Target::at(&stream, IVec2::new(i % SIDE, i / SIDE)))
+        .find(|t| t.loot == Item::Gold)
+        .unwrap();
+    assert!(!passable(stream.tile(target.cell).unwrap()));
+    let mut game = Game::default();
+    game.enter(Layer::Gold);
+    game.bag.selected = 1;
+    game.target = Some(target);
+    for _ in 0..target.hits {
+        game.strike(&mut stream);
+    }
+    assert!(passable(stream.tile(target.cell).unwrap()));
+    game.stats.damage();
+    let stamina = game.stats.stamina;
+    let pos = game.drops[0].pos;
+    let bag = game.bag.slots;
+    for layer in Layer::ALL {
+        if layer == Layer::Gold {
+            continue;
+        }
+        game.enter(layer);
+        game.collect(pos, 181.);
+        assert!(game.drops.is_empty());
+        assert_eq!(game.fx.contact(IVec2::ZERO), Vec4::ZERO);
+        assert_eq!(game.stats.health, 9);
+        assert_eq!(game.stats.stamina, stamina);
+        assert_eq!(game.bag.slots, bag);
+    }
+    game.enter(Layer::Gold);
+    game.collect(pos, 1.);
+    assert!(
+        game.bag
+            .slots
+            .iter()
+            .flatten()
+            .any(|s| s.item == Item::Gold)
+    );
+    assert!(game.drops.is_empty());
+}
+
+#[test]
 fn cooldown_wrong_tool_and_full_drop_budget_cannot_duplicate_a_harvest() {
     let (mut stream, player) = fixture();
     let target = Target::find(&player, &stream).unwrap();
@@ -150,6 +201,51 @@ fn hunger_exhaustion_damage_and_recovery() {
         game.stats.update(0.1, false, false);
     }
     assert_eq!(game.stats.health, 9);
+}
+
+#[test]
+fn lava_hurts_on_contact_then_respects_injury_cooldown() {
+    let (mut stream, mut player) = fixture();
+    let chunk = world::generate_layer(&default(), Layer::Lava, 0, 0)
+        .unwrap()
+        .0;
+    let p = (0..SIDE * SIDE)
+        .map(|i| IVec2::new(i % SIDE, i / SIDE))
+        .find(|p| chunk.tile(p.x, p.y).terrain == Terrain::Lava)
+        .unwrap();
+    player.feet = (p * TILE + TILE / 2).as_dvec2();
+    stream
+        .loaded
+        .insert(IVec2::ZERO, (Entity::PLACEHOLDER, chunk));
+    stream.layer = Layer::Lava;
+    assert!(fits(&stream, player.feet).unwrap());
+    let mut arrival = Player {
+        feet: player.feet,
+        facing: player.facing,
+        ..default()
+    };
+    arrival.advance(&stream, DVec2::ZERO, 0.);
+    assert_eq!(
+        tile_at(&stream, arrival.feet.as_ivec2()).unwrap().terrain,
+        Terrain::Ash
+    );
+    let mut app = App::new();
+    let mut time = Time::<()>::default();
+    time.advance_by(Duration::from_millis(100));
+    app.world_mut().spawn(player);
+    app.insert_resource(stream)
+        .insert_resource(time)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<Game>()
+        .init_resource::<Weather>()
+        .init_resource::<WorldConfig>()
+        .add_systems(Update, play);
+    for _ in 0..2 {
+        app.update();
+        let g = app.world().resource::<Game>();
+        assert_eq!(g.stats.health, 9);
+        assert_eq!(g.notice, "LAVA");
+    }
 }
 
 #[test]

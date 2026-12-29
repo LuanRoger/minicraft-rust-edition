@@ -21,6 +21,7 @@ pub(crate) const CAMERA_LIMIT: f32 = (world::CHUNK_LIMIT - RADIUS) as f32 * CHUN
 
 #[derive(Resource, Default, Clone, Copy)]
 pub(crate) struct WorldConfig {
+    pub(crate) layer: world::Layer,
     pub(crate) settings: world::Settings,
     pub(crate) elevation_view: bool,
 }
@@ -33,7 +34,8 @@ pub(crate) struct Stream {
     pub(crate) loaded: HashMap<IVec2, (Entity, world::Chunk)>,
     pending: HashMap<IVec2, Task<Result<PreparedChunk, world::GenerationError>>>,
     settings: Option<world::Settings>,
-    cleared: HashMap<IVec2, Vec<IVec2>>,
+    pub(crate) layer: world::Layer,
+    cleared: HashMap<(world::Layer, IVec2), Vec<IVec2>>,
     dirty: Vec<IVec2>,
     pub(crate) generated: u64,
     #[cfg(feature = "debug-tools")]
@@ -59,7 +61,7 @@ fn prepare(
     #[cfg(feature = "debug-tools")]
     let start = Instant::now();
     let (mut chunk, neighbor) =
-        world::generate_with_neighbors(&config.settings, position.x, position.y)?;
+        world::generate_layer(&config.settings, config.layer, position.x, position.y)?;
     for cell in cleared {
         chunk.clear_resource(cell.x, cell.y);
     }
@@ -133,6 +135,7 @@ pub(crate) fn stream_chunks(
     }
     if stream.center != Some(center) || config.is_changed() {
         if config.is_changed() {
+            stream.layer = config.layer;
             stream.revision = stream.revision.wrapping_add(1);
             if stream.settings.replace(config.settings) != Some(config.settings) {
                 stream.cleared.clear();
@@ -179,6 +182,20 @@ pub(crate) fn stream_chunks(
 }
 
 impl Stream {
+    pub(crate) fn nearest_stair(&self, feet: IVec2, stairs: world::Feature) -> Option<IVec2> {
+        let size = rendering::TILE_SIZE as i32;
+        self.loaded
+            .values()
+            .filter_map(|(_, data)| data.stair(stairs).map(|(x, y)| IVec2::new(x, y)))
+            .min_by_key(|p| {
+                (
+                    (p * size + size / 2 - feet).as_i64vec2().length_squared(),
+                    p.x,
+                    p.y,
+                )
+            })
+    }
+
     pub(crate) fn tile(&self, cell: IVec2) -> Option<world::Tile> {
         let side = IVec2::splat(world::SIDE);
         let (_, chunk) = self.loaded.get(&cell.div_euclid(side))?;
@@ -203,7 +220,10 @@ impl Stream {
             for x in lo.x..=hi.x {
                 let key = IVec2::new(x, y);
                 let local = cell - key * side;
-                self.cleared.entry(key).or_default().push(local);
+                self.cleared
+                    .entry((self.layer, key))
+                    .or_default()
+                    .push(local);
                 // A running worker owns a pre-edit snapshot.
                 self.pending.remove(&key);
                 if let Some((_, chunk)) = self.loaded.get_mut(&key) {
@@ -230,7 +250,9 @@ impl Stream {
 
     #[cfg(feature = "debug-tools")]
     pub(crate) fn edits(&self, position: IVec2) -> usize {
-        self.cleared.get(&position).map_or(0, Vec::len)
+        self.cleared
+            .get(&(self.layer, position))
+            .map_or(0, Vec::len)
     }
 
     fn evict(&mut self, commands: &mut Commands, center: IVec2, reset: bool) {
@@ -296,7 +318,11 @@ impl Stream {
         }
         missing.sort_by_key(|p| ((p.as_vec2() + 0.5).distance_squared(focus) * 1000.0) as u32);
         for p in missing.into_iter().take(MAX_PENDING - self.pending.len()) {
-            let cleared = self.cleared.get(&p).cloned().unwrap_or_default();
+            let cleared = self
+                .cleared
+                .get(&(self.layer, p))
+                .cloned()
+                .unwrap_or_default();
             let task = AsyncComputeTaskPool::get()
                 .spawn(async move { prepare(config, p, revision, &cleared) });
             self.pending.insert(p, task);

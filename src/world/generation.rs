@@ -1,6 +1,7 @@
 use super::{
-    CHUNK_LIMIT, Chunk, Feature, GenerationError, OCTAVES, Row, SIDE, STRIDE, Settings, Surface,
-    Terrain, classify, landmarks,
+    CHUNK_LIMIT, Chunk, Feature, GenerationError, Layer, OCTAVES, Row, SIDE, STRIDE, Settings,
+    Surface, Terrain, classify, landmarks,
+    layers::Caverns,
     vegetation::{plant_at, priority},
 };
 use fastnoise_lite::{DomainWarpType, FastNoiseLite, FractalType, NoiseType};
@@ -52,12 +53,24 @@ pub fn generate_with_neighbors(
     x: i32,
     y: i32,
 ) -> Result<(Chunk, impl Fn(i16, i16) -> Terrain), GenerationError> {
+    generate_layer(settings, Layer::Surface, x, y)
+}
+
+/// Generate the active stratum and a wider sampler for water shore distances.
+pub fn generate_layer(
+    settings: &Settings,
+    layer: Layer,
+    x: i32,
+    y: i32,
+) -> Result<(Chunk, impl Fn(i16, i16) -> Terrain + use<>), GenerationError> {
     settings.validate()?;
     let bounds = -CHUNK_LIMIT..=CHUNK_LIMIT;
     if !bounds.contains(&x) || !bounds.contains(&y) {
         return Err(GenerationError::ChunkOutOfRange { x, y });
     }
     let ground = Ground::new(settings);
+    let caves = (layer != Layer::Surface)
+        .then(|| Caverns::new(layer, settings.seed, x, y, |x, y| ground.sample(x, y)));
     let field = |salt, wavelength: f32| {
         let mut noise = FastNoiseLite::with_seed(settings.seed ^ salt);
         noise.set_frequency(Some(wavelength.recip()));
@@ -77,6 +90,14 @@ pub fn generate_with_neighbors(
         };
         for col in 0..STRIDE {
             let x = left + col as i32;
+            if let Some(caves) = &caves {
+                let tile = caves.tile(x, y);
+                row.elevation[col] = tile.elevation;
+                row.terrain[col] = tile.terrain;
+                row.features[col] = tile.feature;
+                row.surface[col].rank = priority(settings.seed, x, y) as u8;
+                continue;
+            }
             (row.elevation[col], row.terrain[col]) = ground.sample(x, y);
             let sample =
                 |field: &FastNoiseLite| (field.get_noise_2d(x as f32, y as f32) * 127.) as i8;
@@ -89,18 +110,31 @@ pub fn generate_with_neighbors(
         }
         rows.push(row);
     }
-    if settings.vegetation > 0.0 {
-        populate_plants(&mut rows, &ground, settings, left, bottom);
-    }
-    landmarks::populate(&mut rows, settings.seed, left, bottom, |x, y| {
-        ground.sample(x, y)
-    });
-    let neighbor = move |dx: i16, dy: i16| {
-        ground
-            .sample(left + 1 + i32::from(dx), bottom + 1 + i32::from(dy))
-            .1
+    let stairs = if let Some(field) = &caves {
+        field.stairs
+    } else {
+        if settings.vegetation > 0.0 {
+            populate_plants(&mut rows, &ground, settings, left, bottom);
+        }
+        landmarks::populate(&mut rows, settings.seed, left, bottom, |x, y| {
+            ground.sample(x, y)
+        })
     };
-    Ok((Chunk { rows }, neighbor))
+    let neighbor = move |dx: i16, dy: i16| {
+        let (x, y) = (left + 1 + i32::from(dx), bottom + 1 + i32::from(dy));
+        match &caves {
+            Some(field) => field.terrain_at(x, y, |x, y| ground.sample(x, y)),
+            None => ground.sample(x, y).1,
+        }
+    };
+    Ok((
+        Chunk {
+            layer,
+            rows,
+            stairs,
+        },
+        neighbor,
+    ))
 }
 
 fn populate_plants(rows: &mut [Row], ground: &Ground, settings: &Settings, left: i32, bottom: i32) {

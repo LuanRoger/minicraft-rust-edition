@@ -327,6 +327,12 @@ pub fn water_image(
     level: f32,
     neighbor: impl Fn(i16, i16) -> Terrain,
 ) -> Option<Image> {
+    let level = match chunk.layer {
+        crate::world::Layer::Iron => 0.43,
+        crate::world::Layer::Gold => 0.49,
+        crate::world::Layer::Surface => level,
+        _ => return None,
+    };
     // Store south-to-north like the packed terrain. The halo supplies the
     // same four depth samples on both sides of every chunk boundary.
     let width = (SIDE + 2) as u32;
@@ -560,6 +566,34 @@ mod tests {
     fn pixel(image: &Image, x: i32, y: i32) -> &[u8] {
         let offset = 4 * ((y + 1) * (SIDE + 2) + x + 1) as usize;
         &image.data.as_ref().unwrap()[offset..offset + 4]
+    }
+
+    #[test]
+    fn cave_depth_ignores_surface_sea_level_and_joins_across_zero() {
+        use crate::world::{Layer, generate_layer};
+        for layer in [Layer::Iron, Layer::Gold] {
+            let build = |x| {
+                let (chunk, sample) = generate_layer(&default(), layer, x, -1).unwrap();
+                let image = water_image(&chunk, 0., sample).unwrap();
+                assert!(
+                    image
+                        .data
+                        .as_ref()
+                        .unwrap()
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .any(|p| p[1] > 0)
+                );
+                image
+            };
+            let (west, east) = (build(-1), build(0));
+            for y in -1..=SIDE {
+                for x in [-1, 0] {
+                    assert_eq!(pixel(&west, SIDE + x, y), pixel(&east, x, y));
+                }
+            }
+        }
     }
 
     #[test]

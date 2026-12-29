@@ -23,8 +23,8 @@ pub(super) struct Art {
     hud: RgbaImage,
     digits: RgbaImage,
     keys: RgbaImage,
-    icons: [RgbaImage; 8],
-    sprites: [Handle<Image>; 8],
+    icons: [RgbaImage; 14],
+    sprites: [Handle<Image>; 14],
 }
 
 fn texture(pixels: RgbaImage) -> Image {
@@ -215,7 +215,7 @@ impl Panel {
         match self {
             Self::Status => (90, 34),
             Self::Belt => (202, 27),
-            Self::Pack => (202, 127),
+            Self::Pack => (202, 141),
             Self::Message => (256, 17),
         }
     }
@@ -235,6 +235,12 @@ pub(super) fn setup(
         art!("item/cactus"),
         art!("item/oxeye_daisy"),
         art!("item/seed"),
+        art!("item/iron_ore"),
+        art!("item/gold_ore"),
+        art!("item/gem"),
+        art!("item/lapis"),
+        art!("item/cloud_ore"),
+        art!("item/obsidian"),
     ];
     let sprites = icons
         .each_ref()
@@ -306,6 +312,7 @@ pub(super) fn pointer(
 
 #[derive(PartialEq)]
 pub(super) struct View {
+    region: (u32, usize),
     stats: [u8; 3],
     bag: Bag,
     message: &'static str,
@@ -314,8 +321,26 @@ pub(super) struct View {
     enabled: bool,
 }
 
+fn bearing(offset: IVec2) -> &'static str {
+    let [x, y] = offset.to_array();
+    if x.abs() > 2 * y.abs() {
+        return if x > 0 { "E" } else { "W" };
+    }
+    if y.abs() > 2 * x.abs() {
+        return if y > 0 { "N" } else { "S" };
+    }
+    match (x.signum(), y.signum()) {
+        (1, 1) => "NE",
+        (1, -1) => "SE",
+        (-1, 1) => "NW",
+        (-1, -1) => "SW",
+        _ => "F",
+    }
+}
+
 pub(super) fn draw(
     game: Res<Game>,
+    (player, stream): (Single<&Player>, Res<Stream>),
     art: Res<Art>,
     grid: crate::rendering::presentation::Grid,
     mut last: Local<Option<View>>,
@@ -328,6 +353,12 @@ pub(super) fn draw(
         "EXHAUSTED"
     } else if !game.notice.is_empty() {
         game.notice
+    } else if let Some(stairs) = game.stairs {
+        if stairs == Feature::StairsUp {
+            "F  CLIMB UP"
+        } else {
+            "F  DESCEND"
+        }
     } else if game.stats.hunger < 10. {
         "HUNGRY"
     } else if game
@@ -341,6 +372,7 @@ pub(super) fn draw(
     };
     let (size, scale) = grid.screen();
     let view = View {
+        region: (stream.revision, stream.loaded.len()),
         stats: [
             game.stats.health,
             (game.stats.stamina / 10.).ceil() as u8,
@@ -367,7 +399,8 @@ pub(super) fn draw(
                 && match kind {
                     Panel::Message => old.message == message && old.bag.open == bag.open,
                     Panel::Status => old.stats == view.stats,
-                    _ => old.bag == *bag,
+                    Panel::Pack => old.bag == *bag && old.region == view.region,
+                    Panel::Belt => old.bag == *bag,
                 }
         }) {
             continue;
@@ -447,6 +480,16 @@ pub(super) fn draw(
                 art.text(&mut out, 96, 9, "E EXIT", DIM);
                 let used = bag.slots.iter().flatten().count();
                 art.text(&mut out, 150, 9, &format!("{used:2}/12"), DIM);
+                let feet = player.feet.round().as_ivec2();
+                for (x, label, stairs) in [
+                    (13, "UP", Feature::StairsUp),
+                    (108, "DOWN", Feature::StairsDown),
+                ] {
+                    if let Some(p) = stream.nearest_stair(feet, stairs) {
+                        let direction = bearing(p - feet.div_euclid(IVec2::splat(TILE)));
+                        art.text(&mut out, x, 123, &format!("{label} {direction}"), GOLD);
+                    }
+                }
                 for i in 0..12 {
                     art.slot(&mut out, kind.slot(i), bag, i);
                 }

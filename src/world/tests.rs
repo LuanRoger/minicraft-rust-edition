@@ -1,6 +1,124 @@
 use super::*;
 
 #[test]
+fn layered_margins_repeat_and_landings_are_reciprocal() {
+    for seed in [42, -317, i32::MIN] {
+        let settings = Settings {
+            seed,
+            ..Default::default()
+        };
+        for (x, y) in [(-1, -1), (0, 0), (-CHUNK_LIMIT, CHUNK_LIMIT - 1)] {
+            let at = |layer, x, y| generate_layer(&settings, layer, x, y).unwrap();
+            let mut previous: Option<Chunk> = None;
+            for layer in Layer::ALL {
+                let (chunk, sample) = at(layer, x, y);
+                let east = at(layer, x + 1, y).0;
+                let north = at(layer, x, y + 1).0;
+                for u in 0..SIDE {
+                    for d in -1..=0 {
+                        assert_eq!(chunk.tile(SIDE + d, u), east.tile(d, u));
+                        assert_eq!(chunk.tile(u, SIDE + d), north.tile(u, d));
+                    }
+                    for d in 0..4 {
+                        assert_eq!(sample((SIDE + d) as i16, u as i16), east.tile(d, u).terrain);
+                        assert_eq!(
+                            sample(u as i16, (SIDE + d) as i16),
+                            north.tile(u, d).terrain
+                        );
+                    }
+                }
+                assert_eq!(chunk, at(layer, x, y).0);
+                for i in 0..SIDE * SIDE {
+                    let tile = chunk.tile(i % SIDE, i / SIDE);
+                    assert_eq!(
+                        tile.feature == Some(Feature::StairsUp),
+                        previous.as_ref().is_some_and(
+                            |p| p.tile(i % SIDE, i / SIDE).feature == Some(Feature::StairsDown)
+                        )
+                    );
+                    if let Some(f @ (Feature::StairsDown | Feature::StairsUp)) = tile.feature {
+                        assert!(layer.travel(f).is_some());
+                        assert_eq!(
+                            chunk.stair(f),
+                            Some((x * SIDE + i % SIDE, y * SIDE + i / SIDE))
+                        );
+                    }
+                }
+                previous = Some(chunk);
+            }
+        }
+    }
+}
+
+#[test]
+fn every_flight_has_a_dry_route_across_signed_regions() {
+    use std::collections::{HashSet, VecDeque};
+    for seed in [42, 0, -9401] {
+        for layer in Layer::ALL.into_iter().filter(|l| *l != Layer::Surface) {
+            let mut open = HashSet::new();
+            let mut flights = Vec::new();
+            let mut deposits = 0;
+            let mut pools = 0;
+            for y in -1..=1 {
+                for x in -1..=1 {
+                    let chunk = generate_layer(
+                        &Settings {
+                            seed,
+                            ..Default::default()
+                        },
+                        layer,
+                        x,
+                        y,
+                    )
+                    .unwrap()
+                    .0;
+                    for i in 0..SIDE * SIDE {
+                        let p = (x * SIDE + i % SIDE, y * SIDE + i / SIDE);
+                        let tile = chunk.tile(i % SIDE, i / SIDE);
+                        if tile.terrain != layer.floor() {
+                            pools += usize::from(matches!(
+                                tile.terrain,
+                                Terrain::Lava | Terrain::ShallowWater | Terrain::DeepWater
+                            ));
+                            continue;
+                        }
+                        match tile.feature {
+                            Some(Feature::StairsUp | Feature::StairsDown) => flights.push(p),
+                            Some(_) => {
+                                deposits += 1;
+                                continue;
+                            }
+                            None => (),
+                        }
+                        open.insert(p);
+                    }
+                }
+            }
+            assert!(deposits > 30 && (layer == Layer::Sky || pools > 100));
+            assert!(flights.len() >= 2);
+            let mut queue = VecDeque::from([flights[0]]);
+            let total = open.len();
+            while let Some((x, y)) = queue.pop_front() {
+                for p in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+                    if open.remove(&p) {
+                        queue.push_back(p);
+                    }
+                }
+            }
+            assert!(
+                flights.iter().all(|p| !open.contains(p)),
+                "{seed} {layer:?}"
+            );
+            assert!(
+                open.len() * 100 < total * 5,
+                "{layer:?}: {} / {total} disconnected",
+                open.len()
+            );
+        }
+    }
+}
+
+#[test]
 fn surface_fields_agree_on_signed_margins_and_change_with_seed() {
     let settings = Settings::default();
     let west = generate(&settings, -1, -1).unwrap();

@@ -55,7 +55,8 @@ impl ParticleEmission {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Site {
-    dust: bool,
+    // Select the low spawn height for dust and sparks.
+    low: bool,
     tile: IVec2,
     id: u64,
     style: usize,
@@ -143,7 +144,15 @@ impl Sites {
                     _ => (0., 0., 0),
                 };
                 surface.extend([1 + tile.terrain as u8, height as u8, radius as u8, profile]);
-                if !matches!(tile.terrain, Terrain::Grass | Terrain::Sand) {
+                if !matches!(
+                    tile.terrain,
+                    Terrain::Grass
+                        | Terrain::Sand
+                        | Terrain::Dirt
+                        | Terrain::Ash
+                        | Terrain::Obsidian
+                        | Terrain::Lava
+                ) {
                     continue;
                 }
                 let global = position * SIDE + IVec2::new(x, y);
@@ -154,7 +163,8 @@ impl Sites {
                     let slot = &mut selected[cell * STYLES + style];
                     if slot.is_none_or(|s| id < s.id) {
                         *slot = Some(Site {
-                            dust: style == 1 && tile.terrain == Terrain::Sand,
+                            low: tile.terrain == Terrain::Lava
+                                || (style == 1 && tile.terrain != Terrain::Grass),
                             tile: global,
                             id,
                             style,
@@ -164,7 +174,15 @@ impl Sites {
                 if matches!(plant, Some(Plant::Oak | Plant::Birch | Plant::Spruce)) {
                     consider(0);
                 }
-                if plant.is_some() || tile.terrain == Terrain::Sand {
+                if tile.terrain == Terrain::Lava {
+                    consider(2);
+                }
+                if plant.is_some()
+                    || matches!(
+                        tile.terrain,
+                        Terrain::Sand | Terrain::Dirt | Terrain::Ash | Terrain::Obsidian
+                    )
+                {
                     consider(1);
                 }
                 if matches!(tile.terrain, Terrain::Grass | Terrain::Sand)
@@ -298,7 +316,7 @@ impl Pages {
                 .take_while(|(_, s)| s.phase() == phase)
             {
                 let sample = (mix(site.id ^ u64::from(tick) ^ 0x85ebca6b) >> 40) as f32 / 16777216.;
-                let chance = if site.dust {
+                let chance = if site.low && site.style == 1 {
                     0.04 + 0.25 * day
                 } else {
                     chances[site.style]
@@ -403,7 +421,8 @@ impl Table {
                 bytes.extend(site.id.to_le_bytes());
                 let height = match site.style {
                     0 => TREE_HEIGHT,
-                    1 if site.dust => 4.,
+                    1 if site.low => 4.,
+                    2 if site.low => 2.,
                     _ => 12.,
                 };
                 bytes.extend(height.to_le_bytes());
