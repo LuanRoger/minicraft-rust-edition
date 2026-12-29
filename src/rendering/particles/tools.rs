@@ -174,7 +174,7 @@ fn panel(
                         ui.selectable_value(&mut settings.animation_hz, hz, label);
                     }
                 });
-            for (i, name) in ["Leaves", "Pollen and dust", "Fireflies", "Rain and impacts"]
+            for (i, name) in ["Leaves", "Pollen and dust", "Fireflies and embers", "Rain and impacts"]
                 .into_iter()
                 .enumerate()
             {

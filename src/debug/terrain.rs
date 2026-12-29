@@ -62,6 +62,22 @@ pub(super) fn panel(
                 player.toggle_scout();
             }
             ui.label(format!("Active seed: {}", config.settings.seed));
+            ui.label(format!(
+                "Layer: {:?} · revision {}",
+                stream.layer, stream.revision
+            ));
+            ui.horizontal_wrapped(|ui| {
+                for layer in crate::world::Layer::ALL {
+                    if ui
+                        .selectable_label(config.layer == layer, format!("{layer:?}"))
+                        .clicked()
+                        && config.layer != layer
+                    {
+                        config.layer = layer;
+                    }
+                }
+            });
+            ui.small("F on stairs · white descends, cyan climbs");
             if let Some(size) = view.physical_target_size() {
                 let first = crate::rendering::presentation::view_origin(pos, size);
                 let last = first + size.as_ivec2() - 1;
@@ -127,6 +143,7 @@ pub(super) fn panel(
                 .add_enabled(validation.is_ok(), egui::Button::new("Regenerate"))
                 .clicked()
             {
+                draft.layer = config.layer;
                 *config = *draft;
             }
             ui.separator();

@@ -90,6 +90,11 @@ fn spawn(style: u32, site: Site, tick: u32) -> Particle {
         p.lifetime = 5.0 + 9.0 * random(seed, 4u);
         p.size = 2.0;
         p.color = vec4(0.05, 0.85, 0.9, 1.0);
+        if site.height < 3.0 {
+            p.color = vec4(1.0, 0.22, 0.018, 1.0);
+            p.lifetime = 1.4 + random(seed, 4u) * 1.5;
+            p.size = 1.0;
+        }
     }
     return p;
 }
@@ -185,6 +190,7 @@ fn integrate(p: ptr<function, Particle>, style: u32, rain: bool, step: u32) {
         goal = flow * 0.14 + vec2(cos(turn), sin(turn)) * 4.0 + (home - (*p).position) * 0.55;
         drag = 2.6;
         (*p).vertical_velocity = 10.0 + 3.0 * sin(turn) - (*p).height;
+        if (*p).color.r > 0.9 { (*p).vertical_velocity = 9.0; }
         (*p).color.a = input.steps[step].night;
     }
     (*p).velocity += (goal - (*p).velocity) * (1.0 - exp(-drag * DT));

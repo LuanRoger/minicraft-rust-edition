@@ -241,6 +241,9 @@ pub(super) fn build_tileset() -> Result<(Image, Image)> {
         data.extend(layer.into_raw());
     }
     let floor = sheet!("wood_floor", 16, 16);
+    let ash = sheet!("ashed_dirt", 16, 16);
+    let obsidian = sheet!("obsidian_floor", 16, 16);
+    let cloud = sheet!("cloud", 16, 16);
     let chest = image::load_from_memory(include_bytes!(
         "../../resources/assets/textures/entity/chest.png"
     ))?
@@ -255,12 +258,38 @@ pub(super) fn build_tileset() -> Result<(Image, Image)> {
         (Feature::RuinFloor, floor.clone(), &floor, 0.),
         (Feature::RuinWall, sheet!("wood_wall", 16, 16), &floor, 16.),
         (Feature::Chest, chest, &floor, 8.),
+        (Feature::StairsUp, sheet!("stairs_up", 16, 16), &dirt, 5.),
+        (Feature::IronOre, sheet!("iron_ore", 16, 16), &dirt, 8.),
+        (Feature::GoldOre, sheet!("gold_ore", 16, 16), &dirt, 8.),
+        (Feature::GemOre, sheet!("gem_ore", 16, 16), &ash, 8.),
+        (Feature::LapisOre, sheet!("lapis_ore", 16, 16), &dirt, 8.),
+        (Feature::CloudOre, sheet!("cloud_ore", 16, 16), &cloud, 8.),
+        (
+            Feature::ObsidianOre,
+            sheet!("obsidian", 16, 16),
+            &obsidian,
+            8.,
+        ),
     ] {
         let first = feature_layer(feature);
         debug_assert_eq!(data.len(), first as usize * layer_bytes);
         relief.landmark(first, &sprite, height);
         data.extend(layers(&sprite, ground));
     }
+    for sheet in [
+        &dirt,
+        &ash,
+        &obsidian,
+        &sheet!("cloud_background", 16, 16),
+        &cloud,
+    ] {
+        data.extend(layers(sheet, &dirt));
+    }
+    data.extend(composite(&sheet!("cloud_border", 24, 24), &cloud, true));
+    data.extend(layers(&sheet!("cloud_corner", 16, 16), &cloud));
+    data.extend(layers(&sheet!("lava", 16, 128), &ash));
+    data.extend(composite(&sheet!("lava_border", 24, 24), &ash, true));
+    debug_assert_eq!(data.len(), ATLAS_LAYERS as usize * layer_bytes);
     let image = Image::new(
         Extent3d {
             width: HALF,

@@ -6,6 +6,7 @@ mod items;
 mod tests;
 
 use super::*;
+use crate::world::Layer;
 use crate::{
     lighting::Weather,
     streaming::{self, WorldConfig},
@@ -124,6 +125,12 @@ impl Target {
     fn at(stream: &Stream, cell: IVec2) -> Option<Self> {
         let tile = stream.tile(cell)?;
         let (loot, tool, hits) = match tile.feature {
+            Some(Feature::IronOre) => (Item::Iron, Some(Item::Pick), 2),
+            Some(Feature::GoldOre) => (Item::Gold, Some(Item::Pick), 2),
+            Some(Feature::GemOre) => (Item::Gem, Some(Item::Pick), 3),
+            Some(Feature::LapisOre) => (Item::Lapis, Some(Item::Pick), 2),
+            Some(Feature::CloudOre) => (Item::Cloud, Some(Item::Pick), 2),
+            Some(Feature::ObsidianOre) => (Item::Obsidian, Some(Item::Pick), 3),
             Some(Feature::Plant(Plant::Oak | Plant::Birch | Plant::Spruce)) => {
                 (Item::Wood, Some(Item::Axe), 3)
             }
@@ -170,6 +177,9 @@ pub(crate) struct Game {
     pub(crate) stats: Vitals,
     pub(crate) bag: Bag,
     pub(crate) drops: Vec<Drop>,
+    layer: Layer,
+    inactive: [Vec<Drop>; Layer::ALL.len()],
+    stairs: Option<Feature>,
     target: Option<Target>,
     hits: u8,
     cooldown: f32,
@@ -188,6 +198,9 @@ impl Default for Game {
             stats: default(),
             bag: default(),
             drops: Vec::new(),
+            layer: default(),
+            inactive: default(),
+            stairs: None,
             target: None,
             hits: 0,
             cooldown: 0.,
@@ -200,6 +213,25 @@ impl Default for Game {
 }
 
 impl Game {
+    fn enter(&mut self, layer: Layer) {
+        self.inactive[self.layer as usize] = std::mem::take(&mut self.drops);
+        self.drops = std::mem::take(&mut self.inactive[layer as usize]);
+        self.layer = layer;
+        self.fx = default();
+        self.stairs = None;
+        self.target = None;
+        self.hits = 0;
+        self.cooldown = 0.;
+        self.say(match layer {
+            Layer::Sky => "SKY",
+            Layer::Surface => "SURFACE",
+            Layer::Iron => "IRON CAVES",
+            Layer::Gold => "GOLD GROTTO",
+            Layer::Lava => "LAVA DEPTHS",
+            Layer::Dungeon => "OBSIDIAN DUNGEON",
+        });
+    }
+
     const INTRO: &'static str = "WASD MOVE  1-6 ITEM  SPACE USE";
     pub(super) fn speed(&self, swimming: bool, keys: &ButtonInput<KeyCode>) -> f64 {
         if !self.enabled {
@@ -385,6 +417,12 @@ impl Game {
                     Item::Seeds => "+ SEEDS",
                     Item::Flower => "+ FLOWER",
                     Item::Cactus => "+ CACTUS",
+                    Item::Iron => "+ IRON ORE",
+                    Item::Gold => "+ GOLD ORE",
+                    Item::Gem => "+ GEM",
+                    Item::Lapis => "+ LAPIS",
+                    Item::Cloud => "+ CLOUD ORE",
+                    Item::Obsidian => "+ OBSIDIAN",
                 });
             }
             full |= drop.stack.count > 0;
@@ -419,6 +457,9 @@ fn play(
             ..default()
         };
     }
+    if game.layer != stream.layer {
+        game.enter(stream.layer);
+    }
     let dt = time.delta_secs();
     game.fx.age(dt);
     game.cooldown -= dt;
@@ -435,6 +476,7 @@ fn play(
         }
         return;
     }
+    game.stairs = None;
     if game.blocked
         || config.elevation_view
         || player.facing == IVec2::ZERO
@@ -448,6 +490,7 @@ fn play(
     let Some(tile) = tile_at(&stream, feet) else {
         return;
     };
+    game.stairs = tile.feature.filter(|&f| stream.layer.travel(f).is_some());
     let target = (!game.bag.open
         && !player.swimming
         && game.bag.held().is_none_or(|s| s.item != Item::Apple))
@@ -465,6 +508,13 @@ fn play(
     if !game.bag.open {
         let running = player.walking && keys.pressed(KeyCode::ShiftLeft);
         game.stats.update(dt, player.swimming, running);
+        if tile.terrain == Terrain::Lava && dt > 0. {
+            if game.stats.injury <= 0. {
+                game.fx.burst(feet, [255, 105, 30], 10);
+                game.say("LAVA");
+            }
+            game.stats.damage();
+        }
         game.fx.step(&player, tile, &weather);
         game.collect(feet, dt);
     }

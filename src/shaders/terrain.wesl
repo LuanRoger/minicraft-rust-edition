@@ -1,6 +1,7 @@
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
 import package::shaders::lighting::gust::plant_pixel;
-import package::shaders::lighting::{ground_normal, light_texel, local_emission, lantern_frame, WIND, AIR, CONTACT, gi_preview};
+import package::shaders::lighting::{ground_normal, light_texel, local_emission, lantern_frame, WIND, SOIL, AIR, CONTACT, ENVIRONMENT, gi_preview};
+import package::shaders::lighting::clouds::value_noise;
 import package::shaders::lighting::soil::shade_soil;
 import package::shaders::lighting::mist::mist;
 
@@ -87,11 +88,33 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
         layer = 13u + (tile.r - 73u) % 4u;
     }
     var albedo = textureLoad(atlas, pixel, layer, 0);
+    let env = light_texel(ENVIRONMENT);
+    if (layer >= 191u && layer < 195u) || (layer >= 199u && layer < 208u && albedo.a == 0.0) {
+        let p = floor((world - env.xy) * 0.5) / 32.0;
+        let haze = value_noise(p) * 0.68 + value_noise(p * 2.0) * 0.32;
+        let bank = floor(smoothstep(0.42, 0.81, haze) * 5.0) / 5.0;
+        let sky = mix(light_texel(10).rgb, light_texel(11).rgb, 0.4 + 0.5 * bank);
+        return vec4(sky * vec3(0.36,0.68,1.0) * (0.52 + 0.66 * bank), 1.0);
+    }
+    if layer >= 195u && layer < 199u && albedo.r > 0.75 && (tile.b >> 8u) < 169u {
+        albedo = vec4(0.54,0.54,0.54,1.0);
+    }
+    if layer >= 212u && albedo.a > 0.0 && !gi_preview() {
+        let frame = (u32(env.z * 6.0) + (tile.b >> 8u)) % 8u;
+        let q = (pos.x / 8u % 2u) + 2u * (pos.y / 8u % 2u);
+        let molten = textureLoad(atlas, pixel, 212u + frame * 4u + q, 0).rgb;
+        let p = floor((world + light_texel(SOIL).zw) / 2.0) / 16.0;
+        let flow = 0.72 * value_noise(p + vec2(env.z * 0.13, -env.z * 0.17))
+            + 0.28 * value_noise(p * 4.0 - vec2(env.z * 0.26,env.z * 0.33));
+        let heat = floor(flow * 6.0) / 6.0;
+        return vec4(molten * vec3(1.35 + heat, 0.53, 0.4)
+            + vec3(1.15, 0.49, 0.014) * heat * heat + vec3(1.9,0.79,0.14) * step(0.2, molten.g), 1.0);
+    }
     if contact.w == 1.0 && contact.z > 1.0 && material.a > 0.0 && distance(world, contact.xy) < 8.0 {
         albedo = vec4(mix(albedo.rgb, vec3(1.0, 0.86, 0.55), 0.38), albedo.a);
     }
     // Plant layers start at 73; leave their baked outlines and flowers intact.
-    if tile.r < 73u {
+    if tile.r < 73u && env.w == 1.0 {
         let code = select(tile.b & ~15u, tile.b, light_texel(AIR).w > 0.0);
         albedo = vec4(ground_art(albedo.rgb, tile.r, pos % 16u, code), albedo.a);
     }
@@ -123,10 +146,34 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     // Stairs, ruins and chests keep their original neutral material.
     if layer >= 135u { id = 0u; }
     var color = shade_soil(albedo.rgb, normal, receiver, local_emission(world), id, tile.a);
+    let corners = vec4<f32>((vec4(tile.a) >> vec4(8u,10u,12u,14u)) & vec4(3u)) / 3.0;
+    let edges = mix(corners.xz,corners.yw,f.x);
+    let cover = mix(edges.x,edges.y,f.y);
+    if env.w >= 2.0 && !gi_preview() && light_texel(10).w == 0.0 && light_texel(9).w == 0.0 {
+        let heat = vec4<f32>((vec4(tile.b) >> vec4(0u,2u,4u,6u)) & vec4(3u)) / 3.0;
+        let sides = mix(heat.xz,heat.yw,f.x);
+        let glow = mix(sides.x,sides.y,f.y);
+        let strata = value_noise((world + light_texel(SOIL).zw) / 32.0);
+        color *= 0.75 + 0.48 * strata;
+        if layer >= 34u && layer < 51u {
+            let cold = select(vec3(0.56,0.56,0.68),vec3(0.48,0.55,0.48),env.w == 3.0);
+            let hot = select(vec3(0.46,0.32,0.33),vec3(0.41,0.28,0.51),env.w == 5.0);
+            color *= select(cold,hot,env.w >= 4.0) * (1.35 - cover * 0.68);
+        } else if layer >= 155u && layer < 179u {
+            color += albedo.rgb * select(0.31, 0.62, layer >= 175u);
+        } else if layer >= 179u && layer < 191u {
+            color *= 1.35 * (1.0 - 0.83 * cover);
+        } else if (layer >= 135u && layer < 139u) || (layer >= 151u && layer < 155u) {
+            color += albedo.rgb * 0.56;
+        }
+        color += vec3(0.65,0.105,0.009) * glow * (0.46 + strata) * (albedo.rgb + 0.19);
+    }
+    if env.w == 0.0 {
+        color *= vec3(0.8,0.96,1.16);
+        if layer >= 171u && layer < 175u { color += albedo.rgb * vec3(0.05,0.18,0.32); }
+    }
     if options.y == 0.0 && light_texel(10).w == 0.0 && light_texel(9).w == 0.0 && light_texel(6).w == 0.0 && !gi_preview() {
         color = lantern_frame(world, color);
     }
-    let corners = vec4<f32>((vec4(tile.a) >> vec4(8u,10u,12u,14u)) & vec4(3u)) / 3.0;
-    let edges = mix(corners.xz,corners.yw,f.x);
-    return vec4<f32>(mist(color, receiver, mix(edges.x,edges.y,f.y)), albedo.a);
+    return vec4<f32>(mist(color, receiver, cover), albedo.a);
 }

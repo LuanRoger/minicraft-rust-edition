@@ -35,7 +35,7 @@ impl Effects {
         }
     }
 
-    fn burst(&mut self, pos: IVec2, rgb: [u8; 3], count: usize) {
+    pub(super) fn burst(&mut self, pos: IVec2, rgb: [u8; 3], count: usize) {
         let [r, g, b] = rgb;
         for i in 0..count.min(64 - self.chips.len()) {
             let v = Vec2::from_angle(2.4 * i as f32 + pos.x.rem_euclid(11) as f32);
@@ -57,6 +57,11 @@ impl Effects {
         let color = match target.loot {
             Item::Wood => [252, 184, 96],
             Item::Stone => [197, 190, 206],
+            Item::Iron => [235, 169, 107],
+            Item::Gold => [255, 209, 45],
+            Item::Lapis => [65, 152, 253],
+            Item::Gem | Item::Obsidian => [219, 97, 255],
+            Item::Cloud => [231, 249, 255],
             _ => [154, 226, 74],
         };
         self.burst(target.cell * TILE + 8, color, if done { 12 } else { 5 });
@@ -94,7 +99,16 @@ impl Effects {
             );
             self.burst(pos, [136, 226, 255], if crossing { 10 } else { 4 });
         } else {
-            let color = if weather.wet_ground(tile.terrain == Terrain::Sand) {
+            let color = if tile.terrain == Terrain::Lava {
+                [255, 119, 29]
+            } else if tile.terrain == Terrain::Cloud {
+                [229, 246, 255]
+            } else if matches!(
+                tile.terrain,
+                Terrain::Dirt | Terrain::Ash | Terrain::Obsidian
+            ) {
+                [153, 128, 115]
+            } else if weather.wet_ground(tile.terrain == Terrain::Sand) {
                 [132, 195, 219]
             } else if tile.terrain == Terrain::Sand {
                 [255, 222, 148]

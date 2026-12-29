@@ -77,6 +77,45 @@ fn streaming_crossings() {
 }
 
 #[test]
+fn layers_cancel_pending_work_and_restore_only_their_own_edits() {
+    use world::{Layer, Terrain};
+    let (mut app, _) = streaming_app();
+    let switch = |app: &mut App, layer| {
+        app.world_mut().resource_mut::<WorldConfig>().layer = layer;
+        update_until(app, assets_settled);
+        let s = app.world().resource::<Stream>();
+        assert!(s.loaded.values().all(|(_, c)| c.layer == layer));
+    };
+    switch(&mut app, Layer::Iron);
+    let s = app.world().resource::<Stream>();
+    let gold = world::generate_layer(&default(), Layer::Gold, 0, 0)
+        .unwrap()
+        .0;
+    let p = (0..SIDE * SIDE)
+        .map(|i| IVec2::new(i % SIDE, i / SIDE))
+        .find(|&p| {
+            [s.tile(p).unwrap(), gold.tile(p.x, p.y)]
+                .iter()
+                .all(|t| t.terrain == Terrain::Rock && t.feature.is_none())
+        })
+        .unwrap();
+    assert!(app.world_mut().resource_mut::<Stream>().harvest(p));
+    for _ in 0..3 {
+        app.world_mut().resource_mut::<WorldConfig>().layer = Layer::Lava;
+        app.update();
+        switch(&mut app, Layer::Gold);
+        assert_eq!(
+            app.world().resource::<Stream>().tile(p).unwrap().terrain,
+            Terrain::Rock
+        );
+        switch(&mut app, Layer::Iron);
+        let s = app.world().resource::<Stream>();
+        assert_eq!(s.tile(p).unwrap().terrain, Terrain::Dirt);
+        assert_eq!(s.cleared.values().flatten().count(), s.cleared.len());
+    }
+}
+
+#[test]
 fn edits_update_live_assets_halos_and_survive_eviction() {
     let (mut app, camera) = streaming_app();
     app.init_resource::<rendering::ParticleEmission>()
@@ -250,6 +289,7 @@ fn crossing_zero_unloads_chunks_and_regeneration_rejects_old_results() {
     *app.world_mut().resource_mut::<WorldConfig>() = WorldConfig {
         settings,
         elevation_view: true,
+        ..default()
     };
     app.update();
     let stream = app.world().resource::<Stream>();
@@ -341,6 +381,7 @@ fn water_uses_the_chunk_mesh_and_is_released_on_dry_or_elevation_regeneration() 
                 ..default()
             },
             elevation_view,
+            ..default()
         };
         update_until(&mut app, assets_settled);
         let world = app.world();

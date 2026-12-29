@@ -44,6 +44,7 @@ fn fallback_and_region_changes_control_texture_and_scene_lifetimes() {
     assert_eq!(empty.size, UVec2::new(264, 184));
     assert_eq!(empty.params.origin.x, -132);
     let mut shore = Shore {
+        lava: Vec::new(),
         chunk: IVec2::new(-1, 0),
         wet: [0; WORDS],
         objects: vec![Proxy {

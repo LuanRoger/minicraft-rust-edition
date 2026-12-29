@@ -13,7 +13,7 @@ fn regions(first: i32, size: i32, reach: i32) -> RangeInclusive<i32> {
     (first + INSET - reach).div_euclid(size)..=(last - INSET + reach).div_euclid(size)
 }
 
-fn candidate(seed: i32, rx: i32, ry: i32, size: i32) -> (i32, i32) {
+pub(super) fn candidate(seed: i32, rx: i32, ry: i32, size: i32) -> (i32, i32) {
     let rank = priority(seed, rx, ry);
     let width = (size - 2 * INSET) as u32;
     (
@@ -28,7 +28,7 @@ pub(super) fn populate(
     left: i32,
     bottom: i32,
     ground: impl Fn(i32, i32) -> (f32, Terrain),
-) {
+) -> [Option<(i32, i32)>; 2] {
     let index = |x: i32, y: i32| ((x - left) as usize, (y - bottom) as usize);
     let sample = |rows: &[Row], x, y| {
         let (col, row) = index(x, y);
@@ -47,13 +47,21 @@ pub(super) fn populate(
             }
         }
     };
-    for ry in regions(bottom, SIDE, 0) {
-        for rx in regions(left, SIDE, 0) {
-            if let Some((x, y)) = stairs(seed, rx, ry, |x, y| sample(rows, x, y)) {
-                stamp(rows, x, y, Some(Feature::StairsDown));
-                for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-                    stamp(rows, x + dx, y + dy, None);
-                }
+    // Stairs are inset by 12 tiles; their clearing never reaches a halo.
+    let stairs = entrances(
+        seed,
+        (left + 1).div_euclid(SIDE),
+        (bottom + 1).div_euclid(SIDE),
+        |x, y| sample(rows, x, y),
+    );
+    for (pos, feature) in stairs
+        .into_iter()
+        .zip([Feature::StairsUp, Feature::StairsDown])
+    {
+        if let Some((x, y)) = pos {
+            stamp(rows, x, y, Some(feature));
+            for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                stamp(rows, x + dx, y + dy, None);
             }
         }
     }
@@ -89,6 +97,18 @@ pub(super) fn populate(
             }
         }
     }
+    stairs
+}
+
+pub(super) fn entrances(
+    seed: i32,
+    rx: i32,
+    ry: i32,
+    sample: impl Fn(i32, i32) -> (f32, Terrain),
+) -> [Option<(i32, i32)>; 2] {
+    let down = stairs(seed, rx, ry, &sample, None);
+    let up = stairs(seed ^ 0x51f0, rx, ry, sample, down);
+    [up, down]
 }
 
 fn stairs(
@@ -96,11 +116,15 @@ fn stairs(
     rx: i32,
     ry: i32,
     sample: impl Fn(i32, i32) -> (f32, Terrain),
+    avoid: Option<(i32, i32)>,
 ) -> Option<(i32, i32)> {
     let mut fallback = None;
     let mut highest = f32::NEG_INFINITY;
     for attempt in 0i32..16 {
         let (x, y) = candidate(seed ^ 0x7161 ^ attempt, rx, ry, SIDE);
+        if avoid.is_some_and(|(a, b)| (x - a).abs().max((y - b).abs()) < 10) {
+            continue;
+        }
         let (height, terrain) = sample(x, y);
         if terrain != Terrain::Rock && (terrain != Terrain::Grass || height <= highest) {
             continue;
@@ -165,10 +189,14 @@ fn village(
                 for sx in
                     (x - reach + INSET).div_euclid(SIDE)..=(x + reach - INSET).div_euclid(SIDE)
                 {
-                    if let Some((sx, sy)) = stairs(seed, sx, sy, &sample)
-                        && houses.into_iter().flatten().any(|house| {
-                            (sx - house.x).abs() <= HOUSE_BUFFER
-                                && (sy - house.y).abs() <= HOUSE_BUFFER
+                    if entrances(seed, sx, sy, &sample)
+                        .into_iter()
+                        .flatten()
+                        .any(|(sx, sy)| {
+                            houses.into_iter().flatten().any(|house| {
+                                (sx - house.x).abs() <= HOUSE_BUFFER
+                                    && (sy - house.y).abs() <= HOUSE_BUFFER
+                            })
                         })
                     {
                         return true;

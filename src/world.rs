@@ -1,10 +1,12 @@
 mod generation;
 mod landmarks;
+mod layers;
 #[cfg(test)]
 mod tests;
 mod vegetation;
 
-pub use generation::{generate, generate_with_neighbors};
+pub use generation::{generate, generate_layer, generate_with_neighbors};
+pub use layers::Layer;
 use std::{fmt, ops::RangeInclusive};
 
 pub const SIDE: i32 = 64;
@@ -117,6 +119,12 @@ pub enum Terrain {
     Sand,
     Grass,
     Rock,
+    Dirt,
+    Ash,
+    Obsidian,
+    Lava,
+    Cloud,
+    Void,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -130,11 +138,18 @@ pub enum Plant {
     Cactus,
 }
 
-/// A surface occupant, independent of the underlying terrain and elevation.
+/// An occupant, independent of the underlying terrain and elevation.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Feature {
     Plant(Plant),
     StairsDown,
+    StairsUp,
+    IronOre,
+    GoldOre,
+    GemOre,
+    LapisOre,
+    CloudOre,
+    ObsidianOre,
     RuinFloor,
     RuinWall,
     Chest,
@@ -178,18 +193,37 @@ pub struct Surface {
 
 #[derive(Debug, PartialEq)]
 pub struct Chunk {
+    pub layer: Layer,
+    stairs: [Option<(i32, i32)>; 2],
     rows: Vec<Row>,
 }
 
 impl Chunk {
-    /// Remove a surface resource, preserving elevation and the original soil fields.
+    /// Global tile coordinates. Neither kind of staircase can be mined.
+    pub fn stair(&self, feature: Feature) -> Option<(i32, i32)> {
+        match feature {
+            Feature::StairsUp => self.stairs[0],
+            Feature::StairsDown => self.stairs[1],
+            _ => None,
+        }
+    }
+
+    /// Remove a resource, preserving elevation and the original soil fields.
     /// Applies equally to a cell and its copies in neighboring margins.
     pub fn clear_resource(&mut self, x: i32, y: i32) -> bool {
         let row = &mut self.rows[(y + 1) as usize];
         let col = (x + 1) as usize;
         match row.features[col] {
-            Some(Feature::Plant(_)) => row.features[col] = None,
-            None if row.terrain[col] == Terrain::Rock => row.terrain[col] = Terrain::Grass,
+            Some(
+                Feature::Plant(_)
+                | Feature::IronOre
+                | Feature::GoldOre
+                | Feature::GemOre
+                | Feature::LapisOre
+                | Feature::CloudOre
+                | Feature::ObsidianOre,
+            ) => row.features[col] = None,
+            None if row.terrain[col] == Terrain::Rock => row.terrain[col] = self.layer.floor(),
             _ => return false,
         }
         true

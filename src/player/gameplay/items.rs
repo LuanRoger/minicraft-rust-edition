@@ -15,12 +15,19 @@ pub(crate) enum Item {
     Cactus,
     Flower,
     Seeds,
+    Iron,
+    Gold,
+    Gem,
+    Lapis,
+    Cloud,
+    Obsidian,
 }
 
 impl Item {
     pub(super) fn name(self) -> &'static str {
         [
-            "AXE", "PICKAXE", "APPLE", "WOOD", "STONE", "CACTUS", "FLOWER", "SEEDS",
+            "AXE", "PICKAXE", "APPLE", "WOOD", "STONE", "CACTUS", "FLOWER", "SEEDS", "IRON ORE",
+            "GOLD ORE", "GEM", "LAPIS", "SKY ORE", "OBSIDIAN",
         ][self as usize]
     }
 

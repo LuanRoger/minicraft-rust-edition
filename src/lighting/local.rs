@@ -116,7 +116,14 @@ fn player_light(
     player: Single<(&Visibility, &mut LocalLight), With<crate::player::Player>>,
 ) {
     let (visibility, mut light) = player.into_inner();
-    light.intensity = 1.45 * (1. - super::smoothstep(-0.23, 0.12, sky.sun.direction.z));
+    (light.radius, light.intensity) = if sky.layer.underground() {
+        (126., 2.35)
+    } else {
+        (
+            65.,
+            1.45 * (1. - super::smoothstep(-0.23, 0.12, sky.sun.direction.z)),
+        )
+    };
     light.enabled = *visibility != Visibility::Hidden && light.intensity > 0.;
 }
 
@@ -214,6 +221,29 @@ pub(super) fn gather(
                 entity.to_bits(),
                 transform.translation().truncate(),
                 *light,
+                1.,
+            );
+        }
+    }
+    let lava_radius = 76.;
+    let lava_margin = lava_radius * settings.radius + reach;
+    for shore in shores
+        .iter()
+        .filter(|s| s.nearby(center, half + lava_margin))
+    {
+        for xy in shore.lava_sources() {
+            consider(
+                0,
+                xy,
+                LocalLight {
+                    height: 17.,
+                    color: LinearRgba::rgb(1., 0.19, 0.025),
+                    intensity: 2.,
+                    radius: lava_radius,
+                    enabled: true,
+                    casts_shadows: true,
+                    core: 0.,
+                },
                 1.,
             );
         }

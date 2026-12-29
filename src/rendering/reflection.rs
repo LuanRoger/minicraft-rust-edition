@@ -101,6 +101,7 @@ enum Kind {
 pub struct Shore {
     chunk: IVec2,
     objects: Vec<Proxy>,
+    lava: Vec<[u8; 2]>,
     // Chunk-local, so rebasing only moves the chunk origin.
     wet: [u32; WORDS],
 }
@@ -111,6 +112,12 @@ pub(crate) enum BlockerKind {
 }
 
 impl Shore {
+    pub(crate) fn lava_sources(&self) -> impl Iterator<Item = Vec2> + '_ {
+        self.lava.iter().map(|&[x, y]| {
+            (self.chunk * SIDE + IVec2::new(x.into(), y.into())).as_vec2() * 16. + 8.
+        })
+    }
+
     pub(crate) fn nearby(&self, center: Vec2, radius: Vec2) -> bool {
         let half = super::CHUNK_SIZE / 2.;
         let delta = (self.chunk.as_vec2() * super::CHUNK_SIZE + half - center).abs();
@@ -147,9 +154,11 @@ impl Shore {
     pub fn new(data: &Chunk, chunk: IVec2) -> Self {
         let mut shore = Self {
             chunk,
+            lava: Vec::new(),
             objects: Vec::new(),
             wet: [0; WORDS],
         };
+        let mut lit = [false; (SIDE * SIDE / 16) as usize];
         for y in 0..SIDE {
             for x in 0..SIDE {
                 let tile = data.tile(x, y);
@@ -160,6 +169,14 @@ impl Shore {
                 };
                 let mut edges = 0;
                 let kind = match (tile.terrain, tile.plant()) {
+                    (Terrain::Lava, _) => {
+                        let group = ((y / 4) * (SIDE / 4) + x / 4) as usize;
+                        if !lit[group] && adjacent(|t| t != Terrain::Lava) {
+                            lit[group] = true;
+                            shore.lava.push([x as u8, y as u8]);
+                        }
+                        continue;
+                    }
                     (Terrain::ShallowWater | Terrain::DeepWater, _) => {
                         let bit = (y * SIDE + x) as usize;
                         shore.wet[bit / 32] |= 1 << (bit % 32);
@@ -342,7 +359,8 @@ fn update(
     // Reserve room for a partial group at either side of the viewport.
     let gust = clouds.as_ref().map_or(Vec4::ZERO, |c| c.gust());
     let s = settings.uniform();
-    let wave_wind = weather.as_ref().is_some_and(|w| w.wave_wind);
+    let outside = sky.as_ref().is_none_or(|s| !s.layer.underground());
+    let wave_wind = outside && weather.as_ref().is_some_and(|w| w.wave_wind);
     let offsets = clouds
         .as_ref()
         .map_or([Vec4::ZERO; 2], |c| c.wave_offsets(s.waves, wave_wind));
