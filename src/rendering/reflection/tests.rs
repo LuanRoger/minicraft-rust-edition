@@ -13,6 +13,28 @@ use bevy::render::{
 };
 
 #[test]
+fn lava_sources_follow_pool_coverage_and_leave_dungeon_gain_alone() {
+    use crate::world::{Layer, generate_layer};
+    let mut gains = Vec::new();
+    for layer in [Layer::Lava, Layer::Dungeon] {
+        let (chunk, _) = generate_layer(&default(), layer, -1, 0).unwrap();
+        let shore = Shore::new(&chunk, IVec2::NEG_X);
+        assert!(!shore.lava.is_empty());
+        for (position, gain) in shore.lava_sources() {
+            let tile = (position / 16.).floor().as_ivec2() + IVec2::X * SIDE;
+            assert_eq!(chunk.tile(tile.x, tile.y).terrain, Terrain::Lava);
+            if layer == Layer::Dungeon {
+                assert_eq!(gain, 1.);
+            } else {
+                assert!((0.75..=1.5).contains(&gain));
+                gains.push(gain);
+            }
+        }
+    }
+    assert!(gains.windows(2).any(|p| p[0] != p[1]));
+}
+
+#[test]
 fn fallback_and_region_changes_control_texture_and_scene_lifetimes() {
     let mut app = App::new();
     app.init_resource::<Frame>()

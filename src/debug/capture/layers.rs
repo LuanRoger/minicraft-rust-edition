@@ -21,6 +21,13 @@ pub(super) struct Run {
     arrival: Option<IVec2>,
     ready: bool,
     lap: u32,
+    soak: bool,
+}
+
+impl Run {
+    pub(super) fn new(soak: bool) -> Self {
+        Self { soak, ..default() }
+    }
 }
 
 pub(super) fn drive(
@@ -62,6 +69,7 @@ pub(super) fn drive(
         );
     }
     run.frame += 1;
+    let depart = if run.soak { 58 } else { 325 };
     match run.frame {
         1 => {
             run.gi_start = None;
@@ -75,7 +83,7 @@ pub(super) fn drive(
                 gi.mode = 2;
             }
         }
-        325 if run.visit + 1 < ROUTE.len() => {
+        f if f == depart && run.visit + 1 < ROUTE.len() => {
             let next = ROUTE[run.visit + 1];
             let stairs = if next as u8 > stream.layer as u8 {
                 Feature::StairsDown
@@ -87,19 +95,62 @@ pub(super) fn drive(
             run.arrival = Some(cell * 16 + 8);
             player.preview_at(cell * 16 + 8);
         }
-        328 if run.visit + 1 < ROUTE.len() => {
+        f if f == depart + 3 && run.visit + 1 < ROUTE.len() => {
             run.visit += 1;
             run.frame = 0;
             run.ready = false;
             run.start = Some(Instant::now());
             keys.press(KeyCode::KeyF);
         }
-        328 => {
+        f if f == depart + 3 => {
             run.lap += 1;
             run.visit = 0;
             run.frame = 0;
         }
         _ => (),
+    }
+}
+
+// Sample the same resident Surface, with no screenshot allocations or game actions.
+pub(super) fn soak(
+    (run, stream, game): (Res<Run>, Res<Stream>, Res<Game>),
+    (entities, images): (Query<Entity>, Res<Assets<Image>>),
+    terrain: Res<Assets<crate::lighting::TerrainMaterial>>,
+    water: Res<Assets<crate::rendering::WaterMaterial>>,
+    floors: Res<Assets<crate::rendering::FloorMaterial>>,
+    device: Res<RenderDevice>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    if run.frame != 53 || run.visit + 1 != ROUTE.len() {
+        return;
+    }
+    assert_eq!(stream.layer, Surface);
+    assert_eq!(stream.loaded.len(), CAPACITY);
+    assert!(stream.loaded.keys().all(|&pos| stream.edits(pos) == 0));
+    assert!(game.drops.is_empty());
+    let rss = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let gpu = device.wgpu_device().generate_allocator_report().map(|r| {
+        (
+            r.allocations.len(),
+            r.total_allocated_bytes,
+            r.total_reserved_bytes,
+        )
+    });
+    println!(
+        "soak,{},entities={},images={},materials={}/{}/{},pending={},gpu={gpu:?},{}",
+        run.lap + 1,
+        entities.iter().len(),
+        images.len(),
+        terrain.len(),
+        water.len(),
+        floors.len(),
+        stream.pending_count(),
+        rss.lines()
+            .find(|s| s.starts_with("VmRSS:"))
+            .unwrap_or("n/a")
+    );
+    if run.lap == 49 {
+        exit.write(AppExit::Success);
     }
 }
 
@@ -194,18 +245,5 @@ pub(super) fn record(
     } else {
         format!("{name}.png")
     });
-    commands.spawn(Screenshot((*screen).clone())).observe(
-        move |shot: On<ScreenshotCaptured>, mut exit: MessageWriter<AppExit>| {
-            shot.image
-                .clone()
-                .try_into_dynamic()
-                .unwrap()
-                .into_rgb8()
-                .save(&path)
-                .unwrap();
-            if end {
-                exit.write(AppExit::Success);
-            }
-        },
-    );
+    save_screen(&mut commands, &screen, path, end);
 }

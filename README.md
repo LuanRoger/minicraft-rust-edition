@@ -34,6 +34,7 @@ and [GPLv3 license](https://github.com/MinicraftPlus/minicraft-plus-revived/blob
 
 ## Project documentation
 
+- [Sky and Lava: native comparisons, rendering and transition memory](docs/benchmark/sky-lava/README.md)
 - [Plan and milestones](docs/plan.md)
 - [Terrain design and validation](docs/terrain.md)
 - [Water rendering stages](docs/water.md)

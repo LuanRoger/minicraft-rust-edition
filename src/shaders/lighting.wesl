@@ -15,6 +15,7 @@ const AIR: i32 = 121;
 const WAKES: i32 = 123;
 const CONTACT: i32 = 127;
 const ENVIRONMENT: i32 = 128;
+const SKY_PLANES: i32 = 129;
 
 fn light_texel(index: i32) -> vec4<f32> {
     return textureLoad(lights, vec2<i32>(index, 0), 0);

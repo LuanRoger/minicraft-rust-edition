@@ -376,7 +376,8 @@ const AIR: usize = SOIL + 1 + moisture::PROFILES;
 const WAKES: usize = AIR + 2;
 const CONTACT: usize = WAKES + 4;
 const ENVIRONMENT: usize = CONTACT + 1;
-const LIGHT_TEXELS: usize = ENVIRONMENT + 1;
+const SKY_PLANES: usize = ENVIRONMENT + 1;
+const LIGHT_TEXELS: usize = SKY_PLANES + 1;
 
 #[test]
 fn shader_matches_light_texture_layout() {
@@ -391,6 +392,7 @@ fn shader_matches_light_texture_layout() {
         ("WAKES", WAKES),
         ("CONTACT", CONTACT),
         ("ENVIRONMENT", ENVIRONMENT),
+        ("SKY_PLANES", SKY_PLANES),
     ] {
         let declaration = format!("const {name}: i32 = {offset};");
         assert!(
@@ -452,32 +454,37 @@ fn extract_sky(
         .map_or(Vec4::ZERO, |g| g.fx.contact(clouds.origin));
     let parallax = if sky.layer == crate::world::Layer::Sky {
         let camera = cameras.single().map_or(Vec2::ZERO, |t| t.translation.xy());
-        let offset = (clouds.origin.as_dvec2() + camera.as_dvec2()) * 0.5 + clouds.displacement;
-        (camera.as_dvec2() - offset.rem_euclid(bevy::math::DVec2::splat(64. * 4096.))).as_vec2()
+        clouds.sky_planes(camera)
     } else {
-        Vec2::ZERO
+        Vec4::ZERO
     };
-    let seconds = if matches!(
-        sky.layer,
-        crate::world::Layer::Lava | crate::world::Layer::Dungeon
-    ) {
-        time.elapsed_secs_wrapped()
-    } else {
-        0.
+    let seconds = match sky.layer {
+        // Whole periods of both the thermal field and eight-frame artwork.
+        crate::world::Layer::Lava => (time.elapsed_secs_f64() % 128.) as f32,
+        crate::world::Layer::Dungeon => time.elapsed_secs_wrapped(),
+        _ => 0.,
     };
-    commands.insert_resource(ShadowMapping(
-        frame.shadows.binding(),
-        frame.waves(),
-        frame.wakes(),
+    commands.insert_resource(ShadowMapping {
+        shadows: frame.shadows.binding(),
+        waves: frame.waves(),
+        wakes: frame.wakes(),
         contact,
-        parallax.extend(seconds).extend(sky.layer as u8 as f32),
-    ));
+        environment: Vec4::new(0., 0., seconds, sky.layer as u8 as f32),
+        parallax,
+    });
     commands.insert_resource((**local).clone());
     commands.insert_resource((**gi).clone());
 }
 
 #[derive(Resource)]
-struct ShadowMapping(Vec4, [Vec4; 3], [Vec4; 4], Vec4, Vec4);
+struct ShadowMapping {
+    shadows: Vec4,
+    waves: [Vec4; 3],
+    wakes: [Vec4; 4],
+    contact: Vec4,
+    environment: Vec4,
+    parallax: Vec4,
+}
 
 impl Sky {
     fn visible_weather(self, mut clouds: Clouds, mut weather: Weather) -> (Clouds, Weather) {
@@ -562,7 +569,7 @@ fn upload(
         shape,
         attenuation,
         sprites,
-        shadow.0,
+        shadow.shadows,
         (sky.horizon * sky_scale).extend(local.view as f32),
         (sky.zenith * sky_scale).extend(0.0),
     ]);
@@ -579,10 +586,11 @@ fn upload(
         weather.current.wind,
         f32::from(weather.wave_wind),
     );
-    data[WIND + 2..SOIL].copy_from_slice(&shadow.1);
-    data[WAKES..CONTACT].copy_from_slice(&shadow.2);
-    data[CONTACT] = shadow.3;
-    data[ENVIRONMENT] = shadow.4;
+    data[WIND + 2..SOIL].copy_from_slice(&shadow.waves);
+    data[WAKES..CONTACT].copy_from_slice(&shadow.wakes);
+    data[CONTACT] = shadow.contact;
+    data[ENVIRONMENT] = shadow.environment;
+    data[SKY_PLANES] = shadow.parallax;
     let soil = weather.soil.texels();
     let wet = soil.iter().any(|profile| profile.max_element() > 0.001);
     // Ground color noise: 32-pixel cells, same 4096-cell lattice as clouds.

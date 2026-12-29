@@ -166,26 +166,38 @@ fn quadrant(chunk: &Chunk, x: i32, y: i32, dx: i32, dy: i32, rock_mask: u8) -> T
     tile
 }
 
+// Two bits per corner: adjacent lava count, excluding the receiver.
+pub(super) fn lava_heat(chunk: &Chunk, x: i32, y: i32) -> [u8; 4] {
+    [(-1, -1), (1, -1), (-1, 1), (1, 1)].map(|(dx, dy)| {
+        [(x + dx, y), (x, y + dy), (x + dx, y + dy)]
+            .map(|(u, v)| u8::from(chunk.tile(u, v).terrain == Terrain::Lava))
+            .into_iter()
+            .sum()
+    })
+}
+
 // Low two bits: land palette or water receiver ID. Next two: grass mask.
 // High nibble: one of five decorations at one of three in-cell offsets.
 fn appearance(chunk: &Chunk, x: i32, y: i32) -> u8 {
     use Terrain::*;
     let tile = chunk.tile(x, y);
+    if tile.terrain == Void {
+        // Southern border of the cloud directly above, including its corners.
+        if chunk.tile(x, y + 1).terrain != Cloud {
+            return 0;
+        }
+        return 1
+            | (u8::from(chunk.tile(x - 1, y + 1).terrain == Cloud) << 1)
+            | (u8::from(chunk.tile(x + 1, y + 1).terrain == Cloud) << 2);
+    }
     if matches!(tile.terrain, DeepWater | ShallowWater) {
         // Match particle surface pages even when the generator thresholds change.
         return 1 + tile.terrain as u8;
     }
     if chunk.layer.underground() {
         // Reuse the outdoor variation byte for four two-bit heat samples.
-        let mut heat = 0;
-        for (i, (dx, dy)) in [(-1, -1), (1, -1), (-1, 1), (1, 1)].into_iter().enumerate() {
-            let mut count = 0;
-            for (u, v) in [(x + dx, y), (x, y + dy), (x + dx, y + dy)] {
-                count += u8::from(chunk.tile(u, v).terrain == Lava);
-            }
-            heat |= count << (2 * i);
-        }
-        return heat;
+        let [sw, se, nw, ne] = lava_heat(chunk, x, y);
+        return sw | (se << 2) | (nw << 4) | (ne << 6);
     }
     let field = chunk.surface(x, y);
     let mut shore = false;
@@ -407,6 +419,29 @@ pub fn tile_image(chunk: &Chunk, elevation_view: bool) -> Image {
     image.texture_descriptor.label = Some(CHUNK_TILE_TEXTURE);
     image.asset_usage = RenderAssetUsages::RENDER_WORLD;
     image
+}
+
+#[test]
+fn cloud_undersides_read_the_next_chunk_across_zero() {
+    use crate::world::{Layer, generate_layer};
+    let make = |y| generate_layer(&default(), Layer::Sky, 0, y).unwrap().0;
+    let south = make(-1);
+    let north = make(0);
+    let mut faces = 0;
+    for x in 0..SIDE {
+        if south.tile(x, SIDE - 1).terrain != Terrain::Void {
+            continue;
+        }
+        let code = appearance(&south, x, SIDE - 1);
+        let cloud = |x| north.tile(x, 0).terrain == Terrain::Cloud;
+        assert_eq!(code & 1 != 0, cloud(x));
+        if cloud(x) {
+            faces += 1;
+            assert_eq!(code & 2 != 0, cloud(x - 1));
+            assert_eq!(code & 4 != 0, cloud(x + 1));
+        }
+    }
+    assert!(faces > 0);
 }
 
 #[test]

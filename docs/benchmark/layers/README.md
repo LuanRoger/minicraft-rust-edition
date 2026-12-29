@@ -18,6 +18,10 @@ with 1.25 seconds of protection between hits. Sky gaps block movement.
 
 ## Native gallery
 
+These frames record the original six-layer experiment. See the
+[Sky and Lava follow-up](../sky-lava/README.md) for the current materials
+and a longer investigation of transition memory.
+
 Seed 42, 1280×720, 16-pixel tiles at the existing integer scale. Open a
 frame for the original PNG. The clock changes from noon to midnight.
 Underground light stays local. The return route shows a different landing

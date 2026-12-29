@@ -61,20 +61,31 @@ pub(super) fn install(app: &mut App) {
         ),
     );
     app.add_systems(PostStartup, setup);
-    if std::env::var("MINICRAFT_PLAY").as_deref() == Ok("layers") {
+    if app.world().resource::<Capture>().1.is_some() {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_nanos(
             16_666_667,
-        )))
-        .init_resource::<layers::Run>()
-        .add_systems(PreUpdate, layers::drive.after(bevy::input::InputSystems))
-        .add_systems(Last, layers::record);
-    } else if app.world().resource::<Capture>().1.is_some() {
-        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_nanos(
-            16_666_667,
-        )))
-        .init_resource::<play::Run>()
-        .add_systems(PreUpdate, play::drive.after(bevy::input::InputSystems))
-        .add_systems(Last, play::record);
+        )));
+        match std::env::var("MINICRAFT_PLAY").as_deref() {
+            Ok("materials") => {
+                app.add_systems(PreUpdate, materials::drive.after(bevy::input::InputSystems))
+                    .add_systems(Last, materials::record);
+            }
+            Ok(mode @ ("layers" | "soak")) => {
+                let soak = mode == "soak";
+                app.insert_resource(layers::Run::new(soak))
+                    .add_systems(PreUpdate, layers::drive.after(bevy::input::InputSystems));
+                if soak {
+                    app.add_systems(Last, layers::soak);
+                } else {
+                    app.add_systems(Last, layers::record);
+                }
+            }
+            _ => {
+                app.init_resource::<play::Run>()
+                    .add_systems(PreUpdate, play::drive.after(bevy::input::InputSystems))
+                    .add_systems(Last, play::record);
+            }
+        }
     } else {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_nanos(
             66_666_667,
@@ -89,7 +100,25 @@ pub(super) fn install(app: &mut App) {
 }
 
 mod layers;
+mod materials;
 mod play;
+
+fn save_screen(commands: &mut Commands, screen: &RenderTarget, path: PathBuf, end: bool) {
+    commands.spawn(Screenshot(screen.clone())).observe(
+        move |shot: On<ScreenshotCaptured>, mut exit: MessageWriter<AppExit>| {
+            shot.image
+                .clone()
+                .try_into_dynamic()
+                .unwrap()
+                .into_rgb8()
+                .save(&path)
+                .expect("cannot write game capture");
+            if end {
+                exit.write(AppExit::Success);
+            }
+        },
+    );
+}
 
 // Individual Bevy pass diagnostics reuse names across cameras. Time their
 // command buffers together, excluding swap-chain presentation and readback.

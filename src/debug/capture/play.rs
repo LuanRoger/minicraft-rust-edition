@@ -301,18 +301,5 @@ pub(super) fn record(
         images.len()
     );
     let path = output.0.join(format!("{name}.png"));
-    commands.spawn(Screenshot((*screen).clone())).observe(
-        move |shot: On<ScreenshotCaptured>, mut exit: MessageWriter<AppExit>| {
-            shot.image
-                .clone()
-                .try_into_dynamic()
-                .unwrap()
-                .into_rgb8()
-                .save(&path)
-                .unwrap();
-            if name == "paused" {
-                exit.write(AppExit::Success);
-            }
-        },
-    );
+    save_screen(&mut commands, &screen, path, name == "paused");
 }

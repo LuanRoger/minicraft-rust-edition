@@ -53,6 +53,20 @@ impl Default for Clouds {
 }
 
 impl Clouds {
+    pub(super) fn sky_planes(&self, camera: Vec2) -> Vec4 {
+        // Screen offset + projected global camera - wind. Wrap before narrowing
+        // to preserve fractional wind even at the signed world limits.
+        let camera = camera.as_dvec2();
+        let global = self.origin.as_dvec2() + camera;
+        let plane = |parallax: f64, drift: f64, scale: f64| {
+            ((global * parallax - self.displacement * drift)
+                .rem_euclid(DVec2::splat(scale * 4096.))
+                - camera)
+                .as_vec2()
+        };
+        (plane(0.5, 0.75, 64.), plane(0.1875, 0.25, 32.)).into()
+    }
+
     pub(crate) fn wave_offsets(&self, waves: [Vec4; 3], wind: bool) -> [Vec4; 2] {
         let origin = self.origin.as_dvec2();
         let phase = |k: Vec2| origin.dot(k.as_dvec2()).rem_euclid(std::f64::consts::TAU) as f32;
@@ -132,6 +146,32 @@ impl Clouds {
                 0.0,
             ),
         ]
+    }
+}
+
+#[test]
+fn sky_planes_track_camera_and_wind_across_signed_rebases() {
+    for sign in [-1, 1] {
+        let mut clouds = Clouds {
+            origin: IVec2::new(999_980, -999_980) * (1024 * sign),
+            displacement: DVec2::new(1234567.25, -345678.5),
+            ..default()
+        };
+        let camera = Vec2::new(2048., -512.);
+        let start = clouds.sky_planes(camera);
+        let shift = IVec2::new(3, -2) * (1024 * sign);
+        clouds.origin += shift;
+        let local = camera - shift.as_vec2();
+        let after = clouds.sky_planes(local);
+        let delta = after - start - Vec4::from((shift.as_vec2(), shift.as_vec2()));
+        assert!(delta.abs().max_element() < 0.02);
+        let moved = clouds.sky_planes(local + Vec2::splat(16.)) - after + 16.;
+        assert_eq!(moved, Vec4::new(8., 8., 3., 3.));
+        clouds.displacement += 4.;
+        assert_eq!(
+            clouds.sky_planes(local) - after,
+            Vec4::new(-3., -3., -1., -1.)
+        );
     }
 }
 

@@ -231,14 +231,14 @@ pub(super) fn gather(
         .iter()
         .filter(|s| s.nearby(center, half + lava_margin))
     {
-        for xy in shore.lava_sources() {
+        for (xy, gain) in shore.lava_sources() {
             consider(
                 0,
                 xy,
                 LocalLight {
                     height: 17.,
                     color: LinearRgba::rgb(1., 0.19, 0.025),
-                    intensity: 2.,
+                    intensity: 2. * gain,
                     radius: lava_radius,
                     enabled: true,
                     casts_shadows: true,

@@ -13,6 +13,7 @@ pub(crate) fn install_lighting(app: &mut App) {
     bevy::shader::load_shader_library!(app, "lighting/gust.wesl");
     bevy::shader::load_shader_library!(app, "lighting/soil.wesl");
     bevy::shader::load_shader_library!(app, "lighting/mist.wesl");
+    bevy::shader::load_shader_library!(app, "environments.wesl");
 }
 
 pub(crate) fn install_water(app: &mut App) {

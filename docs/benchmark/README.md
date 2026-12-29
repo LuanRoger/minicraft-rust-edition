@@ -1,5 +1,6 @@
 # Benchmarks
 
+- [Sky and Lava](sky-lava/README.md): cloud depth, convection, camera sweeps and a 500-transition memory replay.
 - [World layers](layers/README.md): six environments, stair travel, resource lifetime and native frames.
 - [First gathering trip](gameplay/README.md): gameplay replay, UI captures and rendering costs.
 - [Visual remaster](remaster/README.md): paired native screenshots, regression checks, frame timings and memory.

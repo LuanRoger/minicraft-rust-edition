@@ -101,7 +101,7 @@ enum Kind {
 pub struct Shore {
     chunk: IVec2,
     objects: Vec<Proxy>,
-    lava: Vec<[u8; 2]>,
+    lava: Vec<[u8; 3]>,
     // Chunk-local, so rebasing only moves the chunk origin.
     wet: [u32; WORDS],
 }
@@ -112,9 +112,10 @@ pub(crate) enum BlockerKind {
 }
 
 impl Shore {
-    pub(crate) fn lava_sources(&self) -> impl Iterator<Item = Vec2> + '_ {
-        self.lava.iter().map(|&[x, y]| {
-            (self.chunk * SIDE + IVec2::new(x.into(), y.into())).as_vec2() * 16. + 8.
+    pub(crate) fn lava_sources(&self) -> impl Iterator<Item = (Vec2, f32)> + '_ {
+        self.lava.iter().map(|&[x, y, heat]| {
+            let tile = self.chunk * SIDE + IVec2::new(x.into(), y.into());
+            (tile.as_vec2() * 16. + 8., 0.75 + f32::from(heat) / 16.)
         })
     }
 
@@ -173,7 +174,13 @@ impl Shore {
                         let group = ((y / 4) * (SIDE / 4) + x / 4) as usize;
                         if !lit[group] && adjacent(|t| t != Terrain::Lava) {
                             lit[group] = true;
-                            shore.lava.push([x as u8, y as u8]);
+                            // Average heat stays cacheable as the surface turns over.
+                            let heat = if data.layer == crate::world::Layer::Lava {
+                                super::transitions::lava_heat(data, x, y).iter().sum()
+                            } else {
+                                4 // Dungeon keeps unit gain.
+                            };
+                            shore.lava.push([x as u8, y as u8, heat]);
                         }
                         continue;
                     }

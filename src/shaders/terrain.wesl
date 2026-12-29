@@ -2,6 +2,7 @@ import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
 import package::shaders::lighting::gust::plant_pixel;
 import package::shaders::lighting::{ground_normal, light_texel, local_emission, lantern_frame, WIND, SOIL, AIR, CONTACT, ENVIRONMENT, gi_preview};
 import package::shaders::lighting::clouds::value_noise;
+import package::shaders::environments::{atmosphere, convection, lava};
 import package::shaders::lighting::soil::shade_soil;
 import package::shaders::lighting::mist::mist;
 
@@ -90,19 +91,38 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     var albedo = textureLoad(atlas, pixel, layer, 0);
     let env = light_texel(ENVIRONMENT);
     if (layer >= 191u && layer < 195u) || (layer >= 199u && layer < 208u && albedo.a == 0.0) {
-        let p = floor((world - env.xy) * 0.5) / 32.0;
-        let haze = value_noise(p) * 0.68 + value_noise(p * 2.0) * 0.32;
-        let bank = floor(smoothstep(0.42, 0.81, haze) * 5.0) / 5.0;
-        let sky = mix(light_texel(10).rgb, light_texel(11).rgb, 0.4 + 0.5 * bank);
-        return vec4(sky * vec3(0.36,0.68,1.0) * (0.52 + 0.66 * bank), 1.0);
+        // Extrude the authored southern silhouette into its cutout and the
+        // next tile. The three neighbor bits work even on the last chunk row.
+        let under = layer < 195u && (tile.b & 1u) != 0u;
+        if under || (layer >= 205u && layer <= 207u) {
+            let right = (pos.x / 8u) & 1u;
+            let joined = (tile.b & (2u << right)) != 0u;
+            let border = select(layer, select(205u + 2u * right, 206u, joined), under);
+            let depth = select(i32(pixel.y) - 8, i32(pos.y % 16u), under);
+            let offset = 5 + i32(3. * value_noise((world + light_texel(SOIL).zw) / 32.));
+            let row = max(0, 8 + depth - offset);
+            if row < 8 && textureLoad(atlas,vec2(i32(pixel.x),row),border,0).a > 0. {
+                let shade = light_texel(0).rgb * vec3(0.50,0.63,0.84) + light_texel(11).rgb * 0.18;
+                return vec4(shade * select(1.,0.66,row > 4),1.);
+            }
+        }
+        return vec4(atmosphere(world), 1.0);
     }
     if layer >= 195u && layer < 199u && albedo.r > 0.75 && (tile.b >> 8u) < 169u {
         albedo = vec4(0.54,0.54,0.54,1.0);
     }
+    let f = fract(world / 16.0);
+    let heat = vec4<f32>((vec4(tile.b) >> vec4(0u,2u,4u,6u)) & vec4(3u)) / 3.0;
+    let sides = mix(heat.xz,heat.yw,f.x);
+    let glow = mix(sides.x,sides.y,f.y);
+    let rock_position = (world + light_texel(SOIL).zw) / 32.0;
     if layer >= 212u && albedo.a > 0.0 && !gi_preview() {
         let frame = (u32(env.z * 6.0) + (tile.b >> 8u)) % 8u;
         let q = (pos.x / 8u % 2u) + 2u * (pos.y / 8u % 2u);
         let molten = textureLoad(atlas, pixel, 212u + frame * 4u + q, 0).rgb;
+        if env.w == 4.0 {
+            return vec4(lava(rock_position,env.z,glow,molten), 1.);
+        }
         let p = floor((world + light_texel(SOIL).zw) / 2.0) / 16.0;
         let flow = 0.72 * value_noise(p + vec2(env.z * 0.13, -env.z * 0.17))
             + 0.28 * value_noise(p * 4.0 - vec2(env.z * 0.26,env.z * 0.33));
@@ -119,7 +139,6 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
         albedo = vec4(ground_art(albedo.rgb, tile.r, pos % 16u, code), albedo.a);
     }
     // Only interpolate relief. Atlas coordinates and edges stay on the pixel grid.
-    let f = fract(world / 16.0);
     let sw = cell & vec2(~1u);
     let south = mix(slope_at(sw), slope_at(sw + vec2(1u,0u)), f.x);
     let north = mix(slope_at(sw + vec2(0u,1u)), slope_at(sw + vec2(1u)), f.x);
@@ -150,10 +169,7 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let edges = mix(corners.xz,corners.yw,f.x);
     let cover = mix(edges.x,edges.y,f.y);
     if env.w >= 2.0 && !gi_preview() && light_texel(10).w == 0.0 && light_texel(9).w == 0.0 {
-        let heat = vec4<f32>((vec4(tile.b) >> vec4(0u,2u,4u,6u)) & vec4(3u)) / 3.0;
-        let sides = mix(heat.xz,heat.yw,f.x);
-        let glow = mix(sides.x,sides.y,f.y);
-        let strata = value_noise((world + light_texel(SOIL).zw) / 32.0);
+        let strata = value_noise(rock_position);
         color *= 0.75 + 0.48 * strata;
         if layer >= 34u && layer < 51u {
             let cold = select(vec3(0.56,0.56,0.68),vec3(0.48,0.55,0.48),env.w == 3.0);
@@ -166,10 +182,18 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
         } else if (layer >= 135u && layer < 139u) || (layer >= 151u && layer < 155u) {
             color += albedo.rgb * 0.56;
         }
-        color += vec3(0.65,0.105,0.009) * glow * (0.46 + strata) * (albedo.rgb + 0.19);
+        var radiance = vec3(0.65,0.105,0.009);
+        if env.w == 4.0 && glow > 0. {
+            let warmth = convection(rock_position,env.z).z;
+            radiance = mix(vec3(0.46,0.041,0.006),vec3(1.37,0.29,0.018),warmth);
+        }
+        color += radiance * glow * (0.46 + strata) * (albedo.rgb + 0.19);
     }
     if env.w == 0.0 {
         color *= vec3(0.8,0.96,1.16);
+        if layer >= 195u && !gi_preview() {
+            color += albedo.rgb * light_texel(10).rgb * vec3(0.28,0.21,0.18);
+        }
         if layer >= 171u && layer < 175u { color += albedo.rgb * vec3(0.05,0.18,0.32); }
     }
     if options.y == 0.0 && light_texel(10).w == 0.0 && light_texel(9).w == 0.0 && light_texel(6).w == 0.0 && !gi_preview() {
