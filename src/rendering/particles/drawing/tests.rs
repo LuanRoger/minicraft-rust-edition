@@ -24,9 +24,12 @@ fn gpu_occlusion_uses_signed_pages_silhouettes_and_height() {
     page[..4].copy_from_slice(&(-1i32).to_le_bytes());
     let quadrant = (2 + 127) * 4;
     page[quadrant..quadrant + 4].copy_from_slice(&(9u32 << 16).to_le_bytes());
+    // The next quadrant uses the lower bank of the same physical slice.
+    page[quadrant - 4..quadrant].copy_from_slice(&((9u32 << 16) | 256).to_le_bytes());
     queue.write_buffer(&table.occluders, (4 * stride) as u64, &page);
-    let mut relief = [0u8; 8 * 8];
+    let mut relief = [0u8; 8 * 16];
     relief[7 * 8] = 44;
+    relief[15 * 8] = 19;
     // Use the production shader with an RGBA view so alpha carries height.
     let rgba: Vec<_> = relief
         .into_iter()
@@ -38,7 +41,7 @@ fn gpu_occlusion_uses_signed_pages_silhouettes_and_height() {
             label: Some("test relief"),
             size: Extent3d {
                 width: 8,
-                height: 8,
+                height: 16,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -65,7 +68,7 @@ fn gpu_occlusion_uses_signed_pages_silhouettes_and_height() {
                     "const WIND = 103; const CONTACT = 127; fn light_texel(i:i32) -> vec4<f32> { return vec4(0.0); }\n",
                     include_str!("../../../shaders/particle_occlusion.wgsl"),
                     r#"
-@group(2) @binding(2) var<storage, read_write> output: array<u32, 6>;
+@group(2) @binding(2) var<storage, read_write> output: array<u32, 8>;
 @compute @workgroup_size(1)
 fn probe() {
     output[0] = u32(sprite_occludes(vec2(-0.5, 0.5), 3.0, 0.0));
@@ -74,6 +77,8 @@ fn probe() {
     output[3] = u32(sprite_occludes(vec2(-1.5, 0.5), 3.0, 0.0));
     output[4] = u32(sprite_occludes(vec2(0.5, 0.5), 3.0, 0.0));
     output[5] = u32(sprite_occludes(vec2(4096.5, 0.5), 3.0, 0.0));
+    output[6] = u32(sprite_occludes(vec2(-8.5, 0.5), 3.0, 18.0));
+    output[7] = u32(sprite_occludes(vec2(-8.5, 0.5), 3.0, 19.0));
 }
 "#,
                 )
@@ -91,7 +96,7 @@ fn probe() {
     let buffer = |usage| {
         device.create_buffer(&BufferDescriptor {
             label: None,
-            size: 24,
+            size: 32,
             usage,
             mapped_at_creation: false,
         })
@@ -123,7 +128,7 @@ fn probe() {
         pass.set_bind_group(2, &*bindings, &[]);
         pass.dispatch_workgroups(1, 1, 1);
     }
-    encoder.copy_buffer_to_buffer(&output, 0, &readback, 0, 24);
+    encoder.copy_buffer_to_buffer(&output, 0, &readback, 0, 32);
     let submission = queue.submit([encoder.finish()]);
     let slice = readback.slice(..);
     let (tx, rx) = std::sync::mpsc::channel();
@@ -145,7 +150,7 @@ fn probe() {
             .copied()
             .map(u32::from_le_bytes)
             .collect::<Vec<_>>(),
-        [1, 0, 0, 0, 0, 0]
+        [1, 0, 0, 0, 0, 0, 1, 0]
     );
 }
 

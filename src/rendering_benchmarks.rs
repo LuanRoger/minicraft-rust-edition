@@ -44,6 +44,54 @@ fn time<T>(label: &str, bytes: usize, mut workload: impl FnMut() -> T) {
 }
 
 #[test]
+#[ignore = "opt-in release construction benchmark"]
+fn construction_cpu() {
+    use world::{SIDE, Structure};
+    let mut stream = crate::Stream::default();
+    let mut chunk = world::generate(&default(), 0, 0).unwrap();
+    let mut built = 0;
+    let mut pos = IVec2::ZERO;
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let t = chunk.tile(x, y);
+            if !matches!(t.terrain, world::Terrain::Grass | world::Terrain::Sand)
+                || t.feature.is_some()
+            {
+                continue;
+            }
+            if pos == IVec2::ZERO && x > 0 && x < SIDE - 1 && y > 0 && y < SIDE - 1 {
+                pos = IVec2::new(x, y);
+                continue;
+            }
+            let kind = match built % 32 {
+                0 => Structure::Lantern,
+                1..=3 => Structure::Chest,
+                4..=13 => Structure::Wall,
+                _ => Structure::Floor,
+            };
+            chunk.set_structure(x, y, Some(kind), false);
+            built += 1;
+        }
+    }
+    println!("builds={built} at {pos}");
+    stream
+        .loaded
+        .insert(IVec2::ZERO, (Entity::PLACEHOLDER, chunk));
+    time("place + remove journal", 0, || {
+        stream.build(pos, Some(Structure::Fence));
+        stream.build(pos, None);
+    });
+    let chunk = &stream.loaded[&IVec2::ZERO].1;
+    time("dense tiles + shore + sites", 131072, || {
+        let image = rendering::tile_image(chunk, false);
+        let shore = rendering::reflection::Shore::new(chunk, IVec2::ZERO);
+        let sites =
+            rendering::Sites::new(chunk, IVec2::ZERO, 42, 0).with_occluders(IVec2::ZERO, &image);
+        (image, shore, sites)
+    });
+}
+
+#[test]
 #[ignore = "opt-in release rendering benchmark"]
 fn rendering_cpu_baseline() {
     let settings = world::Settings::default();

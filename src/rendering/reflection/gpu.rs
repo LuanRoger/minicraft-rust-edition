@@ -210,11 +210,16 @@ impl Tracer {
         let mut index = 0;
         for proxy in &scene.objects {
             let [x, y] = (proxy.tile.as_vec2() * 16. + 8.).to_array();
-            let (width, height, material) = match proxy.kind {
-                Kind::Rock | Kind::Ridge => (9., crate::rendering::ROCK_HEIGHT, 2u32),
-                Kind::Bank => (8., 4., 3),
-                _ => (10., crate::rendering::TREE_HEIGHT, 1),
-            };
+            let (width, height, material) =
+                if let Some((radius, height)) = proxy.kind.construction() {
+                    (radius, height, if proxy.kind == Kind::Wall { 2 } else { 3 })
+                } else {
+                    match proxy.kind {
+                        Kind::Rock | Kind::Ridge => (9., crate::rendering::ROCK_HEIGHT, 2u32),
+                        Kind::Bank => (8., 4., 3),
+                        _ => (10., crate::rendering::TREE_HEIGHT, 1),
+                    }
+                };
             let kind = proxy.kind as usize;
             let id = (material << 20) | kind as u32;
             if proxy.kind == Kind::Fern {

@@ -171,8 +171,8 @@ pub(super) fn record(
             .iter()
             .flatten()
             .filter(|s| s.item == item)
-            .map(|s| s.count)
-            .sum::<u8>()
+            .map(|s| u16::from(s.count))
+            .sum::<u16>()
     };
     let name = match run.frame {
         79 => "explore",

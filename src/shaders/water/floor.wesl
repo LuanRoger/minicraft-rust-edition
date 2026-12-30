@@ -10,7 +10,7 @@ import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
 @fragment
 fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let grid = textureDimensions(tiles);
-    let piece = textureDimensions(atlas);
+    let piece = vec2(8u);
     let uv = vec2<f32>(input.uv.x, 1.0 - input.uv.y);
     let q = min(vec2<u32>(uv * vec2<f32>(grid)), grid - 1u);
     if textureLoad(field, q / 2u + 1u, 0).r == 0.0 { discard; }

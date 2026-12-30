@@ -222,6 +222,24 @@ impl Weather {
         self.set_target(self.current);
     }
 
+    /// Skip whole fronts at rest. Wind, rain and wetness ease into the new target.
+    pub(crate) fn sleep(&mut self, seconds: f64) {
+        if self.paused {
+            return;
+        }
+        match &mut self.mode {
+            Mode::Natural(front) => {
+                self.tick += (seconds * f64::from(HZ)) as u64;
+                while self.tick >= front.end {
+                    *front = Front::new(self.seed, front.end, front.to);
+                }
+                self.target = front.conditions(self.seed, self.tick);
+            }
+            #[cfg(any(test, feature = "debug-tools"))]
+            _ => {}
+        }
+    }
+
     pub(super) fn advance(&mut self, delta: Duration, clouds: &mut Clouds, sun: f32) {
         self.steps = if self.paused {
             usize::from(std::mem::take(&mut self.step))

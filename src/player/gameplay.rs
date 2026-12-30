@@ -1,4 +1,6 @@
 //! One local player. Simulation owns all transfers; rendering only reads the result.
+mod building;
+mod crafting;
 mod effects;
 mod hud;
 mod items;
@@ -6,19 +8,23 @@ mod items;
 mod tests;
 
 use super::*;
-use crate::world::Layer;
+use crate::world::{Layer, Structure};
 use crate::{
-    lighting::Weather,
+    lighting::{Weather, WorldClock},
     streaming::{self, WorldConfig},
 };
+use building::Menu;
 use effects::Effects;
+#[cfg(test)]
 use items::DURABILITY;
 pub(crate) use items::{Bag, Item, Stack};
+use std::collections::HashMap;
 
 const MAX_DROPS: usize = 128;
 const REACH: i32 = 19;
 
 pub(crate) fn install(app: &mut App) {
+    std::sync::LazyLock::force(&crafting::RECIPES);
     app.init_resource::<Game>()
         .add_systems(PostStartup, hud::setup)
         .add_systems(Update, hud::pointer.before(super::control))
@@ -112,12 +118,15 @@ struct Target {
 
 impl Target {
     fn needs(self, bag: &Bag) -> Option<&'static str> {
-        match self.tool {
-            Some(tool) if bag.held().map(|s| s.item) != Some(tool) => Some(if tool == Item::Pick {
-                "NEED PICKAXE"
-            } else {
-                "NEED AXE"
-            }),
+        use Item::*;
+        let held = bag.held().map(|s| s.item);
+        match self.tool? {
+            Axe if !matches!(held, Some(Axe | IronAxe)) => Some("NEED AXE"),
+            Pick if self.loot == Obsidian && held != Some(GemPick) => Some("NEED GEM PICK"),
+            Pick if self.loot == Gem && !matches!(held, Some(IronPick | GemPick)) => {
+                Some("NEED IRON PICK")
+            }
+            Pick if !matches!(held, Some(Pick | IronPick | GemPick)) => Some("NEED PICKAXE"),
             _ => None,
         }
     }
@@ -176,6 +185,10 @@ pub(crate) struct Game {
     settings: Option<crate::world::Settings>,
     pub(crate) stats: Vitals,
     pub(crate) bag: Bag,
+    pub(super) menu: Option<Menu>,
+    chests: HashMap<(Layer, IVec2), items::Chest>,
+    seen: u64,
+    hint: &'static str,
     pub(crate) drops: Vec<Drop>,
     layer: Layer,
     inactive: [Vec<Drop>; Layer::ALL.len()],
@@ -197,6 +210,10 @@ impl Default for Game {
             settings: None,
             stats: default(),
             bag: default(),
+            menu: None,
+            chests: default(),
+            seen: 0,
+            hint: "",
             drops: Vec::new(),
             layer: default(),
             inactive: default(),
@@ -214,6 +231,7 @@ impl Default for Game {
 
 impl Game {
     fn enter(&mut self, layer: Layer) {
+        self.menu = None;
         self.inactive[self.layer as usize] = std::mem::take(&mut self.drops);
         self.drops = std::mem::take(&mut self.inactive[layer as usize]);
         self.layer = layer;
@@ -232,7 +250,7 @@ impl Game {
         });
     }
 
-    const INTRO: &'static str = "WASD MOVE  1-6 ITEM  SPACE USE";
+    const INTRO: &'static str = "WASD MOVE  SPACE USE  C CRAFT";
     pub(super) fn speed(&self, swimming: bool, keys: &ButtonInput<KeyCode>) -> f64 {
         if !self.enabled {
             1.
@@ -261,12 +279,16 @@ impl Game {
         if self.stats.hunger > 99. && self.stats.health == 10 && self.stats.stamina > 99. {
             return self.say("ALREADY FULL");
         }
-        self.bag.remove_one();
-        self.stats.hunger = (self.stats.hunger + 28.).min(100.);
+        let food = self.bag.remove_one().unwrap().item;
+        self.stats.hunger = (self.stats.hunger + f32::from(food.food())).min(100.);
         self.stats.stamina = (self.stats.stamina + 35.).min(100.);
         self.stats.exhausted = false;
         self.stats.health = (self.stats.health + 1).min(10);
-        self.say("ATE APPLE");
+        self.say(if food == Item::Apple {
+            "ATE APPLE"
+        } else {
+            "ATE BREAD"
+        });
     }
 
     fn strike(&mut self, stream: &mut Stream) {
@@ -283,7 +305,8 @@ impl Game {
         if self.stats.exhausted || self.stats.stamina < cost {
             return self.say("REST A MOMENT");
         }
-        let done = self.hits + 1 == target.hits;
+        let power = self.bag.held().map_or(1, |s| s.item.power());
+        let done = self.hits + power >= target.hits;
         let apple = target.loot == Item::Wood;
         if done && self.drops.len() + 1 + usize::from(apple) > MAX_DROPS {
             return self.say("COLLECT DROPS FIRST");
@@ -295,7 +318,7 @@ impl Game {
         if target.tool.is_some() {
             self.bag.slots[self.bag.selected].as_mut().unwrap().uses -= 1;
         }
-        self.hits += 1;
+        self.hits += power;
         self.cooldown = 0.28;
         self.notice = "";
         self.fx.impact(target, done);
@@ -356,9 +379,7 @@ impl Game {
             return;
         }
         match self.bag.held() {
-            Some(Stack {
-                item: Item::Apple, ..
-            }) => {
+            Some(s) if s.item.food() > 0 => {
                 if pressed {
                     self.eat();
                 }
@@ -370,12 +391,18 @@ impl Game {
                 if !pressed {
                     return self.say("SPACE TO REPAIR");
                 }
-                self.bag.slots[self.bag.selected].as_mut().unwrap().uses = DURABILITY;
+                let stack = self.bag.slots[self.bag.selected].as_mut().unwrap();
+                stack.uses = stack.item.durability();
                 self.stats.spend(30.);
                 self.say("REPAIRED");
             }
             _ if self.bag.open => self.bag.open = false,
             _ if player.swimming => self.say("REACH LAND FIRST"),
+            Some(s) if s.item.structure().is_some() => {
+                if pressed {
+                    self.place(player, stream, s.item.structure().unwrap());
+                }
+            }
             _ if self.cooldown <= 0. => self.strike(stream),
             _ => (),
         }
@@ -423,6 +450,7 @@ impl Game {
                     Item::Lapis => "+ LAPIS",
                     Item::Cloud => "+ CLOUD ORE",
                     Item::Obsidian => "+ OBSIDIAN",
+                    _ => "PICKED UP",
                 });
             }
             full |= drop.stack.count > 0;
@@ -443,7 +471,7 @@ fn play(
     config: Res<WorldConfig>,
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time>,
-    weather: Res<Weather>,
+    (mut weather, mut clock): (ResMut<Weather>, ResMut<WorldClock>),
 ) {
     if !game.enabled
         || (game.settings != Some(config.settings) && config.settings.validate().is_err())
@@ -477,6 +505,10 @@ fn play(
         return;
     }
     game.stairs = None;
+    game.hint = "";
+    if config.elevation_view || player.revision != Some(stream.revision) {
+        game.menu = None;
+    }
     if game.blocked
         || config.elevation_view
         || player.facing == IVec2::ZERO
@@ -491,13 +523,27 @@ fn play(
         return;
     };
     game.stairs = tile.feature.filter(|&f| stream.layer.travel(f).is_some());
+    if !game.bag.open
+        && dt > 0.
+        && game.interact(&keys, &player, &mut stream, &mut clock, &mut weather)
+    {
+        game.target = None;
+        game.hits = 0;
+        return;
+    }
     let target = (!game.bag.open
+        && game.menu.is_none()
         && !player.swimming
-        && game.bag.held().is_none_or(|s| s.item != Item::Apple))
+        && game
+            .bag
+            .held()
+            .is_none_or(|s| s.item.food() == 0 && s.item.structure().is_none()))
     .then(|| Target::find(&player, &stream))
     .flatten();
-    if matches!(game.notice, "NEED AXE" | "NEED PICKAXE")
-        && target.and_then(|t| t.needs(&game.bag)) != Some(game.notice)
+    if matches!(
+        game.notice,
+        "NEED AXE" | "NEED PICKAXE" | "NEED IRON PICK" | "NEED GEM PICK"
+    ) && target.and_then(|t| t.needs(&game.bag)) != Some(game.notice)
     {
         game.notice = "";
     }
@@ -505,7 +551,7 @@ fn play(
         game.hits = 0;
         game.target = target;
     }
-    if !game.bag.open {
+    if !game.bag.open && game.menu.is_none() {
         let running = player.walking && keys.pressed(KeyCode::ShiftLeft);
         game.stats.update(dt, player.swimming, running);
         if tile.terrain == Terrain::Lava && dt > 0. {

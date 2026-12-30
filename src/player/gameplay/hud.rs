@@ -16,6 +16,7 @@ const GOLD: Rgba<u8> = Rgba([255, 206, 106, 255]);
 const TEXT: Rgba<u8> = Rgba([247, 250, 244, 255]);
 const DIM: Rgba<u8> = Rgba([173, 201, 220, 255]);
 const RED: Rgba<u8> = Rgba([255, 105, 92, 255]);
+const GREEN: Rgba<u8> = Rgba([126, 229, 163, 255]);
 
 #[derive(Resource)]
 pub(super) struct Art {
@@ -23,8 +24,8 @@ pub(super) struct Art {
     hud: RgbaImage,
     digits: RgbaImage,
     keys: RgbaImage,
-    icons: [RgbaImage; 14],
-    sprites: [Handle<Image>; 14],
+    icons: Vec<RgbaImage>,
+    sprites: Vec<Handle<Image>>,
 }
 
 fn texture(pixels: RgbaImage) -> Image {
@@ -60,6 +61,153 @@ macro_rules! art {
 }
 
 impl Art {
+    fn menu(&self, out: &mut RgbaImage, view: &View) {
+        let feedback = match view.message {
+            "MOVED" | "CRAFTED" => GREEN,
+            _ => RED,
+        };
+        match view.menu.unwrap() {
+            Menu::Storage { storing, .. } => {
+                panel(out, 0, 0, 344, 228);
+                fill(out, 2, 1, 340, 226, Rgba([14, 21, 35, 252]));
+                let chest = view.chest.unwrap();
+                self.grid(out, view.bag, 23, storing, "PACK");
+                self.grid(out, chest, 193, !storing, "CHEST");
+                fill(out, 171, 8, 1, 147, EDGE);
+                self.text(out, 23, 119, "TAB SIDE", DIM);
+                self.text(out, 23, 133, "ESC CLOSE", DIM);
+                self.text(out, 23, 147, view.message, feedback);
+                fill(out, 12, 161, 320, 1, EDGE);
+                let held = if storing {
+                    view.bag.held()
+                } else {
+                    chest.held()
+                };
+                self.text(out, 12, 168, &description(held), GOLD);
+                self.text(out, 12, 184, "ENTER STACK  SPACE ONE  H HALF  T SORT", TEXT);
+                self.text(out, 12, 198, "G DEPOSIT MATCHING   V DEPOSIT ALL", DIM);
+                self.text(out, 12, 212, "DEPOSITS KEEP HOTBAR AND TOOLS", DIM);
+            }
+            Menu::Craft(book) => {
+                panel(out, 0, 0, 344, 182);
+                fill(out, 2, 1, 340, 180, Rgba([14, 21, 35, 252]));
+                fill(out, 10, 23, 324, 1, EDGE);
+                fill(out, 10, 145, 324, 1, EDGE);
+                let recipe = book.current();
+                let count = book.recipes().count();
+                let title = book.station.map_or("HAND CRAFT", Item::name);
+                self.text(out, 12, 9, title, GOLD);
+                let category = book
+                    .category
+                    .map_or_else(|| "ALL".to_owned(), |c| format!("{c:?}").to_uppercase());
+                self.text(out, 129, 9, &format!("TAB  {category}"), DIM);
+                self.text(
+                    out,
+                    288,
+                    9,
+                    &format!("{:2}/{count:2}", book.selected + 1),
+                    TEXT,
+                );
+                fill(out, 143, 30, 1, 107, EDGE);
+                let start = book.selected.saturating_sub(3).min(count.saturating_sub(7));
+                for (i, r) in book.recipes().enumerate().skip(start).take(7) {
+                    let y = 32 + (i - start) as u32 * 16;
+                    let item = r.output.0;
+                    let (status, color) = if !r.unlocked(view.seen) {
+                        ("?", EDGE)
+                    } else if r.max(view.bag, view.seen) == 0 {
+                        ("-", RED)
+                    } else {
+                        ("+", GREEN)
+                    };
+                    let active = i == book.selected;
+                    if active {
+                        fill(out, 9, y - 3, 126, 14, SLOT);
+                        fill(out, 9, y - 3, 2, 14, GOLD);
+                    }
+                    imageops::overlay(out, &self.icons[item as usize], 17, y.into());
+                    self.text(
+                        out,
+                        32,
+                        y,
+                        item.name(),
+                        if active {
+                            GOLD
+                        } else if status == "?" {
+                            EDGE
+                        } else {
+                            TEXT
+                        },
+                    );
+                    self.text(out, 117, y, status, color);
+                }
+                let (item, n) = recipe.output;
+                let icon = imageops::resize(&self.icons[item as usize], 24, 24, imageops::Nearest);
+                imageops::overlay(out, &icon, 155, 30);
+                self.text(
+                    out,
+                    187,
+                    31,
+                    &format!("{} X{}", item.name(), u32::from(n) * u32::from(book.times)),
+                    TEXT,
+                );
+                let label = match item {
+                    Item::Plank => "FLOOR OR PARTS".into(),
+                    Item::Torch | Item::Lantern => "LOCAL LIGHT".into(),
+                    Item::Chest => "36 SLOTS".into(),
+                    Item::Bed | Item::BlueBed => "REST AT NIGHT".into(),
+                    _ if item.food() > 0 => format!("+{} FOOD", item.food()),
+                    _ if item.station() => "CRAFT STATION".into(),
+                    _ if item.tool() => {
+                        format!("{} USES  X{} POWER", item.durability(), item.power())
+                    }
+                    _ if item.structure().is_some() => "BUILD".into(),
+                    _ => "MATERIAL".into(),
+                };
+                self.text(out, 187, 45, &label, DIM);
+                for (i, &(part, n)) in recipe.inputs.iter().enumerate() {
+                    let y = 67 + i as u32 * 14;
+                    let have = view.bag.count(part);
+                    let need = u32::from(n) * u32::from(book.times);
+                    imageops::overlay(out, &self.icons[part as usize], 156, y.into());
+                    self.text(out, 172, y, part.name(), DIM);
+                    self.text(
+                        out,
+                        262,
+                        y,
+                        &format!("{have:4}/{need}"),
+                        if u32::from(have) >= need { GREEN } else { RED },
+                    );
+                }
+                let max = recipe.max(view.bag, view.seen);
+                self.text(
+                    out,
+                    156,
+                    115,
+                    &format!("< {} >     MAX {max}", book.times),
+                    GOLD,
+                );
+                if !view.message.is_empty() {
+                    self.text(out, 156, 129, view.message, feedback);
+                } else if !recipe.unlocked(view.seen) {
+                    self.text(
+                        out,
+                        156,
+                        129,
+                        &format!("FIND {}", recipe.discover.unwrap().name()),
+                        GOLD,
+                    );
+                } else if let Err(reason) = recipe.craft(view.bag, book.times, view.seen) {
+                    self.text(out, 156, 129, reason, RED);
+                } else {
+                    self.text(out, 156, 129, "READY", GREEN);
+                }
+                self.text(out, 12, 153, "W S RECIPE   A D QUANTITY   M MAX", DIM);
+                self.text(out, 12, 167, "ENTER CRAFT                 ESC CLOSE", TEXT);
+            }
+        }
+    }
+
     pub(super) fn sprite(&self, item: Item) -> Sprite {
         Sprite::from_image(self.sprites[item as usize].clone())
     }
@@ -91,7 +239,42 @@ impl Art {
         blit(out, &self.digits, (x, y), (u32::from(n) * 5, 5, 5, 7));
     }
 
-    fn slot(&self, out: &mut RgbaImage, pos: (u32, u32), bag: &Bag, i: usize) {
+    fn grid<const N: usize>(
+        &self,
+        out: &mut RgbaImage,
+        mut bag: items::Inventory<N>,
+        x: u32,
+        active: bool,
+        title: &str,
+    ) {
+        self.text(out, x, 9, title, if active { GOLD } else { DIM });
+        self.text(
+            out,
+            x + 86,
+            9,
+            &format!("{:2}/{N}", bag.slots.iter().flatten().count()),
+            DIM,
+        );
+        if !active {
+            bag.selected = N;
+        }
+        for i in 0..N {
+            self.slot(
+                out,
+                (x + 22 * (i as u32 % 6), 24 + 22 * (i as u32 / 6)),
+                &bag,
+                i,
+            );
+        }
+    }
+
+    fn slot<const N: usize>(
+        &self,
+        out: &mut RgbaImage,
+        pos: (u32, u32),
+        bag: &items::Inventory<N>,
+        i: usize,
+    ) {
         let (x, y) = pos;
         let size = if bag.open { 26 } else { 19 };
         let border = if bag.moving == Some(i) {
@@ -129,7 +312,8 @@ impl Art {
         if stack.item.tool() {
             let width = size - 6;
             fill(out, x + 3, y + size - 5, width, 2, INK);
-            let remaining = (width * u32::from(stack.uses)).div_ceil(u32::from(DURABILITY));
+            let remaining =
+                (width * u32::from(stack.uses)).div_ceil(u32::from(stack.item.durability()));
             fill(
                 out,
                 x + 3,
@@ -139,10 +323,44 @@ impl Art {
                 if stack.uses <= 5 { RED } else { GOLD },
             );
         } else {
-            fill(out, x + size - 8, y + size - 9, 7, 8, INK);
-            self.digit(out, x + size - 7, y + size - 9, stack.count);
+            let extra = if stack.count >= 10 { 5 } else { 0 };
+            fill(out, x + size - 8 - extra, y + size - 9, 7 + extra, 8, INK);
+            if extra > 0 {
+                self.digit(out, x + size - 12, y + size - 9, stack.count / 10);
+            }
+            self.digit(out, x + size - 7, y + size - 9, stack.count % 10);
         }
     }
+}
+
+fn description(held: Option<Stack>) -> String {
+    let Some(s) = held else { return "EMPTY".into() };
+    let item = s.item;
+    let name = item.name();
+    if item.tool() {
+        let action = if matches!(item, Item::Axe | Item::IronAxe) {
+            "CHOP"
+        } else {
+            "MINE"
+        };
+        return format!(
+            "{name} {action} X{}  {}/{}",
+            item.power(),
+            s.uses,
+            item.durability()
+        );
+    }
+    let hint = match item {
+        Item::Apple | Item::Bread => format!("EAT +{} FOOD", item.food()),
+        Item::Bed | Item::BlueBed => "BED / REST".into(),
+        Item::Chest => "36 SLOTS".into(),
+        Item::Torch | Item::Lantern => "PLACE LIGHT".into(),
+        Item::Plank => "FLOOR / CRAFT".into(),
+        _ if item.station() => "STATION".into(),
+        _ if item.structure().is_some() => "BUILD".into(),
+        _ => "MATERIAL".into(),
+    };
+    format!("{name} {}/{}  {hint}", s.count, item.limit())
 }
 
 fn fill(out: &mut RgbaImage, x: u32, y: u32, w: u32, h: u32, color: Rgba<u8>) {
@@ -199,6 +417,7 @@ pub(super) enum Panel {
     Belt,
     Pack,
     Message,
+    Menu,
 }
 
 impl Panel {
@@ -207,16 +426,17 @@ impl Panel {
         if matches!(self, Self::Belt) {
             (4 + 21 * i, 4)
         } else {
-            (13 + 30 * (i % 6), 25 + 29 * (i / 6))
+            (44 + 31 * (i % 6), 25 + 29 * (i / 6))
         }
     }
 
     fn size(self) -> (u32, u32) {
         match self {
             Self::Status => (90, 34),
-            Self::Belt => (202, 27),
-            Self::Pack => (202, 141),
+            Self::Belt => (212, 27),
+            Self::Pack => (268, 216),
             Self::Message => (256, 17),
+            Self::Menu => (344, 228),
         }
     }
 }
@@ -226,25 +446,11 @@ pub(super) fn setup(
     screen: Single<Entity, With<Screen>>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    let icons = [
-        art!("item/iron_axe"),
-        art!("item/iron_pickaxe"),
-        art!("item/apple"),
-        art!("item/wood"),
-        art!("item/stone"),
-        art!("item/cactus"),
-        art!("item/oxeye_daisy"),
-        art!("item/seed"),
-        art!("item/iron_ore"),
-        art!("item/gold_ore"),
-        art!("item/gem"),
-        art!("item/lapis"),
-        art!("item/cloud_ore"),
-        art!("item/obsidian"),
-    ];
+    let icons: Vec<_> = Item::ALL.iter().map(|item| decode(item.icon())).collect();
     let sprites = icons
-        .each_ref()
-        .map(|icon| images.add(texture(icon.clone())));
+        .iter()
+        .map(|icon| images.add(texture(icon.clone())))
+        .collect();
     commands.insert_resource(Art {
         font: art!("gui/font"),
         hud: art!("gui/hud"),
@@ -253,7 +459,13 @@ pub(super) fn setup(
         icons,
         sprites,
     });
-    for panel in [Panel::Status, Panel::Belt, Panel::Pack, Panel::Message] {
+    for panel in [
+        Panel::Status,
+        Panel::Belt,
+        Panel::Pack,
+        Panel::Message,
+        Panel::Menu,
+    ] {
         let (w, h) = panel.size();
         commands.spawn((
             panel,
@@ -278,7 +490,8 @@ pub(super) fn pointer(
     if input.wants_any_pointer_input() {
         return;
     }
-    if !game.enabled || game.dead() || !mouse.just_pressed(MouseButton::Left) {
+    if !game.enabled || game.dead() || game.menu.is_some() || !mouse.just_pressed(MouseButton::Left)
+    {
         return;
     }
     for (&kind, cursor) in &nodes {
@@ -288,7 +501,7 @@ pub(super) fn pointer(
         let (w, h) = kind.size();
         let p = (uv + 0.5) * Vec2::new(w as f32, h as f32);
         let (count, size) = match kind {
-            Panel::Pack => (12, 26.),
+            Panel::Pack => (items::SLOTS, 26.),
             Panel::Belt => (6, 19.),
             _ => continue,
         };
@@ -312,6 +525,9 @@ pub(super) fn pointer(
 
 #[derive(PartialEq)]
 pub(super) struct View {
+    menu: Option<Menu>,
+    chest: Option<items::Chest>,
+    seen: u64,
     region: (u32, usize),
     stats: [u8; 3],
     bag: Bag,
@@ -347,7 +563,9 @@ pub(super) fn draw(
     mut images: ResMut<Assets<Image>>,
     mut nodes: Query<(&Panel, &mut Node, &ImageNode)>,
 ) {
-    let message = if game.dead() {
+    let message = if game.menu.is_some() {
+        game.notice
+    } else if game.dead() {
         "FAINTED"
     } else if game.stats.exhausted {
         "EXHAUSTED"
@@ -368,10 +586,13 @@ pub(super) fn draw(
     {
         "SPACE TO REPAIR"
     } else {
-        ""
+        game.hint
     };
     let (size, scale) = grid.screen();
     let view = View {
+        menu: game.menu,
+        seen: game.seen,
+        chest: game.storage(),
         region: (stream.revision, stream.loaded.len()),
         stats: [
             game.stats.health,
@@ -394,13 +615,20 @@ pub(super) fn draw(
     for (kind, mut node, image) in &mut nodes {
         if last.as_ref().is_some_and(|old| {
             old.enabled == view.enabled
+                && old.menu == view.menu
                 && old.size == view.size
                 && old.scale == view.scale
                 && match kind {
                     Panel::Message => old.message == message && old.bag.open == bag.open,
-                    Panel::Status => old.stats == view.stats,
+                    Panel::Status => old.stats == view.stats && old.bag.open == bag.open,
                     Panel::Pack => old.bag == *bag && old.region == view.region,
                     Panel::Belt => old.bag == *bag,
+                    Panel::Menu => {
+                        old.chest == view.chest
+                            && old.bag == *bag
+                            && old.seen == view.seen
+                            && old.message == message
+                    }
                 }
         }) {
             continue;
@@ -408,9 +636,12 @@ pub(super) fn draw(
         let (w, h) = kind.size();
         let visible = match kind {
             Panel::Pack => bag.open,
-            Panel::Belt => !bag.open,
-            Panel::Message => !message.is_empty() && (!bag.open || message != Game::INTRO),
-            Panel::Status => true,
+            Panel::Menu => view.menu.is_some(),
+            Panel::Belt => !bag.open && game.menu.is_none(),
+            Panel::Message => {
+                game.menu.is_none() && !message.is_empty() && (!bag.open || message != Game::INTRO)
+            }
+            Panel::Status => view.menu.is_none() && !bag.open,
         };
         if !view.enabled || !visible {
             node.display = Display::None;
@@ -422,7 +653,7 @@ pub(super) fn draw(
         let (x, y) = match kind {
             Panel::Status => (7, 7),
             Panel::Belt => (center, bottom),
-            Panel::Pack => (center, logical.y.saturating_sub(h) / 2),
+            Panel::Pack | Panel::Menu => (center, logical.y.saturating_sub(h) / 2),
             Panel::Message => (
                 center,
                 if bag.open {
@@ -438,6 +669,7 @@ pub(super) fn draw(
         node.top = unit(y);
         let mut out = RgbaImage::new(w, h);
         match kind {
+            Panel::Menu => art.menu(&mut out, &view),
             Panel::Status => {
                 panel(&mut out, 0, 0, w, h);
                 for (row, n) in view.stats.iter().enumerate() {
@@ -460,7 +692,7 @@ pub(super) fn draw(
                 art.text(&mut out, 134, 5, name, GOLD);
                 if let Some(stack) = bag.held().filter(|_| bag.selected >= 6) {
                     let detail = if stack.item.tool() {
-                        format!("{}/{DURABILITY}", stack.uses)
+                        format!("{}/{}", stack.uses, stack.item.durability())
                     } else {
                         format!("X{}", stack.count)
                     };
@@ -476,10 +708,11 @@ pub(super) fn draw(
             }
             Panel::Pack => {
                 panel(&mut out, 0, 0, w, h);
+                fill(&mut out, 2, 1, w - 4, h - 2, Rgba([14, 21, 35, 252]));
                 art.text(&mut out, 12, 9, "INVENTORY", TEXT);
                 art.text(&mut out, 96, 9, "E EXIT", DIM);
                 let used = bag.slots.iter().flatten().count();
-                art.text(&mut out, 150, 9, &format!("{used:2}/12"), DIM);
+                art.text(&mut out, 214, 9, &format!("{used:2}/24"), DIM);
                 let feet = player.feet.round().as_ivec2();
                 for (x, label, stairs) in [
                     (13, "UP", Feature::StairsUp),
@@ -487,34 +720,20 @@ pub(super) fn draw(
                 ] {
                     if let Some(p) = stream.nearest_stair(feet, stairs) {
                         let direction = bearing(p - feet.div_euclid(IVec2::splat(TILE)));
-                        art.text(&mut out, x, 123, &format!("{label} {direction}"), GOLD);
+                        art.text(&mut out, x, 200, &format!("{label} {direction}"), GOLD);
                     }
                 }
-                for i in 0..12 {
+                for i in 0..items::SLOTS {
                     art.slot(&mut out, kind.slot(i), bag, i);
                 }
-                let (name, detail) = match bag.held() {
-                    None => ("EMPTY", String::new()),
-                    Some(s) if s.item.tool() => (
-                        s.item.name(),
-                        format!(
-                            "{}  {:2}/{DURABILITY}",
-                            if s.item == Item::Axe { "CHOP" } else { "MINE" },
-                            s.uses
-                        ),
-                    ),
-                    Some(s) if s.item == Item::Apple => ("APPLE", "EAT +28 FOOD".into()),
-                    Some(s) => (s.item.name(), format!("STACK {}/9", s.count)),
-                };
-                art.text(&mut out, 13, 87, name, GOLD);
-                art.text(&mut out, 190 - detail.len() as u32 * 8, 87, &detail, TEXT);
-                fill(&mut out, 12, 100, 178, 1, EDGE);
+                art.text(&mut out, 12, 145, &description(bag.held()), GOLD);
+                fill(&mut out, 12, 158, 244, 1, EDGE);
                 if bag.moving.is_some() {
-                    art.text(&mut out, 13, 109, "M PLACE    ESC CANCEL", GOLD);
+                    art.text(&mut out, 12, 166, "M PLACE    ESC CANCEL", GOLD);
                 } else {
-                    art.text(&mut out, 13, 109, "M MOVE  Q DROP", DIM);
-                    blit(&mut out, &art.keys, (130, 111), (10, 22, 28, 4));
-                    art.text(&mut out, 164, 109, "USE", DIM);
+                    art.text(&mut out, 12, 166, "M MOVE  Q DROP  H HALF  T SORT", DIM);
+                    blit(&mut out, &art.keys, (12, 183), (10, 22, 28, 4));
+                    art.text(&mut out, 46, 181, "USE    SORT KEEPS HOTBAR", DIM);
                 }
             }
         }

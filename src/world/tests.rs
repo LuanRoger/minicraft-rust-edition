@@ -145,11 +145,15 @@ fn surface_fields_agree_on_signed_margins_and_change_with_seed() {
 #[test]
 fn chunk_storage_keeps_one_margin_and_no_per_tile_alignment_gaps() {
     let chunk = generate(&Settings::default(), 0, 0).unwrap();
-    let fields = size_of::<f32>() + size_of::<Terrain>() + 1 + size_of::<Surface>();
+    assert_eq!(size_of::<Option<Feature>>(), 2);
+    let fields = size_of::<f32>()
+        + size_of::<Terrain>()
+        + size_of::<Option<Feature>>()
+        + size_of::<Surface>();
     assert_eq!(Chunk::BYTES_PER_CELL, fields);
     assert_eq!(
         chunk.allocated_tile_bytes(),
-        (SIDE as usize + 2).pow(2) * fields
+        STRIDE * (STRIDE * fields).next_multiple_of(align_of::<Row>())
     );
 }
 

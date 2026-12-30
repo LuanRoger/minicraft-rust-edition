@@ -293,6 +293,8 @@ pub(super) fn build_tileset() -> Result<(Image, Image)> {
     data.extend(layers(&cloud_corners, &cloud));
     data.extend(layers(&sheet!("lava", 16, 128), &ash));
     data.extend(composite(&sheet!("lava_border", 24, 24), &ash, true));
+    data.resize(BUILDS as usize * layer_bytes, 255);
+    append_buildings(&mut data, &mut relief, &floor)?;
     debug_assert_eq!(data.len(), ATLAS_LAYERS as usize * layer_bytes);
     let image = Image::new(
         Extent3d {
@@ -447,6 +449,158 @@ fn oriented_sand_matches_every_authored_border_pixel() -> Result {
     Ok(())
 }
 
+// Two banks of 8x8 quadrants in each array slice (portable 256-slice limit).
+fn pack(mut image: Image) -> Image {
+    let src = image.data.take().unwrap();
+    let mut dst = vec![0; 512 * 256];
+    for (i, quad) in src.as_chunks::<256>().0.iter().enumerate() {
+        let start = (i % 256 * 2 + i / 256) * 256;
+        dst[start..start + 256].copy_from_slice(quad);
+    }
+    image.data = Some(dst);
+    image.texture_descriptor.size.height = 16;
+    image.texture_descriptor.size.depth_or_array_layers = 256;
+    image
+}
+
+#[test]
+fn packed_quadrants_preserve_color_and_relief_in_both_banks() {
+    let (color, relief) = build_tileset().unwrap();
+    for image in [color, relief] {
+        let packed = pack(image.clone());
+        let data = packed.data.unwrap();
+        for (i, pixels) in image.data.unwrap().as_chunks::<256>().0.iter().enumerate() {
+            let slice = &data[i % 256 * 512..];
+            let y = usize::from(i >= 256) * 8;
+            assert_eq!(&slice[y * 32..(y + 8) * 32], pixels);
+        }
+    }
+}
+
+fn append_buildings(data: &mut Vec<u8>, relief: &mut relief::Atlas, floor: &RgbaImage) -> Result {
+    use Structure::*;
+    let mut push = |kind, variant: u16, sheet: &RgbaImage, height| {
+        let index = built_layer(kind) + variant * 4;
+        assert_eq!(data.len(), index as usize * 256);
+        relief.landmark(index, sheet, height);
+        data.extend(layers(sheet, &RgbaImage::new(16, 16)));
+    };
+    for (kind, border) in [
+        (Floor, None),
+        (Wall, Some(sheet!("wood_wall_border", 24, 24))),
+        (StoneWall, Some(sheet!("stone_wall_border", 24, 24))),
+    ] {
+        for variant in 0..5 {
+            let joined_x = variant & 1 != 0 || variant == 4;
+            let joined_y = variant & 2 != 0 || variant == 4;
+            let sprite = RgbaImage::from_fn(16, 16, |x, y| {
+                let u = x.min(15 - x);
+                let v = y.min(15 - y);
+                if let Some(border) = &border {
+                    // Miter the two straight bands at an inside corner. The
+                    // separate 16x16 wall sheet depicts an isolated pillar.
+                    let coord = |p, join| {
+                        if join {
+                            8 + p % 8
+                        } else if p < 8 {
+                            p
+                        } else {
+                            p + 8
+                        }
+                    };
+                    *border.get_pixel(
+                        coord(x, joined_x && (variant != 4 || u < v)),
+                        coord(y, joined_y && (variant != 4 || v <= u)),
+                    )
+                } else {
+                    let mut pixel = *floor.get_pixel(x, y);
+                    if (!joined_x && u == 0)
+                        || (!joined_y && v == 0)
+                        || (variant == 4 && u == 0 && v == 0)
+                    {
+                        for c in &mut pixel.0[..3] {
+                            *c = (*c as u16 * 2 / 3) as u8;
+                        }
+                    }
+                    pixel
+                }
+            });
+            push(
+                kind,
+                variant,
+                &sprite,
+                if kind == Floor { 0. } else { ROCK_HEIGHT },
+            );
+        }
+    }
+    let post = sheet!("wood_fence", 16, 16);
+    let rails = [
+        sheet!("wood_fence_left", 16, 16),
+        sheet!("wood_fence_right", 16, 16),
+        sheet!("wood_fence_top", 16, 16),
+        sheet!("wood_fence_bottom", 16, 16),
+    ];
+    for variant in 0..4 {
+        let mut sprite = RgbaImage::new(16, 16);
+        for (side, rail) in rails.iter().enumerate() {
+            if variant & (1 << (side / 2)) != 0 {
+                image::imageops::overlay(&mut sprite, rail, 0, 0);
+            }
+        }
+        // The south rail starts behind the cap. Keep the cap but leave
+        // the narrower stem visible below the horizontal rails.
+        let height = if variant & 2 != 0 { 11 } else { 16 };
+        image::imageops::overlay(
+            &mut sprite,
+            &image::imageops::crop_imm(&post, 0, 0, 16, height).to_image(),
+            0,
+            0,
+        );
+        push(Fence, variant, &sprite, 9.);
+    }
+    for (kind, sprite, height) in furnishings()? {
+        push(kind, 0, &sprite, height);
+    }
+    Ok(())
+}
+
+pub(super) fn furnishings() -> Result<[(Structure, RgbaImage, f32); 13]> {
+    use Structure::*;
+    macro_rules! furniture {
+        ($name:literal) => {
+            image::load_from_memory(include_bytes!(concat!(
+                "../../resources/assets/textures/entity/",
+                $name,
+                ".png"
+            )))?
+            .into_rgba8()
+        };
+    }
+    // The source arch has an opaque painted threshold. Cut along its inner outline.
+    let mut open = sheet!("wood_door_opened", 16, 16);
+    for y in 3..16 {
+        let inset = (7u32.saturating_sub(y)).min(3);
+        for x in 2 + inset..14 - inset {
+            open.get_pixel_mut(x, y)[3] = 0;
+        }
+    }
+    Ok([
+        (Door, sheet!("wood_door", 16, 16), 18.),
+        (OpenDoor, open, 0.),
+        (Chest, furniture!("chest"), 9.),
+        (Bench, furniture!("workbench"), 11.),
+        (Furnace, furniture!("furnace"), 15.),
+        (Anvil, furniture!("anvil"), 9.),
+        (Oven, furniture!("oven"), 13.),
+        (Loom, furniture!("loom"), 13.),
+        (DyeVat, furniture!("dyevat"), 10.),
+        (Bed, furniture!("red_bed"), 5.),
+        (BlueBed, furniture!("blue_bed"), 5.),
+        (Torch, sheet!("torch", 16, 16), 12.),
+        (Lantern, furniture!("gold_lantern"), 12.),
+    ])
+}
+
 pub fn load_tileset(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
@@ -455,8 +609,8 @@ pub fn load_tileset(
     let (image, relief) = build_tileset()?;
     commands.insert_resource(Tileset {
         mesh: meshes.add(Rectangle::new(CHUNK_SIZE, CHUNK_SIZE)),
-        image: images.add(image),
-        relief: images.add(relief),
+        image: images.add(pack(image)),
+        relief: images.add(pack(relief)),
     });
     Ok(())
 }

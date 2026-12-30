@@ -1,5 +1,8 @@
 # Benchmarks
 
+- [Construction rendering and inventory](refinement/README.md): joins, terrain, shadows, larger bags, storage and native comparisons.
+
+- [Crafting & Building](building/README.md): progression, construction, storage, lighting and keyboard replays.
 - [Sky and Lava](sky-lava/README.md): cloud depth, convection, camera sweeps and a 500-transition memory replay.
 - [World layers](layers/README.md): six environments, stair travel, resource lifetime and native frames.
 - [First gathering trip](gameplay/README.md): gameplay replay, UI captures and rendering costs.

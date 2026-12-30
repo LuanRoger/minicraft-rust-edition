@@ -138,6 +138,11 @@ impl Sites {
                         (TREE_HEIGHT, TREE_RADIUS, 1)
                     }
                     Some(Plant::Cactus) => (32., 4., 2),
+                    _ if let Some(kind) = tile.structure().filter(|kind| kind.solid()) => {
+                        let (radius, height) =
+                            crate::rendering::reflection::construction_size(kind);
+                        (height, radius, 3)
+                    }
                     _ if tile.terrain == Terrain::Rock && tile.feature.is_none() => {
                         (crate::rendering::ROCK_HEIGHT, 8., 3)
                     }

@@ -139,8 +139,37 @@ pub enum Plant {
 }
 
 /// An occupant, independent of the underlying terrain and elevation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Structure {
+    Floor,
+    Wall,
+    StoneWall,
+    Fence,
+    Door,
+    OpenDoor,
+    Chest,
+    Bench,
+    Furnace,
+    Anvil,
+    Oven,
+    Loom,
+    DyeVat,
+    Bed,
+    BlueBed,
+    Torch,
+    Lantern,
+}
+
+impl Structure {
+    pub fn solid(self) -> bool {
+        !matches!(self, Self::Floor | Self::OpenDoor)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Feature {
+    Built(Structure),
+    OnFloor(Structure),
     Plant(Plant),
     StairsDown,
     StairsUp,
@@ -163,6 +192,13 @@ pub struct Tile {
 }
 
 impl Tile {
+    pub fn structure(self) -> Option<Structure> {
+        match self.feature {
+            Some(Feature::Built(kind) | Feature::OnFloor(kind)) => Some(kind),
+            _ => None,
+        }
+    }
+
     pub fn plant(self) -> Option<Plant> {
         match self.feature {
             Some(Feature::Plant(plant)) => Some(plant),
@@ -227,6 +263,27 @@ impl Chunk {
             _ => return false,
         }
         true
+    }
+
+    /// Apply a session edit to a free tile or replace its previous construction.
+    pub fn set_structure(
+        &mut self,
+        x: i32,
+        y: i32,
+        structure: Option<Structure>,
+        over_floor: bool,
+    ) {
+        let row = &mut self.rows[(y + 1) as usize];
+        let feature = &mut row.features[(x + 1) as usize];
+        assert!(matches!(
+            feature,
+            None | Some(Feature::Built(_) | Feature::OnFloor(_))
+        ));
+        *feature = structure.map(if over_floor {
+            Feature::OnFloor
+        } else {
+            Feature::Built
+        });
     }
 
     pub const BYTES_PER_CELL: usize = size_of::<Row>() / STRIDE;

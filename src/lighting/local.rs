@@ -225,6 +225,32 @@ pub(super) fn gather(
             );
         }
     }
+    for shore in shores
+        .iter()
+        .filter(|s| s.nearby(center, half + 108. * settings.radius + reach))
+    {
+        for (xy, lantern) in shore.lamps() {
+            consider(
+                xy.x.to_bits() as u64 | (u64::from(xy.y.to_bits()) << 32),
+                xy,
+                LocalLight {
+                    height: 14.,
+                    color: if lantern {
+                        LinearRgba::rgb(1., 0.81, 0.46)
+                    } else {
+                        LinearRgba::rgb(1., 0.43, 0.105)
+                    },
+                    intensity: if lantern { 1.8 } else { 1.2 },
+                    radius: if lantern { 108. } else { 68. },
+                    enabled: true,
+                    casts_shadows: true,
+                    // Keep the authored sprite. A core of two draws a procedural frame.
+                    core: 1.5,
+                },
+                1.,
+            );
+        }
+    }
     let lava_radius = 76.;
     let lava_margin = lava_radius * settings.radius + reach;
     for shore in shores

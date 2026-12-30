@@ -2,6 +2,482 @@ use super::*;
 use crate::world;
 use std::time::Duration;
 
+fn recipe(id: &str) -> &'static crafting::Recipe {
+    crafting::RECIPES.iter().find(|r| r.id == id).unwrap()
+}
+
+#[test]
+#[ignore = "opt-in release transfer benchmark"]
+fn inventory_cpu() {
+    use std::{hint::black_box, time::Instant};
+    let mut source = Bag::default();
+    source.slots[0] = Some(Stack::new(Item::Wood, 8));
+    let mut target = items::Chest::default();
+    target.slots.fill(Some(Stack::new(Item::Stone, 8)));
+    target.slots[11] = Some(Stack::new(Item::Wood, 1));
+    let mut samples = [0.; 101];
+    for t in &mut samples {
+        let start = Instant::now();
+        for _ in 0..10000 {
+            let (mut from, mut to) = black_box((source, target));
+            from.transfer(&mut to, false).unwrap();
+            black_box((from, to));
+        }
+        *t = start.elapsed().as_secs_f64() * 1e5;
+    }
+    samples.sort_by(f64::total_cmp);
+    println!(
+        "transfer median / p95 ns = {} / {}",
+        samples[50], samples[95]
+    );
+}
+
+#[test]
+#[ignore = "opt-in release crafting benchmark"]
+fn crafting_cpu() {
+    use std::{hint::black_box, time::Instant};
+    let mut bag = Bag::default();
+    bag.slots[3] = Some(Stack::new(Item::Wood, 9));
+    bag.slots[4] = Some(Stack::new(Item::Stone, 7));
+    let book = crafting::Book {
+        station: Some(Item::Bench),
+        category: None,
+        selected: 0,
+        times: 1,
+    };
+    let mut samples = [0.; 101];
+    for t in &mut samples {
+        let start = Instant::now();
+        for _ in 0..1000 {
+            let craftable: u16 = book.recipes().map(|r| r.max(black_box(bag), 0)).sum();
+            black_box(craftable);
+        }
+        *t = start.elapsed().as_secs_f64() * 1000.;
+    }
+    samples.sort_by(f64::total_cmp);
+    println!(
+        "bench availability median / p95 us = {} / {}",
+        samples[50], samples[95]
+    );
+}
+
+#[test]
+fn batches_use_post_consumption_capacity_and_never_partially_commit() {
+    use Item::*;
+    let mut bag = Bag::default();
+    bag.slots.fill(Some(Stack::new(Stone, 9)));
+    bag.slots[0] = Some(Stack::new(Wood, 2));
+    let split = recipe("split");
+    assert_eq!(split.craft(bag, 1, 0), Err("BAG FULL"));
+    assert_eq!(split.max(bag, 0), 2);
+    assert_eq!(
+        split.craft(bag, 2, 0).unwrap().held(),
+        Some(Stack::new(Plank, 8))
+    );
+    assert_eq!(split.craft(bag, 3, 0), Err("NEED ITEMS"));
+    assert_eq!(split.craft(bag, 0, 0), Err("INVALID COUNT"));
+    assert_eq!(bag.held(), Some(Stack::new(Wood, 2)));
+    bag.slots[0] = Some(Stack::new(Wood, 3));
+    assert_eq!(split.max(bag, 0), 3);
+    bag.slots[1] = Some(Stack::new(Wood, 1));
+    assert_eq!(split.craft(bag, 1, 0).unwrap().count(Plank), 4);
+    bag.slots[1] = Some(Stack::new(Plank, 6));
+    assert_eq!(split.craft(bag, 3, 0).unwrap().count(Plank), 18);
+    bag.slots[0] = Some(Stack::new(Plank, 2));
+    bag.slots[1] = Some(Stack::new(Plank, 2));
+    let chest = recipe("chest").craft(bag, 1, 0).unwrap();
+    assert_eq!(chest.count(Plank), 0);
+    assert_eq!(chest.count(Chest), 1);
+}
+
+#[test]
+fn keyboard_max_crafts_a_batch_that_frees_its_own_slot() {
+    use KeyCode::*;
+    let (mut stream, player) = fixture();
+    let mut game = Game::default();
+    game.bag.slots.fill(Some(Stack::new(Item::Stone, 9)));
+    game.bag.slots[0] = Some(Stack::new(Item::Wood, 2));
+    let before = game.bag;
+    for key in [KeyC, ArrowRight, ArrowLeft, Enter, KeyM, Enter] {
+        let mut keys = ButtonInput::default();
+        keys.press(key);
+        assert!(game.interact(&keys, &player, &mut stream, &mut default(), &mut default()));
+        if key == KeyM {
+            assert_eq!(game.bag, before);
+            let Some(Menu::Craft(book)) = game.menu else {
+                panic!("expected recipe list")
+            };
+            assert_eq!(book.times, 2);
+        }
+    }
+    assert_eq!(game.bag.held(), Some(Stack::new(Item::Plank, 8)));
+    assert_eq!(game.bag.count(Item::Wood), 0);
+}
+
+#[test]
+fn registry_is_reachable_and_forge_unlocks_better_tools() {
+    use Item::*;
+    let mut reachable = vec![
+        Wood, Stone, Iron, Gold, Cactus, Flower, Seeds, Lapis, Cloud, Gem, Obsidian, Apple,
+    ];
+    for _ in 0..Item::ALL.len() {
+        for r in crafting::RECIPES.iter() {
+            if r.station.is_none_or(|s| reachable.contains(&s))
+                && r.discover.is_none_or(|s| reachable.contains(&s))
+                && r.inputs.iter().all(|(item, _)| reachable.contains(item))
+                && !reachable.contains(&r.output.0)
+            {
+                reachable.push(r.output.0);
+            }
+        }
+    }
+    for &item in Item::ALL {
+        assert!(reachable.contains(&item), "{item:?}");
+        if let Some(kind) = item.structure() {
+            assert_eq!(Item::recovered(kind), item);
+        }
+        assert!(!item.station() || crafting::RECIPES.iter().any(|r| r.station == Some(item)));
+    }
+    let mut bag = Bag::default();
+    for (i, (item, n)) in [(Wood, 7), (Iron, 3), (Stone, 8)].into_iter().enumerate() {
+        bag.slots[3 + i] = Some(Stack::new(item, n));
+    }
+    for (id, n) in [
+        ("split", 1),
+        ("bench", 1),
+        ("furnace", 1),
+        ("smelt_iron", 3),
+    ] {
+        bag = recipe(id).craft(bag, n, 0).unwrap();
+    }
+    assert_eq!(recipe("anvil").craft(bag, 1, 0), Err("LOCKED"));
+    let seen = 1 << Ingot as u8;
+    let bag = recipe("anvil").craft(bag, 1, seen).unwrap();
+    let bag = recipe("iron_pick").craft(bag, 1, seen).unwrap();
+    assert_eq!(bag.count(IronPick), 1);
+    assert!(IronPick.durability() > Pick.durability());
+}
+
+#[test]
+fn developer_input_blocks_menu_and_menu_consumes_harvest_and_drop() {
+    let (stream, player) = fixture();
+    let mut app = App::new();
+    app.world_mut().spawn(player);
+    let mut time = Time::<()>::default();
+    time.advance_by(Duration::from_millis(20));
+    app.insert_resource(stream)
+        .init_resource::<WorldConfig>()
+        .insert_resource(Game {
+            blocked: true,
+            ..default()
+        })
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<Weather>()
+        .init_resource::<WorldClock>()
+        .insert_resource(time)
+        .add_systems(Update, play);
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyC);
+    app.update();
+    assert!(app.world().resource::<Game>().menu.is_none());
+    app.world_mut().resource_mut::<Game>().blocked = false;
+    app.update();
+    assert!(app.world().resource::<Game>().menu.is_some());
+    let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+    keys.reset_all();
+    keys.press(KeyCode::Space);
+    keys.press(KeyCode::KeyQ);
+    keys.press(KeyCode::Tab);
+    app.update();
+    let game = app.world().resource::<Game>();
+    assert_eq!(game.bag, Bag::default());
+    assert_eq!(game.hits, 0);
+    assert!(game.drops.is_empty());
+    let Some(Menu::Craft(book)) = game.menu else {
+        panic!("expected recipe list")
+    };
+    assert_eq!(book.category, Some(crafting::Category::Supplies));
+}
+
+#[test]
+fn ore_gates_and_power_use_the_equipped_tool() {
+    let (mut stream, _) = fixture();
+    let mut game = Game::default();
+    let mut target = Target {
+        cell: IVec2::ZERO,
+        loot: Item::Gem,
+        tool: Some(Item::Pick),
+        hits: 3,
+    };
+    game.bag.selected = 1;
+    assert_eq!(target.needs(&game.bag), Some("NEED IRON PICK"));
+    game.bag.slots[1] = Some(Stack::new(Item::IronPick, 1));
+    assert_eq!(target.needs(&game.bag), None);
+    game.target = Some(target);
+    game.strike(&mut stream);
+    assert_eq!(game.hits, 2);
+    assert_eq!(game.bag.held().unwrap().uses, 55);
+    target.loot = Item::Obsidian;
+    assert_eq!(target.needs(&game.bag), Some("NEED GEM PICK"));
+    game.bag.slots[1] = Some(Stack::new(Item::GemPick, 1));
+    assert_eq!(target.needs(&game.bag), None);
+}
+
+#[test]
+fn sleeping_at_night_advances_front_and_vitals_once() {
+    let mut game = Game::default();
+    let (mut stream, mut player) = fixture();
+    let cell = (1..60)
+        .map(|x| IVec2::new(x, 2))
+        .find(|&p| stream.tile(p).unwrap().feature.is_none())
+        .unwrap();
+    stream.build(cell, Some(Structure::Bed));
+    player.facing = IVec2::NEG_Y;
+    player.feet = ((cell + IVec2::Y) * 16 + 8).as_dvec2();
+    let mut keys = ButtonInput::default();
+    keys.press(KeyCode::KeyR);
+    let mut weather = Weather::default();
+    let mut clock = WorldClock::default();
+    clock.seek(12.);
+    game.interact(&keys, &player, &mut stream, &mut clock, &mut weather);
+    assert_eq!(weather.tick, 0);
+    game.stats.health = 4;
+    game.stats.stamina = 0.;
+    clock.seek(21.);
+    game.interact(&keys, &player, &mut stream, &mut clock, &mut weather);
+    assert_eq!(clock.fraction, 0.25);
+    assert!(weather.tick > 0);
+    assert_eq!(
+        (game.stats.hunger, game.stats.health, game.stats.stamina),
+        (90., 7, 100.)
+    );
+}
+
+#[test]
+fn maximum_matches_exhaustive_transactions_with_fragmented_stacks() {
+    for recipe in crafting::RECIPES.iter() {
+        for empty in 0..=3 {
+            let mut bag = Bag::default();
+            bag.slots.fill(None);
+            for (i, slot) in bag.slots.iter_mut().enumerate().skip(empty) {
+                let item = if i % 5 == 0 {
+                    recipe.output.0
+                } else {
+                    recipe.inputs[i % recipe.inputs.len()].0
+                };
+                *slot = Some(Stack::new(item, 1 + (i as u8 * 7) % item.limit()));
+            }
+            let bound = recipe
+                .inputs
+                .iter()
+                .map(|&(item, n)| bag.count(item) / u16::from(n))
+                .min()
+                .unwrap();
+            let expected = (1..=bound)
+                .rev()
+                .find(|&n| recipe.craft(bag, n, u64::MAX).is_ok())
+                .unwrap_or(0);
+            assert_eq!(recipe.max(bag, u64::MAX), expected, "{}", recipe.id);
+        }
+    }
+}
+
+#[test]
+fn large_batches_and_protected_deposits_conserve_stacks() {
+    use Item::*;
+    use KeyCode::*;
+    let mut game = Game::default();
+    game.bag.slots.fill(Some(Stack::new(Wood, 99)));
+    assert_eq!(game.bag.count(Wood), 2376);
+    let split = recipe("split");
+    assert_eq!(split.max(game.bag, 0), 0);
+    game.bag.slots[6..].fill(None);
+    assert_eq!(split.max(game.bag, 0), 594);
+    assert_eq!(split.craft(game.bag, 594, 0).unwrap().count(Plank), 2376);
+    assert!(split.craft(game.bag, u16::MAX, 0).is_err());
+    let (mut stream, player) = fixture();
+    let cell = IVec2::ZERO;
+    let mut chest = items::Chest::default();
+    chest.slots[35] = Some(Stack::new(Wood, 98));
+    game.chests.insert((game.layer, cell), chest);
+    game.menu = Some(Menu::Storage {
+        cell,
+        storing: true,
+    });
+    game.bag.slots[6] = Some(Stack::new(Wood, 99));
+    game.bag.slots[7] = Some(Stack::new(Stone, 30));
+    game.bag.slots[8] = Some(Stack::new(Axe, 1));
+    game.bag.selected = 6;
+    for key in [KeyH, KeyT, KeyG, KeyV] {
+        let mut keys = ButtonInput::default();
+        keys.press(key);
+        game.interact(&keys, &player, &mut stream, &mut default(), &mut default());
+        let chest = game.storage().unwrap();
+        assert_eq!(game.bag.count(Wood) + chest.count(Wood), 791);
+        assert_eq!(game.bag.count(Axe), 1);
+        assert_eq!(game.bag.count(Stone), if key == KeyV { 0 } else { 30 });
+        if key == KeyH {
+            assert_eq!(game.bag.held().unwrap().count, 50);
+        }
+        if key == KeyG {
+            assert_eq!(chest.slots[35].unwrap().count, 99);
+        }
+    }
+    assert_eq!(game.bag.count(Wood), 594);
+}
+
+#[test]
+fn storage_moves_only_what_fits_and_preserves_wear() {
+    let mut bag = Bag::default();
+    bag.slots[0].as_mut().unwrap().uses = 2;
+    let mut chest = items::Chest::default();
+    chest.slots.fill(Some(Stack::new(Item::Stone, 99)));
+    assert_eq!(chest.count(Item::Stone), 3564);
+    assert_eq!(bag.transfer(&mut chest, false), Err("NO SPACE"));
+    chest.slots[4] = None;
+    bag.transfer(&mut chest, false).unwrap();
+    chest.selected = 4;
+    assert!(bag.held().is_none());
+    assert_eq!(chest.held().unwrap().uses, 2);
+    chest.transfer(&mut bag, true).unwrap();
+    assert_eq!(bag.held().unwrap().uses, 2);
+    chest.slots[4] = Some(Stack::new(Item::Apple, 29));
+    bag.selected = 2;
+    bag.transfer(&mut chest, false).unwrap();
+    assert_eq!((chest.count(Item::Apple), bag.count(Item::Apple)), (30, 1));
+    chest.transfer(&mut bag, true).unwrap();
+    assert_eq!((chest.count(Item::Apple), bag.count(Item::Apple)), (29, 2));
+}
+
+#[test]
+fn fence_requires_clear_ground_and_recovery_space() {
+    let (mut stream, mut player) = fixture();
+    let mut game = Game::default();
+    game.bag.slots[0] = Some(Stack::new(Item::Fence, 1));
+    player.facing = IVec2::NEG_Y;
+    let at = |predicate: fn(Tile) -> bool| {
+        (1..60)
+            .flat_map(|x| (1..60).map(move |y| IVec2::new(x, y)))
+            .find(|&p| predicate(stream.tile(p).unwrap()))
+            .unwrap()
+    };
+    let water = at(super::super::water);
+    let ground = at(|t| t.terrain == Terrain::Grass && t.feature.is_none());
+    player.feet = ((water + IVec2::Y) * 16 + 8).as_dvec2();
+    game.place(&player, &mut stream, Structure::Fence);
+    assert_eq!(game.bag.count(Item::Fence), 1);
+    player.feet = ((ground + IVec2::Y) * 16 + IVec2::new(8, 1)).as_dvec2();
+    assert!(!game.valid(&player, &stream, Structure::Fence));
+    player.feet.y += 7.;
+    game.place(&player, &mut stream, Structure::Fence);
+    assert_eq!(game.bag.count(Item::Fence), 0);
+    assert!(!passable(stream.tile(ground).unwrap()));
+    game.bag.slots.fill(Some(Stack::new(Item::Stone, 9)));
+    let mut keys = ButtonInput::default();
+    keys.press(KeyCode::KeyX);
+    game.interact(&keys, &player, &mut stream, &mut default(), &mut default());
+    assert_eq!(game.notice, "BAG FULL");
+    assert_eq!(
+        stream.tile(ground).unwrap().structure(),
+        Some(Structure::Fence)
+    );
+}
+
+#[test]
+fn village_chests_store_items_but_cannot_be_recovered() {
+    use KeyCode::*;
+    let mut stream = Stream::default();
+    let cell = (-2..=2)
+        .flat_map(|y| (-2..=2).map(move |x| IVec2::new(x, y)))
+        .find_map(|key| {
+            let chunk = world::generate(&default(), key.x, key.y).unwrap();
+            let local = (0..SIDE * SIDE)
+                .map(|i| IVec2::new(i % SIDE, i / SIDE))
+                .find(|p| chunk.tile(p.x, p.y).feature == Some(Feature::Chest))?;
+            stream.loaded.insert(key, (Entity::PLACEHOLDER, chunk));
+            Some(key * SIDE + local)
+        })
+        .unwrap();
+    let player = Player {
+        feet: ((cell + IVec2::Y) * TILE + 8).as_dvec2(),
+        facing: IVec2::NEG_Y,
+        ..default()
+    };
+    let mut game = Game::default();
+    for key in [KeyX, KeyR, Enter, Escape, KeyR] {
+        let mut keys = ButtonInput::default();
+        keys.press(key);
+        game.interact(&keys, &player, &mut stream, &mut default(), &mut default());
+    }
+    assert_eq!(game.storage().unwrap().count(Item::Axe), 1);
+    assert_eq!(game.bag.count(Item::Chest), 0);
+    assert_eq!(stream.tile(cell).unwrap().feature, Some(Feature::Chest));
+}
+
+#[test]
+fn build_open_store_travel_and_recover_floor() {
+    use KeyCode::*;
+    let (mut stream, mut player) = fixture();
+    let cell = (1..60)
+        .map(|x| IVec2::new(x, 2))
+        .find(|&p| {
+            stream
+                .tile(p)
+                .is_some_and(|t| t.feature.is_none() && t.terrain == Terrain::Grass)
+        })
+        .unwrap();
+    player.feet = ((cell + IVec2::Y) * 16 + 8).as_dvec2();
+    player.facing = IVec2::NEG_Y;
+    let mut game = Game::default();
+    let mut clock = WorldClock::default();
+    let mut weather = Weather::default();
+    let mut press = |game: &mut Game, stream: &mut Stream, key| {
+        let mut keys = ButtonInput::default();
+        keys.press(key);
+        if !game.interact(&keys, &player, stream, &mut clock, &mut weather) {
+            game.act(&keys, stream, &player);
+        }
+    };
+    game.bag.selected = 3;
+    for item in [Item::Plank, Item::Door] {
+        game.bag.slots[3] = Some(Stack::new(item, 1));
+        press(&mut game, &mut stream, Space);
+        assert!(game.bag.held().is_none());
+    }
+    assert!(!passable(stream.tile(cell).unwrap()));
+    press(&mut game, &mut stream, KeyR);
+    assert!(passable(stream.tile(cell).unwrap()));
+    press(&mut game, &mut stream, KeyX);
+    assert_eq!(game.bag.count(Item::Door), 1);
+    assert_eq!(
+        stream.tile(cell).unwrap().feature,
+        Some(Feature::Built(Structure::Floor))
+    );
+    game.bag.selected = 4;
+    game.bag.slots[4] = Some(Stack::new(Item::Chest, 2));
+    press(&mut game, &mut stream, Space);
+    press(&mut game, &mut stream, Space);
+    assert_eq!(game.bag.count(Item::Chest), 1);
+    press(&mut game, &mut stream, KeyR);
+    game.bag.selected = 0;
+    press(&mut game, &mut stream, Enter);
+    assert_eq!(game.storage().unwrap().count(Item::Axe), 1);
+    game.enter(Layer::Iron);
+    assert!(game.menu.is_none());
+    game.enter(Layer::Surface);
+    press(&mut game, &mut stream, KeyX);
+    assert_eq!(game.notice, "EMPTY CHEST FIRST");
+    for key in [KeyR, Tab, Enter, Escape, KeyX, KeyX, KeyX] {
+        press(&mut game, &mut stream, key);
+    }
+    assert_eq!(game.bag.count(Item::Axe), 1);
+    assert_eq!(game.bag.count(Item::Chest), 2);
+    assert_eq!(game.bag.count(Item::Plank), 1);
+    assert!(game.chests.is_empty());
+    assert!(stream.tile(cell).unwrap().feature.is_none());
+}
+
 fn fixture() -> (Stream, Player) {
     let mut stream = Stream::default();
     stream.loaded.insert(
@@ -238,6 +714,7 @@ fn lava_hurts_on_contact_then_respects_injury_cooldown() {
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<Game>()
         .init_resource::<Weather>()
+        .init_resource::<WorldClock>()
         .init_resource::<WorldConfig>()
         .add_systems(Update, play);
     for _ in 0..2 {
@@ -260,6 +737,7 @@ fn interrupted_work_and_death_reset_progress_and_keep_the_bag() {
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<WorldConfig>()
         .init_resource::<Weather>()
+        .init_resource::<WorldClock>()
         .init_resource::<Game>()
         .add_systems(Update, play);
     app.world_mut()

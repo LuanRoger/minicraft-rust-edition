@@ -81,7 +81,7 @@ impl MemoryAssets<'_, '_> {
             kib(world_bytes - interior),
         ))
         .on_hover_text(format!(
-            "{} bytes per stored tile: elevation, terrain, plant and surface fields.",
+            "{} bytes per stored tile: elevation, terrain, feature and surface fields; excludes row padding.",
             world::Chunk::BYTES_PER_CELL,
         ));
         ui.label(format!(

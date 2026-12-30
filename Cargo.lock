@@ -3771,6 +3771,8 @@ dependencies = [
  "dhat",
  "fastnoise-lite",
  "image",
+ "ron",
+ "serde",
  "tracing",
  "tracing-log",
  "tracing-subscriber",

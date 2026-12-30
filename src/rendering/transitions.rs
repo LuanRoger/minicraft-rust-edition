@@ -93,16 +93,53 @@ fn all_blob_masks_match_the_original_rock_quadrants() {
     assert_eq!(masks.len(), 47);
 }
 
+pub(super) fn connects(kind: Structure, other: crate::world::Tile) -> bool {
+    other.structure() == Some(kind)
+        || (kind != Structure::Floor
+            && matches!(
+                other.structure(),
+                Some(Structure::Door | Structure::OpenDoor)
+            ))
+        || (kind == Structure::Floor && matches!(other.feature, Some(Feature::OnFloor(_))))
+}
+
+fn building(chunk: &Chunk, x: i32, y: i32, dx: i32, dy: i32, kind: Structure) -> u16 {
+    let mut index = built_layer(kind) + u16::from(dx > 0) + 2 * u16::from(dy < 0);
+    if matches!(
+        kind,
+        Structure::Floor | Structure::Wall | Structure::StoneWall | Structure::Fence
+    ) {
+        let h = connects(kind, chunk.tile(x + dx, y));
+        let v = connects(kind, chunk.tile(x, y + dy));
+        let variant =
+            if kind != Structure::Fence && h && v && !connects(kind, chunk.tile(x + dx, y + dy)) {
+                4
+            } else {
+                u16::from(h) + 2 * u16::from(v)
+            };
+        index += variant * 4;
+    }
+    index
+}
+
 fn quadrant(chunk: &Chunk, x: i32, y: i32, dx: i32, dy: i32, rock_mask: u8) -> TileData {
     let cell = chunk.tile(x, y);
-    let terrain = cell.terrain;
+    if let Some(kind) = cell.structure() {
+        return TileData::from_tileset_index(building(chunk, x, y, dx, dy, kind));
+    }
+    if let Some(feature) = cell.feature {
+        return TileData::from_tileset_index(
+            feature_layer(feature) + u16::from(dx > 0) + 2 * u16::from(dy < 0),
+        );
+    }
+    ground(chunk, x, y, dx, dy, rock_mask)
+}
+
+fn ground(chunk: &Chunk, x: i32, y: i32, dx: i32, dy: i32, rock_mask: u8) -> TileData {
+    let terrain = chunk.tile(x, y).terrain;
     let base = material(terrain);
-    // World Y points up; sheet rows run down.
     let col = u16::from(dx > 0);
     let row = u16::from(dy < 0);
-    if let Some(feature) = cell.feature {
-        return TileData::from_tileset_index(feature_layer(feature) + row * 2 + col);
-    }
     if base == ROCK {
         return TileData::from_tileset_index(rock_layer(rock_mask, col, row));
     }
@@ -203,8 +240,7 @@ fn appearance(chunk: &Chunk, x: i32, y: i32) -> u8 {
     let mut shore = false;
     let mut canopy = false;
     let mut stone = false;
-    let mut winner =
-        matches!(tile.terrain, Grass | Sand) && tile.feature.is_none() && field.rank < 44;
+    let mut winner = matches!(tile.terrain, Grass | Sand) && bare(tile) && field.rank < 44;
     // Keep offsets in sync with ground_art. Even the closest candidate two
     // cells away is 26 pixels distant, outside both exclusion radii.
     let jitter = |variation: i8| (variation.unsigned_abs() % 3) as usize;
@@ -219,7 +255,7 @@ fn appearance(chunk: &Chunk, x: i32, y: i32) -> u8 {
             Some(Plant::Oak | Plant::Spruce | Plant::Birch)
         );
         stone |= other.terrain == Rock;
-        if winner && other.feature.is_none() && matches!(other.terrain, Grass | Sand) {
+        if winner && bare(other) && matches!(other.terrain, Grass | Sand) {
             let neighbor = chunk.surface(x + dx, y + dy);
             // Sheet Y runs down. Lexicographic offsets break ties by global cell.
             let delta = IVec2::new(dx, -dy) * TILE_SIZE as i32
@@ -306,6 +342,25 @@ pub(super) fn visit_tiles(chunk: &Chunk, elevation_view: bool, mut emit: impl Fn
                     }
                     for dx in [-1, 1] {
                         let mut tile = quadrant(chunk, x, y, dx, dy, *mask);
+                        // Opaque ground uses nine bits. The upper seven encode an
+                        // unrotated overlay relative to the start of the second bank.
+                        if tile.tileset_index >= built_layer(Structure::Fence) {
+                            let overlay = tile.tileset_index - BUILDS;
+                            tile = if matches!(chunk.tile(x, y).feature, Some(Feature::OnFloor(_)))
+                            {
+                                TileData::from_tileset_index(building(
+                                    chunk,
+                                    x,
+                                    y,
+                                    dx,
+                                    dy,
+                                    Structure::Floor,
+                                ))
+                            } else {
+                                ground(chunk, x, y, dx, dy, *mask)
+                            };
+                            tile.tileset_index |= overlay << 9;
+                        }
                         tile.color = colors[x as usize];
                         emit(tile);
                     }
@@ -346,6 +401,13 @@ fn corner(chunk: &Chunk, x: i32, y: i32) -> ([u8; 2], u8) {
 
 // Low nibble belongs to Bevy. The next four bits store canopy interception
 // and depression class. The high byte holds the four mist corners.
+fn bare(tile: crate::world::Tile) -> bool {
+    matches!(
+        tile.feature,
+        None | Some(Feature::Built(_) | Feature::OnFloor(_))
+    )
+}
+
 fn surface_flags(chunk: &Chunk, x: i32, y: i32) -> u8 {
     use Terrain::*;
     let tile = chunk.tile(x, y);
@@ -370,15 +432,12 @@ fn surface_flags(chunk: &Chunk, x: i32, y: i32) -> u8 {
     } else {
         cover.min(2)
     };
-    let capacity = if matches!(tile.terrain, Sand | Grass)
-        && tile.feature.is_none()
-        && relief < 0.036
-        && mean > 0.0025
-    {
-        1 + u8::from(mean > 0.005) + u8::from(mean > 0.009)
-    } else {
-        0
-    };
+    let capacity =
+        if matches!(tile.terrain, Sand | Grass) && bare(tile) && relief < 0.036 && mean > 0.0025 {
+            1 + u8::from(mean > 0.005) + u8::from(mean > 0.009)
+        } else {
+            0
+        };
     cover << 4 | capacity << 6
 }
 
@@ -419,6 +478,118 @@ pub fn tile_image(chunk: &Chunk, elevation_view: bool) -> Image {
     image.texture_descriptor.label = Some(CHUNK_TILE_TEXTURE);
     image.asset_usage = RenderAssetUsages::RENDER_WORLD;
     image
+}
+
+#[test]
+fn overlays_leave_packed_ground_and_neighbors_intact() {
+    use Structure::*;
+    let mut chunk = crate::world::generate(&default(), -1, 0).unwrap();
+    let mut cells = Vec::new();
+    for x in 0..SIDE {
+        for y in 0..SIDE {
+            let tile = chunk.tile(x, y);
+            if tile.feature.is_none() && matches!(tile.terrain, Terrain::Grass | Terrain::Sand) {
+                cells.push((x, y));
+            }
+        }
+    }
+    assert!(cells.len() > 100);
+    for floor in [false, true] {
+        for &(x, y) in &cells {
+            chunk.set_structure(x, y, floor.then_some(Floor), false);
+        }
+        let before = tile_image(&chunk, false).data.unwrap();
+        let objects = [Fence, Chest, Bench, Torch, Lantern, Bed, OpenDoor];
+        for (i, &(x, y)) in cells.iter().enumerate() {
+            chunk.set_structure(x, y, Some(objects[i % objects.len()]), floor);
+        }
+        let mut after = tile_image(&chunk, false).data.unwrap();
+        let mut overlays = 0;
+        for pixel in after.as_chunks_mut::<8>().0 {
+            overlays += usize::from(pixel[1] > 1);
+            pixel[1] &= 1;
+        }
+        assert_eq!(overlays, 4 * cells.len());
+        assert!(before == after);
+    }
+}
+
+#[test]
+fn every_building_quadrant_joins_across_margins_and_separates_materials() {
+    use Structure::*;
+    let mut chunk = crate::world::generate(&Default::default(), -1, -1).unwrap();
+    let p = SIDE - 1;
+    let (color, relief) = atlas::build_tileset().unwrap();
+    let pixel = |layer: u16, x: usize, y: usize| {
+        let start = usize::from(layer) * 256 + 4 * (y * 8 + x);
+        (
+            color.data.as_ref().unwrap()[start + 3],
+            relief.data.as_ref().unwrap()[start + 3],
+        )
+    };
+    for y in p - 1..=p + 1 {
+        for x in p - 1..=p + 1 {
+            chunk.clear_resource(x, y);
+        }
+    }
+    for kind in [Wall, StoneWall, Floor, Fence] {
+        chunk.set_structure(p, p, Some(kind), false);
+        for raw in 0u8..=255 {
+            for (bit, (x, y)) in NEIGHBORS.into_iter().enumerate() {
+                chunk.set_structure(p + x, p + y, (raw & (1 << bit) != 0).then_some(kind), false);
+            }
+            for (q, (dx, dy, h, v, d)) in [
+                (-1, 1, 16, 4, 8),
+                (1, 1, 1, 4, 2),
+                (-1, -1, 16, 64, 32),
+                (1, -1, 1, 64, 128),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let variant = match (raw & h != 0, raw & v != 0, raw & d != 0) {
+                    (true, true, false) if kind != Fence => 4,
+                    (true, true, _) => 3,
+                    (false, true, _) => 2,
+                    (true, false, _) => 1,
+                    _ => 0,
+                };
+                let actual = quadrant(&chunk, p, p, dx, dy, 0).tileset_index;
+                assert_eq!(actual, built_layer(kind) + variant * 4 + q as u16);
+                for y in 0..8 {
+                    for x in 0..8 {
+                        let (alpha, height) = pixel(actual, x, y);
+                        assert_eq!(height > 0, alpha != 0 && kind != Floor);
+                        if kind != Fence {
+                            assert_eq!(alpha, 255);
+                        } else if x == if dx < 0 { 0 } else { 7 } && y == if dy > 0 { 6 } else { 2 }
+                        {
+                            assert_eq!(alpha != 0, raw & h != 0);
+                        } else if y == if dy > 0 { 0 } else { 7 } && x == if dx < 0 { 7 } else { 0 }
+                        {
+                            assert_eq!(alpha != 0, raw & v != 0);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    chunk.set_structure(p, p, Some(Wall), false);
+    chunk.set_structure(p + 1, p, Some(StoneWall), false);
+    assert_eq!(
+        quadrant(&chunk, p, p, 1, 1, 0).tileset_index,
+        built_layer(Wall) + 1
+    );
+    chunk.set_structure(p + 1, p, Some(Door), false);
+    assert_eq!(
+        quadrant(&chunk, p, p, 1, 1, 0).tileset_index,
+        built_layer(Wall) + 5
+    );
+    chunk.set_structure(p + 1, p, None, false);
+    assert_eq!(
+        quadrant(&chunk, p, p, 1, 1, 0).tileset_index,
+        built_layer(Wall) + 1
+    );
 }
 
 #[test]

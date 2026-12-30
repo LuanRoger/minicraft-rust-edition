@@ -1,0 +1,33 @@
+#![enable(implicit_some)]
+[
+    (id:"split", category:Supplies, inputs:[(Wood,1)], output:(Plank,4)),
+    (id:"bench", category:Workshop, inputs:[(Plank,4),(Wood,1)], output:(Bench,1)),
+    (id:"torch", category:Home, inputs:[(Wood,1),(Seeds,1)], output:(Torch,3)),
+    (id:"axe", category:Tools, inputs:[(Stone,2),(Wood,1)], output:(Axe,1)),
+    (id:"pick", category:Tools, inputs:[(Stone,3),(Wood,1)], output:(Pick,1)),
+
+    (id:"saw", station:Bench, category:Supplies, inputs:[(Wood,1)], output:(Plank,6)),
+    (id:"wall", station:Bench, category:Build, inputs:[(Plank,2)], output:(Wall,3)),
+    (id:"door", station:Bench, category:Build, inputs:[(Plank,2)], output:(Door,1)),
+    (id:"fence", station:Bench, category:Build, inputs:[(Plank,1)], output:(Fence,3)),
+    (id:"masonry", station:Bench, category:Build, inputs:[(Stone,2)], output:(StoneWall,3)),
+    (id:"chest", station:Bench, category:Home, inputs:[(Plank,4)], output:(Chest,1)),
+    (id:"bed", station:Bench, category:Home, inputs:[(Cloth,2),(Plank,3)], output:(Bed,1)),
+    (id:"furnace", station:Bench, category:Workshop, inputs:[(Stone,6)], output:(Furnace,1)),
+    (id:"anvil", station:Bench, category:Workshop, discover:Ingot, inputs:[(Ingot,3),(Stone,2)], output:(Anvil,1)),
+    (id:"oven", station:Bench, category:Workshop, inputs:[(Stone,3),(Plank,2)], output:(Oven,1)),
+    (id:"loom", station:Bench, category:Workshop, inputs:[(Plank,3),(Wood,1)], output:(Loom,1)),
+    (id:"dye_vat", station:Bench, category:Workshop, inputs:[(Plank,3),(Flower,1)], output:(DyeVat,1)),
+
+    (id:"smelt_iron", station:Furnace, category:Supplies, inputs:[(Iron,1),(Wood,1)], output:(Ingot,2)),
+    (id:"smelt_gold", station:Furnace, category:Supplies, discover:Gold, inputs:[(Gold,1),(Wood,1)], output:(Bullion,2)),
+    (id:"iron_pick", station:Anvil, category:Tools, inputs:[(Ingot,2),(Wood,1)], output:(IronPick,1)),
+    (id:"iron_axe", station:Anvil, category:Tools, inputs:[(Ingot,2),(Wood,1)], output:(IronAxe,1)),
+    (id:"gem_pick", station:Anvil, category:Tools, discover:Gem, inputs:[(Gem,2),(Bullion,1),(Ingot,1)], output:(GemPick,1)),
+    (id:"lantern", station:Anvil, category:Home, discover:Cloud, inputs:[(Bullion,1),(Cloud,1),(Torch,1)], output:(Lantern,1)),
+    (id:"dark_forge", station:Anvil, category:Tools, discover:Obsidian, inputs:[(Obsidian,1),(Wood,1)], output:(GemPick,1)),
+    (id:"bread", station:Oven, category:Supplies, inputs:[(Seeds,2)], output:(Bread,2)),
+    (id:"weave", station:Loom, category:Supplies, inputs:[(Flower,2)], output:(Cloth,1)),
+    (id:"fibre", station:Loom, category:Supplies, inputs:[(Cactus,1)], output:(Cloth,2)),
+    (id:"blue_bed", station:DyeVat, category:Home, discover:Lapis, inputs:[(Bed,1),(Lapis,1)], output:(BlueBed,1)),
+]

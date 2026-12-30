@@ -33,10 +33,10 @@ pub(super) fn world_scene(
             stamp(xy, 8., [3.5 * gain, 0.57 * gain, 0.04 * gain, 2.]);
         }
         for (kind, proxy) in shore.local_blockers() {
-            // Only solid stems and exposed rock faces intercept planar rays.
+            // Construction and rock blockers carry their plan radius.
             use crate::rendering::reflection::BlockerKind;
             match kind {
-                BlockerKind::Rock => stamp(proxy.xy(), 8., [0.42, 0.38, 0.36, 1.]),
+                BlockerKind::Rock => stamp(proxy.xy(), proxy.z, [0.42, 0.38, 0.36, 1.]),
                 BlockerKind::Vegetation => stamp(proxy.xy(), 3., [0.22, 0.55, 0.15, 1.]),
             }
         }

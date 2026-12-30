@@ -81,6 +81,7 @@ fn tile_at(stream: &Stream, pixels: IVec2) -> Option<Tile> {
 
 fn passable(tile: Tile) -> bool {
     match tile.feature {
+        Some(Feature::Built(kind) | Feature::OnFloor(kind)) => !kind.solid(),
         Some(Feature::StairsDown | Feature::StairsUp) => true,
         Some(Feature::Plant(Plant::Poppy | Plant::Fern | Plant::Daisy) | Feature::RuinFloor)
         | None => !matches!(tile.terrain, Terrain::Rock | Terrain::Void),
@@ -251,10 +252,10 @@ pub(crate) fn control(
         game.blocked = true;
     }
     if game.enabled && !game.blocked {
-        if !game.dead() {
+        if !game.dead() && game.menu.is_none() {
             game.bag.navigate(&keys);
         }
-        if game.bag.open || game.dead() {
+        if game.bag.open || game.dead() || game.menu.is_some() {
             player.walking = false;
             return;
         }
@@ -305,6 +306,18 @@ pub(crate) fn control(
     let follow_player = || {
         let speed = game.speed(player.swimming, &keys);
         player.advance(&stream, direction, time.delta_secs_f64() * speed);
+        if game.enabled && player.facing != IVec2::ZERO {
+            for (key, facing) in [
+                (ArrowUp, IVec2::Y),
+                (ArrowDown, IVec2::NEG_Y),
+                (ArrowLeft, IVec2::NEG_X),
+                (ArrowRight, IVec2::X),
+            ] {
+                if keys.pressed(key) {
+                    player.facing = facing;
+                }
+            }
+        }
         player.feet
     };
     #[cfg(feature = "debug-tools")]

@@ -100,6 +100,9 @@ fn layers_cancel_pending_work_and_restore_only_their_own_edits() {
         })
         .unwrap();
     assert!(app.world_mut().resource_mut::<Stream>().harvest(p));
+    app.world_mut()
+        .resource_mut::<Stream>()
+        .build(p, Some(world::Structure::Chest));
     for _ in 0..3 {
         app.world_mut().resource_mut::<WorldConfig>().layer = Layer::Lava;
         app.update();
@@ -111,6 +114,10 @@ fn layers_cancel_pending_work_and_restore_only_their_own_edits() {
         switch(&mut app, Layer::Iron);
         let s = app.world().resource::<Stream>();
         assert_eq!(s.tile(p).unwrap().terrain, Terrain::Dirt);
+        assert_eq!(
+            s.tile(p).unwrap().feature,
+            Some(world::Feature::Built(world::Structure::Chest))
+        );
         assert_eq!(s.cleared.values().flatten().count(), s.cleared.len());
     }
 }
@@ -181,6 +188,8 @@ fn edits_update_live_assets_halos_and_survive_eviction() {
         assert_eq!(halo.tile(-1, edge.y.rem_euclid(SIDE)), t);
     };
     verify(&app);
+    let door = Some(world::Structure::OpenDoor);
+    app.world_mut().resource_mut::<Stream>().build(edge, door);
     for x in [8. * CHUNK_SIZE, 0.] {
         app.world_mut()
             .get_mut::<Transform>(camera)
@@ -190,14 +199,31 @@ fn edits_update_live_assets_halos_and_survive_eviction() {
         update_until(&mut app, |_, s| s.loaded.len() == CAPACITY);
         assert!(app.world().get_entity(old).is_err());
     }
+    let s = app.world().resource::<Stream>();
+    let halo = &s.loaded[&IVec2::new(0, edge.y.div_euclid(SIDE))].1;
+    assert_eq!(
+        halo.tile(-1, edge.y.rem_euclid(SIDE)).feature,
+        door.map(world::Feature::Built)
+    );
+    assert_eq!(at(&app, edge).feature, door.map(world::Feature::Built));
+    app.world_mut().resource_mut::<WorldConfig>().elevation_view = true;
+    update_until(&mut app, |_, s| s.loaded.len() == CAPACITY);
+    assert_eq!(at(&app, edge).structure(), door);
+    app.world_mut().resource_mut::<WorldConfig>().elevation_view = false;
+    update_until(&mut app, |_, s| s.loaded.len() == CAPACITY);
+    assert_eq!(at(&app, edge).structure(), door);
+    app.world_mut().resource_mut::<Stream>().build(edge, None);
     verify(&app);
     assert!(!blocker(
         app.world(),
         app.world().resource::<Stream>().loaded[&IVec2::ZERO].0
     ));
+    app.world_mut().resource_mut::<Stream>().build(edge, door);
+    assert!(!app.world().resource::<Stream>().built.is_empty());
     app.world_mut().resource_mut::<WorldConfig>().settings.seed += 1;
     app.update();
     assert!(app.world().resource::<Stream>().cleared.is_empty());
+    assert!(app.world().resource::<Stream>().built.is_empty());
 }
 
 #[test]

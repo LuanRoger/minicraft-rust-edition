@@ -204,7 +204,7 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
             layer += settings.extra_frames + (frame - 1u) * 4u;
         }
     }
-    let piece = textureDimensions(atlas);
+    let piece = vec2(8u);
     let pixel = min(vec2<u32>(input.uv * vec2<f32>(grid * piece)), grid * piece - 1u) % piece;
     let art = textureLoad(atlas, pixel, layer, 0);
     let world = floor(input.world_position.xy) + 0.5;

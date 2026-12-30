@@ -211,6 +211,34 @@ pub(super) fn draw(
                 4.,
             );
         }
+        if !game.bag.open
+            && game.menu.is_none()
+            && !player.swimming
+            && let Some(stack) = game.bag.held()
+            && let Some(kind) = stack.item.structure()
+        {
+            let center = Game::facing(&player) * TILE + 8;
+            let color = if game.valid(&player, &stream, kind) {
+                Color::srgb_u8(115, 255, 154)
+            } else {
+                Color::srgb_u8(255, 85, 76)
+            };
+            let mut ghost = art.sprite(stack.item);
+            ghost.color = Color::WHITE.with_alpha(0.8);
+            paint(ghost, center, 4.);
+            for sign in [-1, 1] {
+                paint(
+                    Sprite::from_color(color, Vec2::new(15., 1.)),
+                    center + IVec2::Y * sign * 7,
+                    4.,
+                );
+                paint(
+                    Sprite::from_color(color, Vec2::new(1., 15.)),
+                    center + IVec2::X * sign * 7,
+                    4.,
+                );
+            }
+        }
         if let Some(target) = game.target {
             let center = target.cell * TILE + 8;
             let correct = target.needs(&game.bag).is_none();

@@ -12,7 +12,7 @@ mod tests;
 mod transitions;
 mod water;
 
-use crate::world::{Feature, Plant, SIDE};
+use crate::world::{Feature, Plant, SIDE, Structure};
 #[cfg(feature = "debug-tools")]
 pub use atlas::Tileset;
 pub use atlas::{ChunkRenderer, load_tileset};
@@ -54,8 +54,29 @@ const OBSIDIAN: u16 = ASH + 4;
 const VOID: u16 = OBSIDIAN + 4;
 const CLOUD: u16 = VOID + 4;
 const LAVA: u16 = CLOUD + 17;
-const ATLAS_LAYERS: u16 = LAVA + 32 + 9;
-const _: () = assert!(ORES == 155 && VOID == 191 && LAVA == 212 && ATLAS_LAYERS <= 256);
+const BUILDS: u16 = 256;
+const FURNITURE: u16 = BUILDS + 3 * 20 + 16;
+const ATLAS_LAYERS: u16 = FURNITURE + 13 * 4;
+const _: () = assert!(
+    ORES == 155
+        && VOID == 191
+        && LAVA == 212
+        && LAVA + 41 <= BUILDS
+        && ATLAS_LAYERS <= BUILDS + 128
+);
+
+const fn built_layer(kind: Structure) -> u16 {
+    match kind {
+        Structure::Floor => BUILDS,
+        Structure::Wall => BUILDS + 20,
+        Structure::StoneWall => BUILDS + 40,
+        Structure::Fence => BUILDS + 60,
+        _ => FURNITURE + (kind as u16 - Structure::Door as u16) * 4,
+    }
+}
+
+const _: () =
+    assert!(built_layer(Structure::Torch) == 376 && built_layer(Structure::Lantern) == 380);
 const _: () = assert!(DETAILS == 130 && PLANTS == 73);
 
 fn plant_layer(plant: Plant) -> u16 {
@@ -73,6 +94,7 @@ fn plant_layer(plant: Plant) -> u16 {
 
 fn feature_layer(feature: Feature) -> u16 {
     match feature {
+        Feature::Built(kind) | Feature::OnFloor(kind) => built_layer(kind),
         Feature::Plant(plant) => plant_layer(plant),
         Feature::StairsDown => LANDMARKS,
         Feature::StairsUp => UP,

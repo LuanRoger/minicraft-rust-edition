@@ -36,10 +36,22 @@ pub(crate) struct Stream {
     settings: Option<world::Settings>,
     pub(crate) layer: world::Layer,
     cleared: HashMap<(world::Layer, IVec2), Vec<IVec2>>,
+    built: HashMap<(world::Layer, IVec2), HashMap<IVec2, Placement>>,
     dirty: Vec<IVec2>,
     pub(crate) generated: u64,
     #[cfg(feature = "debug-tools")]
     pub(crate) chunk_timings: debug::ChunkTimings,
+}
+
+#[derive(Clone, Copy)]
+struct Placement {
+    kind: world::Structure,
+    over_floor: bool,
+}
+
+enum Edit {
+    Harvest,
+    Build(Option<Placement>),
 }
 
 struct PreparedChunk {
@@ -57,6 +69,7 @@ fn prepare(
     position: IVec2,
     revision: Option<u32>,
     cleared: &[IVec2],
+    built: &HashMap<IVec2, Placement>,
 ) -> Result<PreparedChunk, world::GenerationError> {
     #[cfg(feature = "debug-tools")]
     let start = Instant::now();
@@ -64,6 +77,9 @@ fn prepare(
         world::generate_layer(&config.settings, config.layer, position.x, position.y)?;
     for cell in cleared {
         chunk.clear_resource(cell.x, cell.y);
+    }
+    for (cell, placed) in built {
+        chunk.set_structure(cell.x, cell.y, Some(placed.kind), placed.over_floor);
     }
     #[cfg(feature = "debug-tools")]
     let elapsed = start.elapsed();
@@ -139,6 +155,7 @@ pub(crate) fn stream_chunks(
             stream.revision = stream.revision.wrapping_add(1);
             if stream.settings.replace(config.settings) != Some(config.settings) {
                 stream.cleared.clear();
+                stream.built.clear();
             }
         }
         stream.evict(&mut commands, center, config.is_changed());
@@ -214,20 +231,62 @@ impl Stream {
         if !chunk.clear_resource(p.x, p.y) {
             return false;
         }
+        self.edit(cell, Edit::Harvest);
+        true
+    }
+
+    /// Removing an object reveals any floor the player paid for separately.
+    pub(crate) fn build(&mut self, cell: IVec2, kind: Option<world::Structure>) {
+        let side = IVec2::splat(world::SIDE);
+        let old = self
+            .built
+            .get(&(self.layer, cell.div_euclid(side)))
+            .and_then(|entries| entries.get(&cell.rem_euclid(side)));
+        let over_floor = old.is_some_and(|p| p.over_floor || p.kind == world::Structure::Floor);
+        let next = kind.map(|kind| Placement { kind, over_floor }).or_else(|| {
+            old.filter(|p| p.over_floor).map(|_| Placement {
+                kind: world::Structure::Floor,
+                over_floor: false,
+            })
+        });
+        self.edit(cell, Edit::Build(next));
+    }
+
+    fn edit(&mut self, cell: IVec2, change: Edit) {
+        let side = IVec2::splat(world::SIDE);
         let lo = (cell - 1).div_euclid(side);
         let hi = (cell + 1).div_euclid(side);
         for y in lo.y..=hi.y {
             for x in lo.x..=hi.x {
                 let key = IVec2::new(x, y);
                 let local = cell - key * side;
-                self.cleared
-                    .entry((self.layer, key))
-                    .or_default()
-                    .push(local);
+                if let Edit::Build(next) = change {
+                    let entries = self.built.entry((self.layer, key)).or_default();
+                    if let Some(p) = next {
+                        entries.insert(local, p);
+                    } else {
+                        entries.remove(&local);
+                        if entries.is_empty() {
+                            self.built.remove(&(self.layer, key));
+                        }
+                    }
+                } else {
+                    self.cleared
+                        .entry((self.layer, key))
+                        .or_default()
+                        .push(local);
+                }
                 // A running worker owns a pre-edit snapshot.
                 self.pending.remove(&key);
                 if let Some((_, chunk)) = self.loaded.get_mut(&key) {
-                    if key != owner {
+                    if let Edit::Build(next) = change {
+                        chunk.set_structure(
+                            local.x,
+                            local.y,
+                            next.map(|p| p.kind),
+                            next.is_some_and(|p| p.over_floor),
+                        );
+                    } else if key != cell.div_euclid(side) {
                         chunk.clear_resource(local.x, local.y);
                     }
                     if !self.dirty.contains(&key) {
@@ -236,7 +295,6 @@ impl Stream {
                 }
             }
         }
-        true
     }
 
     pub(crate) fn origin_pixels(&self) -> IVec2 {
@@ -253,6 +311,10 @@ impl Stream {
         self.cleared
             .get(&(self.layer, position))
             .map_or(0, Vec::len)
+            + self
+                .built
+                .get(&(self.layer, position))
+                .map_or(0, HashMap::len)
     }
 
     fn evict(&mut self, commands: &mut Commands, center: IVec2, reset: bool) {
@@ -323,8 +385,13 @@ impl Stream {
                 .get(&(self.layer, p))
                 .cloned()
                 .unwrap_or_default();
+            let built = self
+                .built
+                .get(&(self.layer, p))
+                .cloned()
+                .unwrap_or_default();
             let task = AsyncComputeTaskPool::get()
-                .spawn(async move { prepare(config, p, revision, &cleared) });
+                .spawn(async move { prepare(config, p, revision, &cleared, &built) });
             self.pending.insert(p, task);
         }
     }

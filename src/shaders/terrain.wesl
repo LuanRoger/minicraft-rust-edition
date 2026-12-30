@@ -61,7 +61,7 @@ fn ground_art(source: vec3<f32>, layer: u32, p: vec2<u32>, code: u32) -> vec3<f3
 @fragment
 fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let grid = textureDimensions(tiles);
-    let piece = textureDimensions(atlas);
+    let piece = vec2(8u);
     let pos = min(vec2<u32>(input.uv * vec2<f32>(grid * piece)), grid * piece - 1u);
     let q = pos / piece;
     let cell = vec2<u32>(q.x, grid.y - 1u - q.y);
@@ -70,25 +70,38 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     // The elevation inspector keeps the original packed grayscale tint.
     if (tile.b >> 8u) == 255u { return vec4<f32>(vec3<f32>(f32(tile.g & 255u) / 255.0), 1.0); }
     var pixel = pos % piece;
-    if (tile.a & 8u) != 0u { pixel.x = piece.x - 1u - pixel.x; }
-    if (tile.a & 4u) != 0u { pixel.y = piece.y - 1u - pixel.y; }
-    if (tile.a & 2u) != 0u { pixel = pixel.yx; }
+    var flags = tile.a;
+    var layer = tile.r & 511u;
+    let overlay = tile.r >> 9u;
+    var albedo = vec4(0.);
+    if overlay != 0u {
+        albedo = textureLoad(atlas, pixel + vec2(0u,8u), overlay, 0);
+        if albedo.a > 0. {
+            layer = 256u + overlay;
+            flags &= ~14u;
+        }
+    }
+    if (flags & 8u) != 0u { pixel.x = piece.x - 1u - pixel.x; }
+    if (flags & 4u) != 0u { pixel.y = piece.y - 1u - pixel.y; }
+    if (flags & 2u) != 0u { pixel = pixel.yx; }
     let world = floor(input.world_position.xy) + 0.5;
     let contact = light_texel(CONTACT);
     let plant = tile.r >= 73u && (tile.r < 85u || (tile.r < 97u && contact.w > 0.0 && distance(world, contact.xy) < 36.0));
-    var layer = tile.r;
     if plant {
         let sample = plant_pixel(tile.r, pixel, world, light_texel(WIND), contact);
         pixel = sample.xy;
         layer = sample.z;
     }
-    let material = textureLoad(relief, pixel, layer, 0);
+    pixel.y += (layer >> 8u) * 8u;
+    let material = textureLoad(relief, pixel, layer & 255u, 0);
     // Plant layers include baked grass. Move only the foreground pixels.
     if plant && material.a == 0.0 {
         pixel = pos % piece;
         layer = 13u + (tile.r - 73u) % 4u;
     }
-    var albedo = textureLoad(atlas, pixel, layer, 0);
+    if albedo.a == 0. {
+        albedo = textureLoad(atlas, pixel, layer & 255u, 0);
+    }
     let env = light_texel(ENVIRONMENT);
     if (layer >= 191u && layer < 195u) || (layer >= 199u && layer < 208u && albedo.a == 0.0) {
         // Extrude the authored southern silhouette into its cutout and the
@@ -117,7 +130,7 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let sides = mix(heat.xz,heat.yw,f.x);
     let glow = mix(sides.x,sides.y,f.y);
     let rock_position = (world + light_texel(SOIL).zw) / 32.0;
-    if layer >= 212u && albedo.a > 0.0 && !gi_preview() {
+    if layer >= 212u && layer < 253u && albedo.a > 0.0 && !gi_preview() {
         let frame = (u32(env.z * 6.0) + (tile.b >> 8u)) % 8u;
         let q = (pos.x / 8u % 2u) + 2u * (pos.y / 8u % 2u);
         let molten = textureLoad(atlas, pixel, 212u + frame * 4u + q, 0).rgb;
@@ -135,9 +148,9 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
         albedo = vec4(mix(albedo.rgb, vec3(1.0, 0.86, 0.55), 0.38), albedo.a);
     }
     // Plant layers start at 73; leave their baked outlines and flowers intact.
-    if tile.r < 73u && env.w == 1.0 {
+    if layer < 73u && !plant && env.w == 1.0 {
         let code = select(tile.b & ~15u, tile.b, light_texel(AIR).w > 0.0);
-        albedo = vec4(ground_art(albedo.rgb, tile.r, pos % 16u, code), albedo.a);
+        albedo = vec4(ground_art(albedo.rgb, layer, pos % 16u, code), albedo.a);
     }
     // Only interpolate relief. Atlas coordinates and edges stay on the pixel grid.
     let sw = cell & vec2(~1u);
@@ -148,7 +161,7 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let options = light_texel(8);
     var normal = ground_normal(slope);
     if height > 0.0 {
-        normal = sprite_normal(material.rgb, tile.a, options.x);
+        normal = sprite_normal(material.rgb, flags, options.x);
         if layer < 51u {
             normal = normalize(normal + vec3(ground_normal(slope).xy, 0.0));
         }
@@ -192,12 +205,18 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     }
     if env.w == 0.0 {
         color *= vec3(0.8,0.96,1.16);
-        if layer >= 195u && !gi_preview() {
+        if layer >= 195u && layer < 212u && !gi_preview() {
             color += albedo.rgb * light_texel(10).rgb * vec3(0.28,0.21,0.18);
         }
         if layer >= 171u && layer < 175u { color += albedo.rgb * vec3(0.05,0.18,0.32); }
     }
     if options.y == 0.0 && light_texel(10).w == 0.0 && light_texel(9).w == 0.0 && light_texel(6).w == 0.0 && !gi_preview() {
+        // Animate only the flame pixels, leaving the occlusion and GI field stable.
+        if layer >= 376u && layer < 380u && height > 0. && albedo.r > 0.75 {
+            let tick = floor(env.z * 9.);
+            let pulse = 0.85 + 0.3 * sin(tick * 2.7 + floor(world.x / 16.));
+            color += albedo.rgb * pulse;
+        }
         color = lantern_frame(world, color);
     }
     return vec4<f32>(mist(color, receiver, cover), albedo.a);

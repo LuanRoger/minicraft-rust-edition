@@ -63,7 +63,7 @@ fn fragment(in:Vertex) -> @location(0) vec4<f32> {
     let axis = in.segment/max(span,0.001);
     let along = dot(p,axis);
     var d = length(p/foot.xy);
-    if kind == 6u {
+    if kind == 6u || kind == 8u {
         let edges = u32(in.caster.w);
         let bits = select(vec2(1u,4u),vec2(2u,8u),p>vec2(0.));
         let dist = abs(abs(p)-8.)/foot.y;
@@ -117,7 +117,19 @@ fn fragment(in:Vertex) -> @location(0) vec4<f32> {
         let radial = q - axis * dot(q,axis) * span/(14.+span);
         coverage = 1.-smoothstep(0.86,1.04,length(radial/foot.xy));
     }
-    if kind == 6u { coverage = boundary(p,in.segment,u32(in.caster.w)); }
+    if kind == 6u || kind == 8u { coverage = boundary(p,in.segment,u32(in.caster.w)); }
+    if kind == 9u {
+        // Project a central post and connected rails at two heights.
+        let nearest = p - axis * clamp(along,0.,span);
+        coverage = 1.-smoothstep(1.5,2.5,length(nearest));
+        let rails = u32(in.caster.w);
+        for (var i=0; i<2; i++) {
+            let q = p - in.segment * (0.35+0.4*f32(i));
+            let bits = select(vec2(1u,4u),vec2(2u,8u),q>vec2(0.));
+            let hit = ((vec2(rails)&bits)!=vec2(0u)) & (abs(q)<=vec2(8.)) & (abs(q.yx)<vec2(1.));
+            if any(hit) {coverage=1.;}
+        }
+    }
     if view == 7. { debug_value = coverage; }
     if view == 12. {
         let edge = max(abs(source.x-8.),abs(source.y-8.));
@@ -142,7 +154,7 @@ fn fragment(in:Vertex) -> @location(0) vec4<f32> {
                 slice_uv.x -= f32(strip_offset(floor(slice_uv.y*16.), in.sway))/16.;
             }
             debug_value = silhouette(slice_uv,kind);
-            if kind == 5u || kind == 6u {
+            if kind == 5u || kind == 6u || kind == 8u {
                 let segment = in.segment * (1.-fraction);
                 let nearest = q - segment * clamp(dot(q,segment)/max(dot(segment,segment),0.01),0.,1.);
                 debug_value = select(0.,1.,all(abs(nearest) <= vec2(8.)));

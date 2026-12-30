@@ -1,6 +1,6 @@
 <h1 align="center"><img alt="Minicraft Rust Edition" src="assets/title.png" width="400"></h1>
 
-An independent Rust and Bevy experiment in top-down procedural terrain. Explore six connected layers, swim, gather resources and manage a small inventory.
+An independent Rust and Bevy experiment in top-down procedural terrain. Explore six connected layers, gather resources, forge tools and build a furnished camp.
 
 ## Run
 
@@ -13,6 +13,18 @@ to use a tool. **2** selects the starter pickaxe. Use **E** to open the bag:
 the bottom row gives compass bearings to nearby stairs. Walk onto the tile
 and press **F** to travel. **Q** drops one item. Keep clear of lava.
 Edits and uncollected items stay on their own layer. Nothing is saved to disk.
+
+The pack holds 24 slots including the six hotbar slots. Chests hold 36.
+**H** splits a stack, **T** sorts, **Enter** transfers as much as fits and
+**Space** transfers one in storage. **G** deposits matching items and **V**
+deposits all eligible stacks. Both protect tools and the hotbar.
+See [construction and inventory](docs/benchmark/refinement/README.md) for examples.
+
+**C** opens crafting. Turn one wood into planks, then make a bench with four
+planks and another wood. Select it, aim with the **arrow keys** and press
+**Space** to place it. Face it and press **R** to craft or **X** to recover it.
+See [Crafting & Building](docs/benchmark/building/README.md) for controls,
+progression, captures and measurements.
 
 Run with `--features debug-tools` for the **F3** layer selector and terrain
 preview, and **F6** lighting controls. See the

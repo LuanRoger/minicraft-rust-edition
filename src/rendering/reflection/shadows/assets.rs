@@ -2,7 +2,8 @@ use super::*;
 use std::sync::LazyLock;
 
 pub const PLAYER: usize = 7;
-pub const COUNT: usize = PLAYER + 1;
+use super::super::Kind;
+pub const COUNT: usize = Kind::Bed as usize + 1;
 pub(super) const PAD: usize = 4;
 pub(super) const SIDE: usize = 16 + 2 * PAD;
 #[cfg(feature = "debug-tools")]
@@ -15,6 +16,16 @@ pub const NAMES: [&str; COUNT] = [
     "Isolated rock",
     "Rock boundary",
     "Player",
+    "Wall / door",
+    "Fence",
+    "Chest",
+    "Bench",
+    "Furnace",
+    "Anvil",
+    "Oven",
+    "Loom",
+    "Dye vat",
+    "Bed",
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -27,7 +38,7 @@ pub struct Definition {
     pub opacity: f32,
 }
 
-pub(super) struct AssetsData {
+pub(in crate::rendering::reflection) struct AssetsData {
     pub masks: [[u8; 256]; COUNT],
     pub definitions: [Definition; COUNT],
 }
@@ -39,7 +50,7 @@ impl AssetsData {
         let mut data = Vec::with_capacity(COUNT * SIDE * SIDE * 2);
         for (kind, def) in self.definitions.iter().enumerate() {
             let height = |p: Vec2| {
-                if kind == 6 {
+                if kind == 6 || kind == Kind::Wall as usize {
                     return if p.abs().max_element() <= 8. {
                         def.height
                     } else {
@@ -81,7 +92,7 @@ impl AssetsData {
     }
 }
 
-pub(super) static ASSETS: LazyLock<AssetsData> = LazyLock::new(|| {
+pub(in crate::rendering::reflection) static ASSETS: LazyLock<AssetsData> = LazyLock::new(|| {
     macro_rules! alpha {
         ($name:literal) => {{
             image::load_from_memory(include_bytes!(concat!(
@@ -125,9 +136,18 @@ pub(super) static ASSETS: LazyLock<AssetsData> = LazyLock::new(|| {
         (8., 5., 9., 7., 6., 0.2, 0.74),
         (8., 11., 20., 8., 2., 0.18, 0.80),
         (14.5, 13., 24., 4., 1.8, 0.25, 0.80),
+        (8., crate::rendering::ROCK_HEIGHT, 32., 8., 2., 0.26, 0.86),
+        (8., 9., 16., 2., 2., 0.23, 0.77),
     ];
-    let definitions = std::array::from_fn(|i| {
-        let (base, height, reach, x, y, contact, opacity) = defs[i];
+    masks[Kind::Wall as usize].fill(255);
+    for (a, p) in masks[Kind::Fence as usize]
+        .iter_mut()
+        .zip(alpha!("wood_fence").pixels())
+    {
+        *a = p[3];
+    }
+    let mut definitions = std::array::from_fn(|i| {
+        let (base, height, reach, x, y, contact, opacity) = defs[i.min(defs.len() - 1)];
         Definition {
             pivot: vec2(8., base) / 16.,
             height,
@@ -137,6 +157,34 @@ pub(super) static ASSETS: LazyLock<AssetsData> = LazyLock::new(|| {
             opacity,
         }
     });
+    for (kind, sprite, height) in
+        crate::rendering::atlas::furnishings().expect("validated furniture")
+    {
+        use crate::world::Structure;
+        if !(Structure::Chest as usize..=Structure::Bed as usize).contains(&(kind as usize)) {
+            continue;
+        }
+        let i = Kind::from_structure(kind).unwrap() as usize;
+        for (alpha, p) in masks[i].iter_mut().zip(sprite.pixels()) {
+            *alpha = p[3];
+        }
+        let base = masks[i].iter().rposition(|&a| a != 0).unwrap() / 16;
+        let radius = masks[i]
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| **a != 0)
+            .map(|(j, _)| (j % 16).abs_diff(8))
+            .max()
+            .unwrap() as f32;
+        definitions[i] = Definition {
+            pivot: vec2(8., base as f32 + 0.5) / 16.,
+            height,
+            reach: height * 1.7,
+            footprint: vec2(radius, 2.5),
+            contact: 0.22,
+            opacity: 0.79,
+        };
+    }
     AssetsData { masks, definitions }
 });
 
@@ -174,11 +222,14 @@ mod tests {
         assert_ne!(ASSETS.masks[0], ASSETS.masks[3]);
         assert_ne!(ASSETS.masks[3], ASSETS.masks[4]);
         for (kind, mask) in ASSETS.masks.iter().enumerate() {
-            if kind == 6 {
+            if kind == 6 || kind == Kind::Wall as usize {
                 assert_eq!(*mask, [255; 256]);
                 continue;
             }
             assert!(mask.contains(&0) && mask.contains(&255));
+            if kind > PLAYER {
+                continue;
+            }
             let pivot = ASSETS.definitions[kind].pivot * 16.;
             assert_eq!(mask[pivot.y as usize * 16 + pivot.x as usize], 255);
             if kind < 5 || kind == PLAYER {

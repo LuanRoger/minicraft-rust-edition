@@ -8,7 +8,7 @@ struct Params {
     origin_size: vec4<i32>,
     settings: vec4<f32>, // cell size, distance cap, edge softness
     options: vec4<f32>, // width, cutoff, proximity strength, diagnostic
-    shapes: array<Shape,8>,
+    shapes: array<Shape,18>,
     wind: vec4<f32>,
     player: vec4<f32>,
     scattering: u32,

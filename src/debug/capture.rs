@@ -39,8 +39,11 @@ impl Capture {
         let size = std::env::var("MINICRAFT_PLAY")
             .ok()
             .map(|mode| match mode.as_str() {
-                "small" => UVec2::new(640, 360),
-                "large" => UVec2::new(1920, 1080),
+                "inventory-native" => UVec2::new(480, 270),
+                "inventory-small" => UVec2::new(640, 360),
+                "inventory-large" => UVec2::new(1920, 1080),
+                "small" | "build-small" => UVec2::new(640, 360),
+                "large" | "build-large" => UVec2::new(1920, 1080),
                 _ => UVec2::new(1280, 720),
             });
         Some(Self(dir, size))
@@ -66,6 +69,22 @@ pub(super) fn install(app: &mut App) {
             16_666_667,
         )));
         match std::env::var("MINICRAFT_PLAY").as_deref() {
+            Ok("inventory" | "inventory-small" | "inventory-large" | "inventory-native") => {
+                app.add_systems(PreUpdate, build::inventory.after(bevy::input::InputSystems));
+            }
+            Ok("construction") => {
+                app.init_resource::<construction::Run>()
+                    .add_systems(
+                        PreUpdate,
+                        construction::drive.after(bevy::input::InputSystems),
+                    )
+                    .add_systems(Last, construction::record);
+            }
+            Ok("build" | "build-small" | "build-large") => {
+                app.init_resource::<build::Run>()
+                    .add_systems(PreUpdate, build::drive.after(bevy::input::InputSystems))
+                    .add_systems(Last, build::record);
+            }
             Ok("materials") => {
                 app.add_systems(PreUpdate, materials::drive.after(bevy::input::InputSystems))
                     .add_systems(Last, materials::record);
@@ -99,6 +118,8 @@ pub(super) fn install(app: &mut App) {
     }
 }
 
+mod build;
+mod construction;
 mod layers;
 mod materials;
 mod play;

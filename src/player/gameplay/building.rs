@@ -1,0 +1,298 @@
+use super::*;
+use crafting::Book;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::player) enum Menu {
+    Craft(Book),
+    Storage { cell: IVec2, storing: bool },
+}
+
+fn occupies(player: &Player, cell: IVec2) -> bool {
+    let feet = player.feet.round().as_ivec2();
+    let p = feet - cell * TILE;
+    (-3..TILE + 3).contains(&p.x) && (-2..TILE + 2).contains(&p.y)
+}
+
+impl Game {
+    pub(super) fn facing(player: &Player) -> IVec2 {
+        player
+            .feet
+            .round()
+            .as_ivec2()
+            .div_euclid(IVec2::splat(TILE))
+            + player.facing
+    }
+
+    pub(super) fn valid(&self, player: &Player, stream: &Stream, kind: Structure) -> bool {
+        let cell = Self::facing(player);
+        !player.swimming
+            && !occupies(player, cell)
+            && stream.tile(cell).is_some_and(|tile| {
+                !matches!(
+                    tile.terrain,
+                    Terrain::Void
+                        | Terrain::Rock
+                        | Terrain::Lava
+                        | Terrain::DeepWater
+                        | Terrain::ShallowWater
+                ) && (tile.feature.is_none()
+                    || (kind != Structure::Floor
+                        && tile.feature == Some(Feature::Built(Structure::Floor))))
+            })
+            && !self
+                .drops
+                .iter()
+                .any(|d| d.pos.div_euclid(IVec2::splat(TILE)) == cell)
+    }
+
+    pub(super) fn place(&mut self, player: &Player, stream: &mut Stream, kind: Structure) {
+        if !self.valid(player, stream, kind) {
+            return self.say("BLOCKED");
+        }
+        let cell = Self::facing(player);
+        self.bag.remove_one();
+        stream.build(cell, Some(kind));
+        self.fx.burst(cell * TILE + 8, [208, 169, 105], 5);
+        self.say(
+            if Item::recovered(kind).station()
+                || matches!(
+                    kind,
+                    Structure::Chest | Structure::Bed | Structure::BlueBed | Structure::Door
+                )
+            {
+                "PLACED  R USE  X REMOVE"
+            } else {
+                "PLACED  X REMOVE"
+            },
+        );
+    }
+
+    fn remove(&mut self, stream: &mut Stream, cell: IVec2, kind: Structure) {
+        let key = (self.layer, cell);
+        if self
+            .chests
+            .get(&key)
+            .is_some_and(|bag| bag.slots.iter().any(Option::is_some))
+        {
+            return self.say("EMPTY CHEST FIRST");
+        }
+        let mut stack = Stack::new(Item::recovered(kind), 1);
+        self.bag.take(&mut stack);
+        if stack.count != 0 {
+            return self.say("BAG FULL");
+        }
+        self.chests.remove(&key);
+        stream.build(cell, None);
+        self.fx.burst(cell * TILE + 8, [220, 183, 121], 10);
+        self.say("RECOVERED");
+    }
+
+    fn rest(&mut self, clock: &mut WorldClock, weather: &mut Weather) {
+        let hour = clock.fraction * 24.;
+        if (6.0..18.0).contains(&hour) {
+            return self.say("REST AFTER SUNSET");
+        }
+        if self.stats.hunger < 15. {
+            return self.say("EAT BEFORE SLEEP");
+        }
+        weather.sleep((0.25 - clock.fraction).rem_euclid(1.) * clock.day_seconds);
+        clock.fraction = 0.25;
+        self.stats.hunger -= 10.;
+        self.stats.stamina = 100.;
+        self.stats.exhausted = false;
+        self.stats.health = (self.stats.health + 3).min(10);
+        self.say("RESTED UNTIL DAWN");
+    }
+
+    pub(super) fn storage(&self) -> Option<items::Chest> {
+        match self.menu? {
+            Menu::Storage { cell, .. } => self.chests.get(&(self.layer, cell)).copied(),
+            _ => None,
+        }
+    }
+
+    fn navigate(&mut self, menu: Menu, keys: &ButtonInput<KeyCode>, cell: IVec2) {
+        use KeyCode::*;
+        if keys.any_just_pressed([Escape, KeyC, KeyE, KeyR]) {
+            self.menu = None;
+            self.notice = "";
+            return;
+        }
+        match menu {
+            Menu::Craft(mut book) => {
+                let before = book;
+                book.navigate(keys, self.bag, self.seen);
+                if before != book {
+                    self.notice = "";
+                }
+                if keys.just_pressed(Enter) {
+                    match book.current().craft(self.bag, book.times, self.seen) {
+                        Ok(next) => {
+                            self.bag = next;
+                            self.discover();
+                            if matches!(
+                                book.station,
+                                Some(Item::Furnace | Item::Oven | Item::Anvil)
+                            ) {
+                                self.fx.burst(cell * TILE + 8, [255, 154, 49], 9);
+                            }
+                            self.say("CRAFTED");
+                            book.times = 1;
+                        }
+                        Err(reason) => self.say(reason),
+                    }
+                }
+                self.menu = Some(Menu::Craft(book));
+            }
+            Menu::Storage { cell, mut storing } => {
+                if keys.just_pressed(Tab) {
+                    storing = !storing;
+                    self.menu = Some(Menu::Storage { cell, storing });
+                }
+                let chest = self.chests.get_mut(&(self.layer, cell)).unwrap();
+                if storing {
+                    self.bag.select(keys);
+                    self.bag.organize(keys, 6);
+                } else {
+                    chest.select(keys);
+                    chest.organize(keys, 0);
+                }
+                if keys.any_just_pressed([KeyG, KeyV]) {
+                    let mut moved = false;
+                    for slot in &mut self.bag.slots[6..] {
+                        let Some(stack) = slot else { continue };
+                        if stack.item.tool()
+                            || (keys.just_pressed(KeyG) && chest.count(stack.item) == 0)
+                        {
+                            continue;
+                        }
+                        let before = stack.count;
+                        chest.take(stack);
+                        moved |= stack.count != before;
+                        if stack.count == 0 {
+                            *slot = None;
+                        }
+                    }
+                    self.say(if moved { "MOVED" } else { "NOTHING MOVED" });
+                } else if keys.any_just_pressed([Enter, Space]) {
+                    let single = keys.just_pressed(Space);
+                    let result = if storing {
+                        self.bag.transfer(chest, single)
+                    } else {
+                        chest.transfer(&mut self.bag, single)
+                    };
+                    self.say(result.err().unwrap_or("MOVED"));
+                }
+            }
+        }
+    }
+
+    fn discover(&mut self) {
+        const { assert!(Item::ALL.len() <= 64) };
+        for stack in self.bag.slots.iter().flatten() {
+            self.seen |= 1 << stack.item as u8;
+        }
+    }
+
+    pub(super) fn interact(
+        &mut self,
+        keys: &ButtonInput<KeyCode>,
+        player: &Player,
+        stream: &mut Stream,
+        clock: &mut WorldClock,
+        weather: &mut Weather,
+    ) -> bool {
+        use KeyCode::*;
+        self.discover();
+        let cell = Self::facing(player);
+        if let Some(menu) = self.menu {
+            self.navigate(menu, keys, cell);
+            return true;
+        }
+        if player.swimming {
+            return false;
+        }
+        let tile = stream.tile(cell);
+        let ruin_chest = tile.is_some_and(|t| t.feature == Some(Feature::Chest));
+        let station = if keys.just_pressed(KeyC) {
+            None
+        } else if let Some(kind) = tile
+            .and_then(Tile::structure)
+            .or(ruin_chest.then_some(Structure::Chest))
+        {
+            let item = Item::recovered(kind);
+            self.hint = match kind {
+                Structure::Floor
+                    if self
+                        .bag
+                        .held()
+                        .is_some_and(|s| s.item.structure().is_some()) =>
+                {
+                    "SPACE PLACE   X LIFT FLOOR"
+                }
+                Structure::Door | Structure::OpenDoor => "R DOOR   X REMOVE",
+                Structure::Bed | Structure::BlueBed => "R REST   X REMOVE",
+                Structure::Chest if ruin_chest => "R OPEN CHEST",
+                Structure::Chest => "R OPEN CHEST   X REMOVE",
+                _ if item.station() => "R CRAFT   X REMOVE",
+                _ => "X REMOVE",
+            };
+            if !ruin_chest && keys.just_pressed(KeyX) {
+                self.remove(stream, cell, kind);
+                return true;
+            }
+            if !keys.just_pressed(KeyR) {
+                return false;
+            }
+            match kind {
+                Structure::Door | Structure::OpenDoor => {
+                    if occupies(player, cell) {
+                        self.say("STEP BACK");
+                    } else {
+                        stream.build(
+                            cell,
+                            Some(if kind == Structure::Door {
+                                Structure::OpenDoor
+                            } else {
+                                Structure::Door
+                            }),
+                        );
+                    }
+                    return true;
+                }
+                Structure::Chest => {
+                    self.chests.entry((self.layer, cell)).or_default();
+                    self.menu = Some(Menu::Storage {
+                        cell,
+                        storing: true,
+                    });
+                    self.notice = "";
+                    return true;
+                }
+                Structure::Bed | Structure::BlueBed => {
+                    self.rest(clock, weather);
+                    return true;
+                }
+                _ if item.station() => Some(item),
+                _ => return false,
+            }
+        } else {
+            if self
+                .bag
+                .held()
+                .is_some_and(|s| s.item.structure().is_some())
+            {
+                self.hint = "ARROWS AIM   SPACE PLACE";
+            }
+            return false;
+        };
+        self.notice = "";
+        self.menu = Some(Menu::Craft(Book {
+            station,
+            category: None,
+            selected: 0,
+            times: 1,
+        }));
+        true
+    }
+}

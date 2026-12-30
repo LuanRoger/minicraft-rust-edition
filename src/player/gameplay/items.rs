@@ -1,38 +1,117 @@
 use super::*;
 
-pub(super) const SLOTS: usize = 12;
+pub(super) const SLOTS: usize = 24;
+pub(crate) type Bag = Inventory<SLOTS>;
+pub(super) type Chest = Inventory<36>;
 pub(super) const DURABILITY: u8 = 24;
-const STACK: u8 = 9;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(usize)]
-pub(crate) enum Item {
-    Axe,
-    Pick,
-    Apple,
-    Wood,
-    Stone,
-    Cactus,
-    Flower,
-    Seeds,
-    Iron,
-    Gold,
-    Gem,
-    Lapis,
-    Cloud,
-    Obsidian,
+// Recipe identifiers, labels, icons, placement and tool stats share one registry.
+macro_rules! items {
+    ($($item:ident: $name:literal, $icon:literal $(=> $kind:ident)? $(tool($uses:expr, $power:literal))?;)+) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+        pub(crate) enum Item { $($item,)+ }
+        impl Item {
+            pub(super) const ALL: &[Self] = &[$(Self::$item,)+];
+            pub(super) fn name(self) -> &'static str {
+                match self { $(Self::$item => $name,)+ }
+            }
+            pub(super) fn icon(self) -> &'static [u8] {
+                match self { $(Self::$item => include_bytes!(concat!("../../../resources/assets/textures/item/", $icon, ".png")),)+ }
+            }
+            pub(super) fn structure(self) -> Option<Structure> {
+                match self { $($(Self::$item => Some(Structure::$kind),)?)+ _ => None }
+            }
+            pub(super) fn recovered(kind: Structure) -> Self {
+                match kind {
+                    Structure::OpenDoor => Self::Door,
+                    $($(Structure::$kind => Self::$item,)?)+
+                }
+            }
+            pub(super) fn durability(self) -> u8 {
+                match self { $($(Self::$item => $uses,)?)+ _ => 0 }
+            }
+            pub(super) fn power(self) -> u8 {
+                match self { $($(Self::$item => $power,)?)+ _ => 1 }
+            }
+        }
+    };
+}
+
+items! {
+    Axe: "AXE", "stone_axe" tool(DURABILITY, 1);
+    Pick: "PICKAXE", "stone_pickaxe" tool(DURABILITY, 1);
+    Apple: "APPLE", "apple";
+    Wood: "WOOD", "wood";
+    Stone: "STONE", "stone";
+    Cactus: "CACTUS", "cactus";
+    Flower: "FLOWER", "oxeye_daisy";
+    Seeds: "SEEDS", "seed";
+    Iron: "IRON ORE", "iron_ore";
+    Gold: "GOLD ORE", "gold_ore";
+    Gem: "GEM", "gem";
+    Lapis: "LAPIS", "lapis";
+    Cloud: "SKY ORE", "cloud_ore";
+    Obsidian: "OBSIDIAN", "obsidian";
+    Plank: "PLANK", "plank" => Floor;
+    Wall: "WALL", "plank_wall" => Wall;
+    StoneWall: "MASONRY", "stone_wall" => StoneWall;
+    Door: "DOOR", "wood_door" => Door;
+    Fence: "FENCE", "wood_fence" => Fence;
+    Chest: "CHEST", "chest" => Chest;
+    Bench: "WORKBENCH", "workbench" => Bench;
+    Furnace: "FURNACE", "furnace" => Furnace;
+    Anvil: "ANVIL", "anvil" => Anvil;
+    Oven: "OVEN", "oven" => Oven;
+    Loom: "LOOM", "loom" => Loom;
+    DyeVat: "DYE VAT", "dyevat" => DyeVat;
+    Bed: "BED", "red_bed" => Bed;
+    BlueBed: "BLUE BED", "blue_bed" => BlueBed;
+    Torch: "TORCH", "torch" => Torch;
+    Lantern: "LANTERN", "gold_lantern" => Lantern;
+    Ingot: "IRON BAR", "iron_ingot";
+    Bullion: "GOLD BAR", "gold_ingot";
+    IronAxe: "IRON AXE", "iron_axe" tool(56, 2);
+    IronPick: "IRON PICK", "iron_pickaxe" tool(56, 2);
+    GemPick: "GEM PICK", "gem_pickaxe" tool(96, 3);
+    Bread: "BREAD", "bread";
+    Cloth: "CLOTH", "cloth";
 }
 
 impl Item {
-    pub(super) fn name(self) -> &'static str {
-        [
-            "AXE", "PICKAXE", "APPLE", "WOOD", "STONE", "CACTUS", "FLOWER", "SEEDS", "IRON ORE",
-            "GOLD ORE", "GEM", "LAPIS", "SKY ORE", "OBSIDIAN",
-        ][self as usize]
+    pub(super) fn tool(self) -> bool {
+        self.durability() > 0
     }
 
-    pub(super) fn tool(self) -> bool {
-        matches!(self, Self::Axe | Self::Pick)
+    pub(super) fn limit(self) -> u8 {
+        if self.tool() {
+            1
+        } else if self.food() > 0 {
+            30
+        } else if self.station()
+            || matches!(
+                self,
+                Self::Chest | Self::Bed | Self::BlueBed | Self::Lantern
+            )
+        {
+            10
+        } else {
+            99
+        }
+    }
+
+    pub(super) fn station(self) -> bool {
+        matches!(
+            self,
+            Self::Bench | Self::Furnace | Self::Anvil | Self::Oven | Self::Loom | Self::DyeVat
+        )
+    }
+
+    pub(super) fn food(self) -> u8 {
+        match self {
+            Self::Apple => 28,
+            Self::Bread => 55,
+            _ => 0,
+        }
     }
 }
 
@@ -45,18 +124,18 @@ pub(crate) struct Stack {
 
 impl Stack {
     pub(crate) fn new(item: Item, count: u8) -> Self {
-        assert!(count > 0 && count <= if item.tool() { 1 } else { STACK });
+        assert!(count > 0 && count <= item.limit());
         Self {
             item,
             count,
-            uses: if item.tool() { DURABILITY } else { 0 },
+            uses: item.durability(),
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Bag {
-    pub(crate) slots: [Option<Stack>; SLOTS],
+pub(crate) struct Inventory<const N: usize> {
+    pub(crate) slots: [Option<Stack>; N],
     pub(crate) selected: usize,
     pub(crate) open: bool,
     pub(super) moving: Option<usize>,
@@ -77,15 +156,92 @@ impl Default for Bag {
     }
 }
 
-impl Bag {
+impl Default for Chest {
+    fn default() -> Self {
+        Self {
+            slots: [None; 36],
+            selected: 0,
+            open: false,
+            moving: None,
+        }
+    }
+}
+
+impl<const N: usize> Inventory<N> {
+    pub(super) fn count(&self, item: Item) -> u16 {
+        self.slots
+            .iter()
+            .flatten()
+            .filter(|s| s.item == item)
+            .map(|s| u16::from(s.count))
+            .sum()
+    }
+
+    pub(super) fn transfer<const M: usize>(
+        &mut self,
+        to: &mut Inventory<M>,
+        single: bool,
+    ) -> Result<(), &'static str> {
+        let mut source = self.held().ok_or("EMPTY SLOT")?;
+        let mut incoming = source;
+        if single {
+            incoming.count = 1;
+        }
+        let requested = incoming.count;
+        to.take(&mut incoming);
+        let moved = requested - incoming.count;
+        if moved == 0 {
+            return Err("NO SPACE");
+        }
+        source.count -= moved;
+        self.slots[self.selected] = (source.count > 0).then_some(source);
+        Ok(())
+    }
+
     pub(super) fn held(&self) -> Option<Stack> {
         self.slots[self.selected]
+    }
+
+    pub(super) fn organize(&mut self, keys: &ButtonInput<KeyCode>, start: usize) {
+        if self.moving.is_some() {
+            return;
+        }
+        if keys.just_pressed(KeyCode::KeyH) {
+            if let Some(mut stack) = self.held().filter(|s| s.count > 1)
+                && let Some(i) = self.slots.iter().position(Option::is_none)
+            {
+                stack.count /= 2;
+                self.slots[self.selected].as_mut().unwrap().count -= stack.count;
+                self.slots[i] = Some(stack);
+            }
+        } else if keys.just_pressed(KeyCode::KeyT) {
+            let slots = &mut self.slots[start..];
+            slots.sort_by_key(|s| s.map_or(u8::MAX, |s| s.item as u8));
+            let mut used = 0;
+            for i in 0..slots.len() {
+                let Some(mut stack) = slots[i].take() else {
+                    break;
+                };
+                if used > 0 {
+                    let last: &mut Stack = slots[used - 1].as_mut().unwrap();
+                    if last.item == stack.item {
+                        let n = stack.count.min(stack.item.limit() - last.count);
+                        last.count += n;
+                        stack.count -= n;
+                    }
+                }
+                if stack.count > 0 {
+                    slots[used] = Some(stack);
+                    used += 1;
+                }
+            }
+        }
     }
 
     pub(super) fn has_space(&self, item: Item) -> bool {
         self.slots
             .iter()
-            .any(|slot| slot.is_none_or(|s| s.item == item && !item.tool() && s.count < STACK))
+            .any(|slot| slot.is_none_or(|s| s.item == item && s.count < item.limit()))
     }
 
     pub(super) fn move_item(&mut self) {
@@ -98,6 +254,9 @@ impl Bag {
 
     /// Transfer what fits. The caller keeps the remainder on the ground.
     pub(super) fn take(&mut self, incoming: &mut Stack) {
+        if incoming.count == 0 {
+            return;
+        }
         if !incoming.item.tool() {
             for slot in self
                 .slots
@@ -105,7 +264,7 @@ impl Bag {
                 .flatten()
                 .filter(|s| s.item == incoming.item)
             {
-                let n = incoming.count.min(STACK - slot.count);
+                let n = incoming.count.min(slot.item.limit() - slot.count);
                 slot.count += n;
                 incoming.count -= n;
                 if incoming.count == 0 {
@@ -152,16 +311,24 @@ impl Bag {
         if !self.open {
             return;
         }
-        let dx = i32::from(pressed(KeyD, ArrowRight)) - i32::from(pressed(KeyA, ArrowLeft));
-        let dy = i32::from(pressed(KeyS, ArrowDown)) - i32::from(pressed(KeyW, ArrowUp));
-        let col = (self.selected as i32 % 6 + dx).rem_euclid(6);
-        let row = (self.selected as i32 / 6 + dy).rem_euclid(2);
-        self.selected = (row * 6 + col) as usize;
+        self.select(keys);
+        self.organize(keys, 6);
         if keys.just_pressed(KeyM) || (self.moving.is_some() && keys.just_pressed(Enter)) {
             self.move_item();
         } else if keys.just_pressed(Enter) {
             self.open = false;
         }
+    }
+
+    pub(super) fn select(&mut self, keys: &ButtonInput<KeyCode>) {
+        use KeyCode::*;
+        let dx = i32::from(keys.any_just_pressed([KeyD, ArrowRight]))
+            - i32::from(keys.any_just_pressed([KeyA, ArrowLeft]));
+        let dy = i32::from(keys.any_just_pressed([KeyS, ArrowDown]))
+            - i32::from(keys.any_just_pressed([KeyW, ArrowUp]));
+        let col = (self.selected as i32 % 6 + dx).rem_euclid(6);
+        let row = (self.selected as i32 / 6 + dy).rem_euclid(N as i32 / 6);
+        self.selected = (row * 6 + col) as usize;
     }
 }
 
@@ -195,13 +362,13 @@ mod tests {
     #[test]
     fn partial_pickups_keep_excess_and_tools_keep_wear() {
         let mut bag = Bag::default();
-        bag.slots.fill(Some(Stack::new(Item::Stone, 9)));
-        bag.slots[3] = Some(Stack::new(Item::Stone, 8));
+        bag.slots.fill(Some(Stack::new(Item::Stone, 99)));
+        bag.slots[3] = Some(Stack::new(Item::Stone, 98));
         let mut loot = Stack::new(Item::Stone, 3);
         bag.take(&mut loot);
         bag.take(&mut loot);
         assert_eq!(loot.count, 2);
-        assert_eq!(bag.slots[3].unwrap().count, 9);
+        assert_eq!(bag.slots[3].unwrap().count, 99);
         let mut axe = Stack::new(Item::Axe, 1);
         axe.uses = 3;
         bag.slots[1] = Some(axe);

@@ -66,6 +66,7 @@ fn fallback_and_region_changes_control_texture_and_scene_lifetimes() {
     assert_eq!(empty.size, UVec2::new(264, 184));
     assert_eq!(empty.params.origin.x, -132);
     let mut shore = Shore {
+        lamps: Vec::new(),
         lava: Vec::new(),
         chunk: IVec2::new(-1, 0),
         wet: [0; WORDS],
@@ -556,5 +557,28 @@ fn offscreen_shadow_occludes_land_only_toward_the_light() {
                 }
             }
         }
+    }
+}
+#[test]
+fn built_doors_block_light_only_when_closed_and_lamps_rebase() {
+    use crate::world::Structure::*;
+    let mut chunk = crate::world::generate(&default(), -1, 0).unwrap();
+    for x in 0..2 {
+        chunk.clear_resource(x, 0);
+    }
+    chunk.set_structure(0, 0, Some(Lantern), true);
+    for door in [Door, OpenDoor] {
+        chunk.set_structure(1, 0, Some(door), true);
+        let mut shore = Shore::new(&chunk, IVec2::NEG_X);
+        let pos = Vec2::new(-1016., 8.);
+        assert_eq!(shore.lamps().next(), Some((pos, true)));
+        assert_eq!(
+            shore
+                .local_blockers()
+                .any(|(_, p)| p.xy() == pos + Vec2::X * 16.),
+            door == Door
+        );
+        shore.shift(IVec2::NEG_X);
+        assert_eq!(shore.lamps().next(), Some((Vec2::splat(8.), true)));
     }
 }

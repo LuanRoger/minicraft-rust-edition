@@ -36,6 +36,7 @@ fn draw(stream: &Stream, center: IVec2, elevation: bool) -> ColorImage {
                     Color32::from_gray((tile.elevation * 255.).round() as u8)
                 } else {
                     match tile.feature {
+                        Some(Feature::Built(_) | Feature::OnFloor(_)) => Color32::LIGHT_YELLOW,
                         Some(Feature::StairsDown) => Color32::WHITE,
                         Some(Feature::StairsUp) => Color32::CYAN,
                         Some(

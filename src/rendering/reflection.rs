@@ -83,7 +83,7 @@ const WORDS: usize = (SIDE * SIDE / 32) as usize;
 // The shader uses a fixed row stride and a 16-pixel tile.
 const _: () = assert!(SPAN * SIDE == 320 && SIDE == 64 && super::TILE_SIZE == 16);
 
-// Mask layer and low three bits of the instance index. Banks only reflect.
+// Shadow mask layer. Banks only reflect; layer 7 is reserved for the player.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 enum Kind {
@@ -95,6 +95,48 @@ enum Kind {
     Rock,
     Ridge,
     Bank,
+    Wall,
+    Fence,
+    Chest,
+    Bench,
+    Furnace,
+    Anvil,
+    Oven,
+    Loom,
+    DyeVat,
+    Bed,
+}
+
+impl Kind {
+    fn from_structure(kind: crate::world::Structure) -> Option<Self> {
+        use crate::world::Structure::*;
+        Some(match kind {
+            Wall | StoneWall | Door => Self::Wall,
+            Fence => Self::Fence,
+            Chest => Self::Chest,
+            Bench => Self::Bench,
+            Furnace => Self::Furnace,
+            Oven => Self::Oven,
+            Anvil => Self::Anvil,
+            Loom => Self::Loom,
+            DyeVat => Self::DyeVat,
+            Bed | BlueBed => Self::Bed,
+            Floor | OpenDoor | Torch | Lantern => return None,
+        })
+    }
+    fn construction(self) -> Option<(f32, f32)> {
+        if (self as usize) < Self::Wall as usize {
+            return None;
+        }
+        let def = shadows::assets::ASSETS.definitions[self as usize];
+        Some((def.footprint.x, def.height))
+    }
+}
+
+pub(super) fn construction_size(kind: crate::world::Structure) -> (f32, f32) {
+    Kind::from_structure(kind)
+        .and_then(Kind::construction)
+        .unwrap_or((2., 12.))
 }
 
 #[derive(Component)]
@@ -102,6 +144,7 @@ pub struct Shore {
     chunk: IVec2,
     objects: Vec<Proxy>,
     lava: Vec<[u8; 3]>,
+    lamps: Vec<(IVec2, bool)>,
     // Chunk-local, so rebasing only moves the chunk origin.
     wet: [u32; WORDS],
 }
@@ -112,6 +155,12 @@ pub(crate) enum BlockerKind {
 }
 
 impl Shore {
+    pub(crate) fn lamps(&self) -> impl Iterator<Item = (Vec2, bool)> + '_ {
+        self.lamps
+            .iter()
+            .map(|&(pos, lantern)| (((self.chunk * SIDE + pos) * 16 + 8).as_vec2(), lantern))
+    }
+
     pub(crate) fn lava_sources(&self) -> impl Iterator<Item = (Vec2, f32)> + '_ {
         self.lava.iter().map(|&[x, y, heat]| {
             let tile = self.chunk * SIDE + IVec2::new(x.into(), y.into());
@@ -135,15 +184,19 @@ impl Shore {
     // XY center, planar radius and height for optional short local-light rays.
     pub(crate) fn local_blockers(&self) -> impl Iterator<Item = (BlockerKind, Vec4)> + '_ {
         self.objects.iter().filter_map(|p| {
-            let (kind, radius, height) = match p.kind {
-                Kind::Bank | Kind::Fern => return None,
-                Kind::Rock | Kind::Ridge => (BlockerKind::Rock, 8., super::ROCK_HEIGHT),
-                Kind::Cactus => (BlockerKind::Vegetation, 4., 32.),
-                _ => (
-                    BlockerKind::Vegetation,
-                    super::TREE_RADIUS,
-                    super::TREE_HEIGHT,
-                ),
+            let (kind, radius, height) = if let Some((radius, height)) = p.kind.construction() {
+                (BlockerKind::Rock, radius, height)
+            } else {
+                match p.kind {
+                    Kind::Bank | Kind::Fern => return None,
+                    Kind::Rock | Kind::Ridge => (BlockerKind::Rock, 8., super::ROCK_HEIGHT),
+                    Kind::Cactus => (BlockerKind::Vegetation, 4., 32.),
+                    _ => (
+                        BlockerKind::Vegetation,
+                        super::TREE_RADIUS,
+                        super::TREE_HEIGHT,
+                    ),
+                }
             };
             Some((
                 kind,
@@ -156,6 +209,7 @@ impl Shore {
         let mut shore = Self {
             chunk,
             lava: Vec::new(),
+            lamps: Vec::new(),
             objects: Vec::new(),
             wet: [0; WORDS],
         };
@@ -163,6 +217,37 @@ impl Shore {
         for y in 0..SIDE {
             for x in 0..SIDE {
                 let tile = data.tile(x, y);
+                if let Some(kind) = tile.structure() {
+                    use crate::world::Structure::*;
+                    if matches!(kind, Torch | Lantern) {
+                        shore.lamps.push((IVec2::new(x, y), kind == Lantern));
+                        continue;
+                    }
+                    let Some(caster) = Kind::from_structure(kind) else {
+                        continue;
+                    };
+                    let mut edges = 0;
+                    if matches!(caster, Kind::Wall | Kind::Fence) {
+                        for (i, (dx, dy)) in
+                            [(-1, 0), (1, 0), (0, -1), (0, 1)].into_iter().enumerate()
+                        {
+                            let other = data.tile(x + dx, y + dy);
+                            // Walls store exposed faces, fences store rail directions.
+                            let edge = if caster == Kind::Wall {
+                                !matches!(other.structure(), Some(Wall | StoneWall | Door))
+                            } else {
+                                super::transitions::connects(Fence, other)
+                            };
+                            edges |= u8::from(edge) << i;
+                        }
+                    }
+                    shore.objects.push(Proxy {
+                        tile: chunk * SIDE + IVec2::new(x, y),
+                        kind: caster,
+                        edges,
+                    });
+                    continue;
+                }
                 let adjacent = |test: fn(Terrain) -> bool| {
                     [(-1, 0), (1, 0), (0, -1), (0, 1)]
                         .into_iter()
