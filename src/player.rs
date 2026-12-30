@@ -57,9 +57,19 @@ pub(crate) fn spawn(
         shadow: None,
         indirect: None,
     });
+    let mesh = meshes.add(Rectangle::from_length(art::FRAME as f32));
+    for _ in 0..gameplay::creatures::LIMIT {
+        commands.spawn((
+            gameplay::creatures::Actor,
+            Mesh2d(mesh.clone()),
+            MeshMaterial2d(material.clone()),
+            MeshTag::default(),
+            Visibility::Hidden,
+        ));
+    }
     commands.spawn((
         Player::default(),
-        Mesh2d(meshes.add(Rectangle::from_length(art::FRAME as f32))),
+        Mesh2d(mesh),
         MeshMaterial2d(material),
         MeshTag::default(),
         LocalLight {
@@ -90,13 +100,34 @@ fn passable(tile: Tile) -> bool {
 }
 
 fn fits(stream: &Stream, feet: DVec2) -> Option<bool> {
+    fits_where(stream, feet, passable)
+}
+
+fn fits_where(stream: &Stream, feet: DVec2, allowed: impl Fn(Tile) -> bool) -> Option<bool> {
     let feet = feet.round().as_ivec2();
     for (x, y) in [(-3, -2), (3, -2), (-3, 2), (3, 2)] {
-        if !passable(tile_at(stream, feet + IVec2::new(x, y))?) {
+        if !allowed(tile_at(stream, feet + IVec2::new(x, y))?) {
             return Some(false);
         }
     }
     Some(true)
+}
+
+// Shared by walking, lunges and combat impulses. Never skip a thin corner.
+fn slide(feet: &mut DVec2, delta: DVec2, allowed: impl Fn(DVec2) -> bool) {
+    let steps = (delta.length() / 2.).ceil() as i32;
+    for _ in 0..steps {
+        for axis in 0..2 {
+            if delta[axis] == 0. {
+                continue;
+            }
+            let mut next = *feet;
+            next[axis] += delta[axis] / f64::from(steps);
+            if next[axis].abs() <= f64::from(CAMERA_LIMIT) && allowed(next) {
+                *feet = next;
+            }
+        }
+    }
 }
 
 fn water(tile: Tile) -> bool {
@@ -213,18 +244,10 @@ impl Player {
             64.
         };
         let delta = direction.normalize() * speed * dt;
-        let steps = (delta.length() / 2.).ceil() as i32;
         let start = self.feet;
-        // Short, axis-separated steps slide along walls without tunneling.
-        for _ in 0..steps {
-            for axis in 0..2 {
-                let mut next = self.feet;
-                next[axis] += delta[axis] / f64::from(steps);
-                if next[axis].abs() <= f64::from(CAMERA_LIMIT) && fits(stream, next) == Some(true) {
-                    self.feet = next;
-                }
-            }
-        }
+        slide(&mut self.feet, delta, |next| {
+            fits(stream, next) == Some(true)
+        });
         self.walking = start != self.feet;
         self.stride = (self.stride + start.distance(self.feet)) % 16.;
         self.swimming = tile_at(stream, self.feet.round().as_ivec2()).is_some_and(water);
@@ -351,7 +374,7 @@ pub(crate) fn draw(
     let height = if player.swimming { -1 } else { 3 };
     transform.translation = (feet - stream.origin_pixels() + IVec2::Y * height)
         .as_vec2()
-        .extend(2.);
+        .extend(2. - (feet - stream.origin_pixels()).y as f32 * 0.0001);
     let step = player.walking && player.stride >= 8.;
     let column = if player.facing.x != 0 {
         2 + u32::from(step)

@@ -1,6 +1,6 @@
 <h1 align="center"><img alt="Minicraft Rust Edition" src="assets/title.png" width="400"></h1>
 
-An independent Rust and Bevy experiment in top-down procedural terrain. Explore six connected layers, gather resources, forge tools and build a furnished camp.
+An independent Rust and Bevy experiment in top-down procedural terrain. Explore six connected layers, gather resources, forge equipment and defend a furnished camp.
 
 ## Run
 
@@ -13,6 +13,15 @@ to use a tool. **2** selects the starter pickaxe. Use **E** to open the bag:
 the bottom row gives compass bearings to nearby stairs. Walk onto the tile
 and press **F** to travel. **Q** drops one item. Keep clear of lava.
 Edits and uncollected items stay on their own layer. Nothing is saved to disk.
+
+Aim with the **arrow keys** while moving. **Space** attacks with a sword,
+tool or empty hand; a bow draws arrows from your pack. Craft a stone sword
+with **C**, a bow at a workbench and better weapons at an anvil. Select
+armor and press **Space** to wear or swap it; **U** returns it to your pack.
+Cook meat at an oven. Surface predators emerge at night. When knocked out,
+you respawn automatically with your gear and five seconds of combat protection.
+See [creatures and combat](docs/benchmark/creatures/README.md) for encounters,
+captures, tuning and measurements.
 
 The pack holds 24 slots including the six hotbar slots. Chests hold 36.
 **H** splits a stack, **T** sorts, **Enter** transfers as much as fits and
@@ -37,7 +46,8 @@ See the [gathering and inventory guide](docs/benchmark/gameplay/README.md).
 [Compare the original and remastered scenes](docs/benchmark/remaster/README.md) or [run the screenshot checks](docs/benchmark/remaster/README.md#reproduce-the-captures).
 
 The player uses Minicraft+’s default Paul skin and swim graphics from the
-bundled `skins.png` and `hud.png`. The inventory uses the supplied GUI
+bundled `skins.png` and `hud.png`. Creature and arrow sheets come from
+`resources/assets/textures/entity/`. The inventory uses the supplied GUI
 sheets and item sprites under `resources/assets/textures/`. The new layers
 use the bundled stairs, dirt, ash, ore, obsidian, lava and cloud tile art.
 See the upstream

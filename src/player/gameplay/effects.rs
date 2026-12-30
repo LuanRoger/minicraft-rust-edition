@@ -68,12 +68,16 @@ impl Effects {
         }
     }
 
-    pub(super) fn impact(&mut self, target: Target, tool: Option<Item>, done: bool) {
+    pub(super) fn swing(&mut self, cell: IVec2, tool: Option<Item>) {
         self.swing = Some(Swing {
-            cell: target.cell,
+            cell,
             tool,
             age: 0.,
         });
+    }
+
+    pub(super) fn impact(&mut self, target: Target, tool: Option<Item>, done: bool) {
+        self.swing(target.cell, tool);
         let color = match target.loot {
             Item::Wood => [252, 184, 96],
             Item::Stone => [197, 190, 206],
@@ -119,6 +123,14 @@ impl Effects {
             );
             self.burst_at(pos, [136, 226, 255], if crossing { 10 } else { 4 }, STEP_Z);
         } else {
+            self.track(pos - player.facing * 3, tile, weather);
+        }
+    }
+
+    pub(super) fn track(&mut self, pos: IVec2, tile: Tile, weather: &Weather) {
+        if water(tile) {
+            self.burst_at(pos, [136, 226, 255], 2, STEP_Z);
+        } else {
             // A bare open doorway exposes terrain; a paid threshold stays paved.
             if matches!(
                 tile.feature,
@@ -150,7 +162,7 @@ impl Effects {
                 | Terrain::DeepWater => return,
             };
             self.burst_at(
-                pos - player.facing * 3,
+                pos,
                 color,
                 if tile.plant().is_some() { 5 } else { 2 },
                 STEP_Z,
@@ -214,6 +226,23 @@ pub(super) fn draw(
     };
     if game.enabled && !game.dead() {
         let feet = player.feet.round().as_ivec2();
+        for shot in &game.wild.shots {
+            let d = shot.direction;
+            let column = if d.x.abs() > d.y.abs() {
+                if d.x > 0. { 0 } else { 1 }
+            } else if d.y > 0. {
+                2
+            } else {
+                3
+            };
+            let u = (column * 8) as f32;
+            let sprite = Sprite {
+                image: art.arrow.clone(),
+                rect: Some(Rect::new(u, 0., u + 8., 8.)),
+                ..default()
+            };
+            paint(sprite, shot.pos.round().as_ivec2() + IVec2::Y * 4, 5.);
+        }
         for drop in &game.drops {
             if (drop.pos - feet).abs().max_element() > 2048 {
                 continue;

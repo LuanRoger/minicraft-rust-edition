@@ -347,6 +347,11 @@ impl Frame {
             total += 1;
             visible += i32::from((p + 8).cmpgt(origin).all() && (p - 8).cmplt(end).all());
         }
+        for actor in &frame.actors {
+            let p = actor.xy().as_ivec2();
+            total += 1;
+            visible += i32::from((p + 8).cmpgt(origin).all() && (p - 8).cmplt(end).all());
+        }
         let pixels = frame.size.element_product();
         format!(
             "{visible} visible · {} offscreen · 1 draw\n{} × {} · ~{} KiB field, masks and instances",
@@ -410,11 +415,14 @@ fn update(
             &bevy::mesh::MeshTag,
         )>,
     >,
-    mut frame: ResMut<Frame>,
+    (mut frame, mut region): (ResMut<Frame>, Local<Region>),
     inputs: SceneInputs,
+    actors: Query<
+        (&Transform, &Visibility, &bevy::mesh::MeshTag),
+        With<crate::player::gameplay::creatures::Actor>,
+    >,
     camera: Single<&Transform, With<TerrainCamera>>,
     chunks: Query<(Entity, Ref<Shore>)>,
-    mut region: Local<Region>,
     mut targets: LightingTargets,
 ) {
     let SceneInputs {
@@ -459,6 +467,19 @@ fn update(
                 .extend(shadows::assets::PLAYER as f32)
                 .extend(mask as f32);
             frame.shadows.params.tool = tool.map_or(IVec4::ZERO, |tool| tool.0);
+        }
+    }
+    frame.shadows.actors.clear();
+    for (transform, visibility, tag) in &actors {
+        if *visibility != Visibility::Hidden {
+            let mask = shadows::assets::actor_mask(tag.value);
+            frame.shadows.actors.push(
+                transform
+                    .translation
+                    .xy()
+                    .extend(shadows::assets::PLAYER as f32)
+                    .extend(mask as f32),
+            );
         }
     }
     // Reserve room for a partial group at either side of the viewport.

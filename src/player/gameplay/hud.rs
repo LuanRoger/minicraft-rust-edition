@@ -26,6 +26,7 @@ pub(super) struct Art {
     keys: RgbaImage,
     icons: Vec<RgbaImage>,
     sprites: Vec<Handle<Image>>,
+    pub(super) arrow: Handle<Image>,
 }
 
 fn texture(pixels: RgbaImage) -> Image {
@@ -158,6 +159,12 @@ impl Art {
                     Item::Bed | Item::BlueBed => "REST AT NIGHT".into(),
                     _ if item.food() > 0 => format!("+{} FOOD", item.food()),
                     _ if item.station() => "CRAFT STATION".into(),
+                    _ if item.armor() => {
+                        format!("BLOCK {}   {} HITS", item.power(), item.durability())
+                    }
+                    _ if item.sword() || item.bow() => {
+                        format!("DMG {}   {} USES", item.power(), item.durability())
+                    }
                     _ if item.tool() => {
                         format!("{} USES  X{} POWER", item.durability(), item.power())
                     }
@@ -348,7 +355,13 @@ fn description(held: Option<Stack>) -> String {
     let item = s.item;
     let name = item.name();
     if item.tool() {
-        let action = if matches!(item, Item::Axe | Item::IronAxe) {
+        let action = if item.armor() {
+            "WEAR"
+        } else if item.bow() {
+            "FIRE"
+        } else if item.sword() {
+            "HIT"
+        } else if matches!(item, Item::Axe | Item::IronAxe) {
             "CHOP"
         } else {
             "MINE"
@@ -361,7 +374,7 @@ fn description(held: Option<Stack>) -> String {
         );
     }
     let hint = match item {
-        Item::Apple | Item::Bread => format!("EAT +{} FOOD", item.food()),
+        _ if item.food() > 0 => format!("EAT +{} FOOD", item.food()),
         Item::Bed | Item::BlueBed => "BED / REST".into(),
         Item::Chest => "36 SLOTS".into(),
         Item::Torch | Item::Lantern => "PLACE LIGHT".into(),
@@ -442,8 +455,8 @@ impl Panel {
 
     fn size(self) -> (u32, u32) {
         match self {
-            Self::Status => (90, 34),
-            Self::Belt => (212, 27),
+            Self::Status => (90, 46),
+            Self::Belt => (220, 27),
             Self::Pack => (268, 216),
             Self::Message => (256, 17),
             Self::Menu => (344, 228),
@@ -457,11 +470,17 @@ pub(super) fn setup(
     mut images: ResMut<Assets<Image>>,
 ) {
     let icons: Vec<_> = Item::ALL.iter().map(|item| decode(item.icon())).collect();
+    debug_assert!(
+        Item::ALL
+            .iter()
+            .all(|i| 134 + i.name().len() as u32 * 8 + 6 <= Panel::Belt.size().0)
+    );
     let sprites = icons
         .iter()
         .map(|icon| images.add(texture(icon.clone())))
         .collect();
     commands.insert_resource(Art {
+        arrow: images.add(texture(art!("entity/arrow"))),
         font: art!("gui/font"),
         hud: art!("gui/hud"),
         digits: art!("gui/inventory_counter"),
@@ -535,6 +554,7 @@ pub(super) fn pointer(
 
 #[derive(PartialEq)]
 pub(super) struct View {
+    armor: Option<Stack>,
     menu: Option<Menu>,
     chest: Option<items::Chest>,
     seen: u64,
@@ -573,14 +593,14 @@ pub(super) fn draw(
     mut images: ResMut<Assets<Image>>,
     mut nodes: Query<(&Panel, &mut Node, &ImageNode)>,
 ) {
-    let message = if game.menu.is_some() {
+    let message = if game.menu.is_some() || game.dead() {
         game.notice
-    } else if game.dead() {
-        "FAINTED"
     } else if game.stats.exhausted {
         "EXHAUSTED"
     } else if !game.notice.is_empty() {
         game.notice
+    } else if game.bag.held().is_some_and(|s| s.item.armor()) {
+        "SPACE WEAR  U REMOVE"
     } else if let Some(stairs) = game.stairs {
         if stairs == Feature::StairsUp {
             "F  CLIMB UP"
@@ -600,6 +620,7 @@ pub(super) fn draw(
     };
     let (size, scale) = grid.screen();
     let view = View {
+        armor: game.armor,
         menu: game.menu,
         seen: game.seen,
         chest: game.storage(),
@@ -630,8 +651,14 @@ pub(super) fn draw(
                 && old.scale == view.scale
                 && match kind {
                     Panel::Message => old.message == message && old.bag.open == bag.open,
-                    Panel::Status => old.stats == view.stats && old.bag.open == bag.open,
-                    Panel::Pack => old.bag == *bag && old.region == view.region,
+                    Panel::Status => {
+                        old.stats == view.stats
+                            && old.bag.open == bag.open
+                            && old.armor == view.armor
+                    }
+                    Panel::Pack => {
+                        old.bag == *bag && old.region == view.region && old.armor == view.armor
+                    }
                     Panel::Belt => old.bag == *bag,
                     Panel::Menu => {
                         old.chest == view.chest
@@ -681,7 +708,20 @@ pub(super) fn draw(
         match kind {
             Panel::Menu => art.menu(&mut out, &view),
             Panel::Status => {
-                panel(&mut out, 0, 0, w, h);
+                panel(&mut out, 0, 0, w, if view.armor.is_some() { h } else { 34 });
+                if let Some(stack) = view.armor {
+                    imageops::overlay(&mut out, &art.icons[stack.item as usize], 5, 34);
+                    let remaining = 68 * u32::from(stack.uses) / u32::from(stack.item.durability());
+                    fill(&mut out, 17, 37, 68, 3, EDGE);
+                    fill(
+                        &mut out,
+                        17,
+                        37,
+                        remaining,
+                        3,
+                        if stack.uses > 4 { DIM } else { RED },
+                    );
+                }
                 for (row, n) in view.stats.iter().enumerate() {
                     for i in 0..10 {
                         blit(
@@ -700,7 +740,15 @@ pub(super) fn draw(
                 }
                 let name = bag.held().map_or("HAND", |s| s.item.name());
                 art.text(&mut out, 134, 5, name, GOLD);
-                if let Some(stack) = bag.held().filter(|_| bag.selected >= 6) {
+                if bag.held().is_some_and(|s| s.item.bow()) {
+                    art.text(
+                        &mut out,
+                        134,
+                        15,
+                        &format!("AMMO {}", bag.count(Item::Arrow)),
+                        DIM,
+                    );
+                } else if let Some(stack) = bag.held().filter(|_| bag.selected >= 6) {
                     let detail = if stack.item.tool() {
                         format!("{}/{}", stack.uses, stack.item.durability())
                     } else {
@@ -743,7 +791,17 @@ pub(super) fn draw(
                 } else {
                     art.text(&mut out, 12, 166, "M MOVE  Q DROP  H HALF  T SORT", DIM);
                     blit(&mut out, &art.keys, (12, 183), (10, 22, 28, 4));
-                    art.text(&mut out, 46, 181, "USE    SORT KEEPS HOTBAR", DIM);
+                    if let Some(s) = view.armor {
+                        art.text(
+                            &mut out,
+                            46,
+                            181,
+                            &format!("USE  U {} {}", s.item.name(), s.uses),
+                            GOLD,
+                        );
+                    } else {
+                        art.text(&mut out, 46, 181, "USE    SORT KEEPS HOTBAR", DIM);
+                    }
                 }
             }
         }

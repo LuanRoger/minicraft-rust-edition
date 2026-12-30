@@ -37,7 +37,10 @@ pub(super) fn drive(
     stream: Res<Stream>,
     mut clock: ResMut<WorldClock>,
     mut gi: ResMut<gi::Settings>,
+    mut game: ResMut<Game>,
 ) {
+    // Keep the benchmark's stationary camera and full-health travel assertions.
+    game.grace = 2.;
     keys.reset_all();
     run.wait += 1;
     assert!(run.wait < 1800, "layer replay stalled");
@@ -193,6 +196,7 @@ pub(super) fn record(
         assert_eq!(sky.sun.intensity + sky.moon.intensity, 0.);
     }
     assert_eq!(game.stats.health, 10);
+    println!("population,{:?},{:?}", stream.layer, game.population());
     let name = format!(
         "{:02}-{:?}-{}",
         run.visit,

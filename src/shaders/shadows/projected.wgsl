@@ -9,7 +9,7 @@ struct Vertex {
 
 @vertex
 fn vertex(@builtin(vertex_index) id: u32, @location(0) instance: vec4<f32>) -> Vertex {
-    let caster = select(instance, params.player, instance.z == 7.);
+    let caster = instance;
     let moon = id >= 6u || params.sun.w == 0.0;
     let light = select(params.sun, params.moon, moon);
     let shape = params.shapes[u32(caster.z)];
@@ -112,7 +112,7 @@ fn fragment(in:Vertex) -> @location(0) vec4<f32> {
     let vertical = support * (1.-smoothstep(0.5,1.5,abs(p.y)));
     coverage = mix(vertical,coverage,smoothstep(0.,2.,span));
     if along < -0.8 { coverage = 0.; }
-    if kind == 7u && any(params.tool.zw != vec2(0)) {
+    if kind == 7u && mask == u32(params.player.w) && any(params.tool.zw != vec2(0)) {
         // The swing is a separate flat sprite, approximately at hand height.
         let delta = p - in.segment * 0.45 - vec2<f32>(params.tool.xy);
         let xy = vec2<i32>(floor(delta * vec2(1.,-1.) + 4.));

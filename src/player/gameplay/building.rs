@@ -7,13 +7,17 @@ pub(in crate::player) enum Menu {
     Storage { cell: IVec2, storing: bool },
 }
 
-fn occupies(player: &Player, cell: IVec2) -> bool {
-    let feet = player.feet.round().as_ivec2();
+fn occupies(feet: IVec2, cell: IVec2) -> bool {
     let p = feet - cell * TILE;
     (-3..TILE + 3).contains(&p.x) && (-2..TILE + 2).contains(&p.y)
 }
 
 impl Game {
+    fn occupied(&self, player: &Player, cell: IVec2) -> bool {
+        occupies(player.feet.round().as_ivec2(), cell)
+            || self.wild.mobs.iter().any(|mob| occupies(mob.pixel(), cell))
+    }
+
     pub(super) fn facing(player: &Player) -> IVec2 {
         player
             .feet
@@ -26,7 +30,7 @@ impl Game {
     pub(super) fn valid(&self, player: &Player, stream: &Stream, kind: Structure) -> bool {
         let cell = Self::facing(player);
         !player.swimming
-            && !occupies(player, cell)
+            && !self.occupied(player, cell)
             && stream.tile(cell).is_some_and(|tile| {
                 !matches!(
                     tile.terrain,
@@ -97,6 +101,10 @@ impl Game {
         }
         weather.sleep((0.25 - clock.fraction).rem_euclid(1.) * clock.day_seconds);
         clock.fraction = 0.25;
+        if self.layer == Layer::Surface {
+            self.wild.mobs.retain(|m| m.kind.passive());
+            self.wild.shots.clear();
+        }
         self.stats.hunger -= 10.;
         self.stats.stamina = 100.;
         self.stats.exhausted = false;
@@ -246,7 +254,7 @@ impl Game {
             }
             match kind {
                 Structure::Door | Structure::OpenDoor => {
-                    if occupies(player, cell) {
+                    if self.occupied(player, cell) {
                         self.say("STEP BACK");
                     } else {
                         stream.build(

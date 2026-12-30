@@ -6,6 +6,31 @@ use bevy::{
 use image::{Rgba, RgbaImage, imageops};
 
 pub(super) const FRAME: u32 = 16;
+pub(crate) const MOB_ROWS: usize = 27;
+
+// Four directional poses per row, or two phases for the hopping sheets.
+pub(crate) fn creatures() -> RgbaImage {
+    let mut atlas = RgbaImage::new(64, 16 * MOB_ROWS as u32);
+    let mut y = 0;
+    macro_rules! rows {
+        ($($name:literal: $count:literal),+) => {$({
+            let image = image::load_from_memory(include_bytes!(concat!(
+                "../../resources/assets/textures/entity/", $name, ".png"
+            ))).expect($name).into_rgba8();
+            assert!(matches!(image.width(), 32 | 64) && image.height() >= $count * 16);
+            let strip = imageops::crop_imm(&image, 0, 0, image.width(), 16 * $count);
+            imageops::replace(&mut atlas, &*strip, 0, y);
+            if image.width() == 32 {
+                imageops::replace(&mut atlas, &*strip, 32, y);
+            }
+            y += 16 * $count;
+        })+};
+    }
+    rows!("cow":1,"pig":1,"sheep":1,"slime":4,"creeper":4,"zombie":4,
+        "skeleton":4,"snake":4,"knight":4);
+    assert_eq!(y, atlas.height() as i64);
+    atlas
+}
 
 pub(crate) fn skins() -> RgbaImage {
     image::load_from_memory(include_bytes!(
@@ -32,7 +57,8 @@ pub(super) fn sheet() -> Image {
         }
     }
 
-    let mut atlas = RgbaImage::new(4 * FRAME, 3 * FRAME);
+    let mut atlas = RgbaImage::new(4 * FRAME, (3 + MOB_ROWS as u32) * FRAME);
+    imageops::replace(&mut atlas, &creatures(), 0, 3 * i64::from(FRAME));
     imageops::replace(&mut atlas, &paul, 0, 0);
     let upper_body = imageops::crop_imm(&paul, 0, 0, 4 * FRAME, FRAME / 2).to_image();
     // Reuse the two original HUD wake frames behind the cropped upper body.

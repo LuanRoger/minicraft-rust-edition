@@ -1,6 +1,8 @@
 //! One local player. Simulation owns all transfers; rendering only reads the result.
 mod building;
+mod combat;
 mod crafting;
+pub(crate) mod creatures;
 mod effects;
 mod hud;
 mod items;
@@ -35,7 +37,7 @@ pub(crate) fn install(app: &mut App) {
             (
                 play.after(streaming::stream_chunks).before(super::draw),
                 streaming::refresh,
-                (effects::draw, hud::draw),
+                (effects::draw, hud::draw, creatures::draw),
             )
                 .chain(),
         );
@@ -182,6 +184,9 @@ pub(crate) struct Drop {
 
 #[derive(Resource)]
 pub(crate) struct Game {
+    wild: creatures::Wildlife,
+    armor: Option<Stack>,
+    pub(crate) grace: f32,
     pub(crate) enabled: bool,
     pub(super) blocked: bool,
     settings: Option<crate::world::Settings>,
@@ -207,6 +212,9 @@ pub(crate) struct Game {
 impl Default for Game {
     fn default() -> Self {
         Self {
+            wild: default(),
+            armor: None,
+            grace: 0.,
             enabled: true,
             blocked: false,
             settings: None,
@@ -233,6 +241,8 @@ impl Default for Game {
 
 impl Game {
     fn enter(&mut self, layer: Layer) {
+        self.wild.leave();
+        self.grace = self.grace.max(1.);
         self.menu = None;
         self.inactive[self.layer as usize] = std::mem::take(&mut self.drops);
         self.drops = std::mem::take(&mut self.inactive[layer as usize]);
@@ -268,7 +278,7 @@ impl Game {
     pub(super) fn hurt(&self) -> bool {
         self.stats.injury > 1.05
     }
-    pub(super) fn dead(&self) -> bool {
+    pub(crate) fn dead(&self) -> bool {
         self.respawn > 0.
     }
 
@@ -286,10 +296,14 @@ impl Game {
         self.stats.stamina = (self.stats.stamina + 35.).min(100.);
         self.stats.exhausted = false;
         self.stats.health = (self.stats.health + 1).min(10);
-        self.say(if food == Item::Apple {
-            "ATE APPLE"
-        } else {
-            "ATE BREAD"
+        self.say(match food {
+            Item::Apple => "ATE APPLE",
+            Item::Bread => "ATE BREAD",
+            Item::Beef => "ATE RAW BEEF",
+            Item::Pork => "ATE RAW PORK",
+            Item::Steak => "ATE STEAK",
+            Item::Roast => "ATE ROAST",
+            _ => unreachable!("food checked before eating"),
         });
     }
 
@@ -351,6 +365,13 @@ impl Game {
         if self.bag.moving.is_some() {
             return;
         }
+        if keys.just_pressed(KeyCode::KeyU) && self.armor.is_some() {
+            if let Some(slot) = self.bag.slots.iter_mut().find(|s| s.is_none()) {
+                *slot = self.armor.take();
+                return self.say("ARMOR REMOVED");
+            }
+            return self.say("BAG FULL");
+        }
         if keys.just_pressed(KeyCode::KeyQ) {
             if self.drops.len() >= MAX_DROPS {
                 return self.say("COLLECT DROPS FIRST");
@@ -374,12 +395,7 @@ impl Game {
             return;
         }
         let pressed = keys.just_pressed(KeyCode::Space);
-        if !pressed
-            && (self.bag.open
-                || self.target.is_none()
-                || !keys.pressed(KeyCode::Space)
-                || self.cooldown > 0.)
-        {
+        if !pressed && (self.bag.open || !keys.pressed(KeyCode::Space) || self.cooldown > 0.) {
             return;
         }
         match self.bag.held() {
@@ -400,6 +416,12 @@ impl Game {
                 self.stats.spend(30.);
                 self.say("REPAIRED");
             }
+            Some(s) if s.item.armor() => {
+                if pressed {
+                    std::mem::swap(&mut self.armor, &mut self.bag.slots[self.bag.selected]);
+                    self.say("ARMOR EQUIPPED");
+                }
+            }
             _ if self.bag.open => self.bag.open = false,
             _ if player.swimming => self.say("REACH LAND FIRST"),
             Some(s) if s.item.structure().is_some() => {
@@ -407,7 +429,7 @@ impl Game {
                     self.place(player, stream, s.item.structure().unwrap());
                 }
             }
-            _ if self.cooldown <= 0. => self.strike(stream),
+            _ if self.cooldown <= 0. => self.attack(player, stream, pressed),
             _ => (),
         }
     }
@@ -445,6 +467,14 @@ impl Game {
                     Item::Stone => "+ STONE",
                     Item::Apple if message == Some("+ WOOD") => "+ WOOD AND APPLE",
                     Item::Apple => "+ APPLE",
+                    Item::Beef => "+ RAW BEEF",
+                    Item::Pork => "+ RAW PORK",
+                    Item::Hide if message == Some("+ RAW BEEF") => "+ BEEF AND HIDE",
+                    Item::Hide => "+ HIDE",
+                    Item::Scale => "+ SCALE",
+                    Item::Cloth => "+ CLOTH",
+                    Item::Arrow => "+ ARROWS",
+                    Item::Bullion => "+ GOLD BAR",
                     Item::Seeds => "+ SEEDS",
                     Item::Flower => "+ FLOWER",
                     Item::Cactus => "+ CACTUS",
@@ -504,7 +534,9 @@ fn play(
         if !game.dead() {
             game.stats = default();
             **player = Player::default();
-            game.say("RESPAWNED");
+            game.wild.leave();
+            game.grace = 5.;
+            game.say("RESPAWNED  GEAR KEPT");
         }
         return;
     }
@@ -512,6 +544,7 @@ fn play(
     game.hint = "";
     if config.elevation_view || player.revision != Some(stream.revision) {
         game.menu = None;
+        game.wild.leave();
     }
     if game.blocked
         || config.elevation_view
@@ -538,10 +571,13 @@ fn play(
     let target = (!game.bag.open
         && game.menu.is_none()
         && !player.swimming
-        && game
-            .bag
-            .held()
-            .is_none_or(|s| s.item.food() == 0 && s.item.structure().is_none()))
+        && game.bag.held().is_none_or(|s| {
+            s.item.food() == 0
+                && s.item.structure().is_none()
+                && !s.item.sword()
+                && !s.item.bow()
+                && !s.item.armor()
+        }))
     .then(|| Target::find(&player, &stream))
     .flatten();
     if matches!(
@@ -556,6 +592,7 @@ fn play(
         game.target = target;
     }
     if !game.bag.open && game.menu.is_none() {
+        game.grace -= dt;
         let running = player.walking && keys.pressed(KeyCode::ShiftLeft);
         game.stats.update(dt, player.swimming, running);
         if tile.terrain == Terrain::Lava && dt > 0. {
@@ -568,14 +605,27 @@ fn play(
         game.fx.step(&player, tile, &weather);
         game.collect(feet, dt);
     }
+    let mut defeat = if game.stats.hunger == 0. {
+        "STARVED  RESPAWNING"
+    } else if player.swimming {
+        "DROWNED  RESPAWNING"
+    } else {
+        "LAVA  RESPAWNING"
+    };
     if game.stats.health > 0 && dt > 0. {
         game.act(&keys, &mut stream, &player);
+        defeat = "CACTUS  RESPAWNING";
+        if !game.bag.open && game.menu.is_none() && game.stats.health > 0 {
+            defeat = "FELL IN COMBAT  RESPAWNING";
+            game.simulate(&mut player, &stream, &clock, &weather, dt);
+        }
     }
     if game.stats.health == 0 {
         game.respawn = 1.6;
         game.target = None;
         game.hits = 0;
         game.fx = default();
-        game.say("FAINTED");
+        game.notice = defeat;
+        game.notice_time = game.respawn;
     }
 }

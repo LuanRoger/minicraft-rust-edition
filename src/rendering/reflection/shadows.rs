@@ -105,6 +105,7 @@ mod tests {
 
 #[derive(Clone, Default)]
 pub(crate) struct Frame {
+    pub(super) actors: Vec<Vec4>,
     pub target: Option<Handle<Image>>,
     pub mode: Mode,
     pub size: UVec2,

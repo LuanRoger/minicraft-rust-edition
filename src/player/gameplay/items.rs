@@ -75,9 +75,41 @@ items! {
     GemPick: "GEM PICK", "gem_pickaxe" tool(96, 3);
     Bread: "BREAD", "bread";
     Cloth: "CLOTH", "cloth";
+    Sword: "SWORD", "stone_sword" tool(36, 4);
+    IronSword: "IRON SWORD", "iron_sword" tool(64, 6);
+    GemSword: "GEM SWORD", "gem_sword" tool(96, 9);
+    Bow: "BOW", "wooden_bow" tool(32, 3);
+    IronBow: "IRON BOW", "iron_bow" tool(56, 5);
+    GemBow: "GEM BOW", "gem_bow" tool(88, 8);
+    Arrow: "ARROW", "arrow";
+    Hide: "HIDE", "leather";
+    Scale: "SCALE", "scale";
+    Leather: "LEATHER", "leather_armor" tool(18, 1);
+    IronArmor: "IRON MAIL", "iron_armor" tool(32, 2);
+    SnakeArmor: "SCALE MAIL", "snake_armor" tool(44, 3);
+    GemArmor: "GEM MAIL", "gem_armor" tool(60, 4);
+    Beef: "RAW BEEF", "beef";
+    Pork: "RAW PORK", "pork";
+    Steak: "STEAK", "cooked_beef";
+    Roast: "ROAST", "cooked_pork";
 }
 
 impl Item {
+    pub(super) fn armor(self) -> bool {
+        matches!(
+            self,
+            Self::Leather | Self::IronArmor | Self::SnakeArmor | Self::GemArmor
+        )
+    }
+
+    pub(super) fn bow(self) -> bool {
+        matches!(self, Self::Bow | Self::IronBow | Self::GemBow)
+    }
+
+    pub(super) fn sword(self) -> bool {
+        matches!(self, Self::Sword | Self::IronSword | Self::GemSword)
+    }
+
     pub(super) fn tool(self) -> bool {
         self.durability() > 0
     }
@@ -110,6 +142,8 @@ impl Item {
         match self {
             Self::Apple => 28,
             Self::Bread => 55,
+            Self::Beef | Self::Pork => 16,
+            Self::Steak | Self::Roast => 70,
             _ => 0,
         }
     }

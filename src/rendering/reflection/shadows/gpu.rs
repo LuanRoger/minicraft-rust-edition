@@ -1,6 +1,6 @@
 use super::{
     ASSETS, Frame, Params,
-    assets::{MASKS, PLAYER, SIDE},
+    assets::{MASKS, SIDE},
 };
 use crate::rendering::reflection::{Kind, Scene};
 use bevy::{
@@ -135,21 +135,39 @@ impl Pass {
                 );
             }
             let count = data.len() as u32 / 16;
-            // The last instance follows the player uniform without rebuilding
-            // or uploading the chunk instance buffer on every step.
-            data.extend(
-                [0., 0., PLAYER as f32, 0.]
-                    .into_iter()
-                    .flat_map(f32::to_ne_bytes),
+            // Reserve a short dynamic tail; never re-upload static geometry on movement.
+            data.resize(
+                data.len() + 16 * (crate::player::gameplay::creatures::LIMIT + 1),
+                0,
             );
             let buffer = device.create_buffer_with_data(&BufferInitDescriptor {
                 label: Some("projected shadow casters"),
                 contents: &data,
-                usage: BufferUsages::VERTEX,
+                usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
             });
             self.casters = Some((scene.clone(), buffer, count));
         }
         let (_, casters, count) = self.casters.as_ref().unwrap();
+        let mut tail = [[0u8; 16]; crate::player::gameplay::creatures::LIMIT + 1];
+        let mut used = 0;
+        for caster in frame
+            .actors
+            .iter()
+            .chain(std::iter::once(&frame.params.player).filter(|p| p.z != 0.))
+        {
+            for (bytes, n) in tail[used]
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(caster.to_array())
+            {
+                bytes.copy_from_slice(&n.to_ne_bytes());
+            }
+            used += 1;
+        }
+        if used > 0 {
+            queue.write_buffer(casters, u64::from(*count) * 16, tail[..used].as_flattened());
+        }
         let bindings = raw.create_bind_group(&BindGroupDescriptor {
             label: Some("projected object shadows"),
             layout: &self.projected.get_bind_group_layout(0),
@@ -188,7 +206,7 @@ impl Pass {
             } else {
                 6
             },
-            0..*count + u32::from(frame.params.player.z != 0.),
+            0..*count + used as u32,
         );
     }
 }

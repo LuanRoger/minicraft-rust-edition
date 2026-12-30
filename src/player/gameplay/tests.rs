@@ -118,7 +118,8 @@ fn keyboard_max_crafts_a_batch_that_frees_its_own_slot() {
 fn registry_is_reachable_and_forge_unlocks_better_tools() {
     use Item::*;
     let mut reachable = vec![
-        Wood, Stone, Iron, Gold, Cactus, Flower, Seeds, Lapis, Cloud, Gem, Obsidian, Apple,
+        Wood, Stone, Iron, Gold, Cactus, Flower, Seeds, Lapis, Cloud, Gem, Obsidian, Apple, Hide,
+        Scale, Beef, Pork,
     ];
     for _ in 0..Item::ALL.len() {
         for r in crafting::RECIPES.iter() {
@@ -812,11 +813,13 @@ fn strikes_render_the_tool_that_spent_wear_even_after_switching_slots() {
     use Item::*;
     let (stream, player) = fixture();
     let mut app = effects_app(stream, player, Game::default());
-    for (i, item) in [Axe, IronAxe, Pick, IronPick, GemPick]
-        .into_iter()
-        .enumerate()
+    for (i, item) in [
+        Axe, IronAxe, Pick, IronPick, GemPick, Sword, IronSword, GemSword, Bow, IronBow, GemBow,
+    ]
+    .into_iter()
+    .enumerate()
     {
-        let dir = [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y, IVec2::X][i];
+        let dir = [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y][i % 4];
         let axe = matches!(item, Axe | IronAxe);
         app.world_mut()
             .resource_scope(|world, mut game: Mut<Game>| {
@@ -830,7 +833,31 @@ fn strikes_render_the_tool_that_spent_wear_even_after_switching_slots() {
                     loot: if axe { Wood } else { Stone },
                     hits: 4,
                 });
-                game.strike(&mut world.resource_mut::<Stream>());
+                if item.sword() || item.bow() {
+                    let player = Player {
+                        feet: DVec2::splat(40.),
+                        facing: dir,
+                        ..default()
+                    };
+                    game.bag.slots[3] = Some(Stack::new(Arrow, 8));
+                    game.target = None;
+                    game.stats.stamina = 100.;
+                    game.stats.exhausted = false;
+                    // Face a clear tile for the actual melee contact.
+                    let stream = &mut world.resource_mut::<Stream>();
+                    let pixel = player.feet.as_ivec2() + dir * 4;
+                    game.wild.mobs.clear();
+                    game.wild.mobs.push(creatures::Mob::new(
+                        creatures::Kind::Pig,
+                        0,
+                        IVec2::ZERO,
+                        pixel,
+                        1,
+                    ));
+                    game.attack(&player, stream, true);
+                } else {
+                    game.strike(&mut world.resource_mut::<Stream>());
+                }
                 assert_eq!(game.bag.held().unwrap().uses, item.durability() - 1);
                 game.bag.selected = 2;
             });

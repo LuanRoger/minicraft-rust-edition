@@ -6,6 +6,7 @@ pub(super) fn panel(
     mut open: Local<bool>,
     diagnostics: Res<DiagnosticsStore>,
     stream: Res<Stream>,
+    game: Res<crate::player::gameplay::Game>,
     memory: memory::MemoryAssets,
 ) -> Result {
     if !toggle(&keys, KeyCode::F2, &mut open) {
@@ -50,6 +51,8 @@ pub(super) fn panel(
                 }
             }
             ui.separator();
+            let (mobs, alert, shots) = game.population();
+            ui.label(format!("Creatures {mobs}  Alert {alert}  Arrows {shots}"));
             if let Some(entities) = diagnostics
                 .get(&EntityCountDiagnosticsPlugin::ENTITY_COUNT)
                 .and_then(|d| d.value())

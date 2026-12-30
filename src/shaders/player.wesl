@@ -6,13 +6,15 @@ import package::shaders::lighting::{shade_with_visibility, light_texel};
 @fragment
 fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let frame = get_tag(input.instance_index);
-    let origin = vec2<u32>(frame & 3u, (frame >> 2u) & 3u) * 16u;
+    let actor = frame >> 6u;
+    let row = select((frame >> 2u) & 3u, actor + 2u, actor != 0u);
+    let origin = vec2<u32>(frame & 3u, row) * 16u;
     let pixel = vec2<u32>(input.uv * 16.0);
     let x = select(pixel.x, 15u - pixel.x, (frame & 16u) != 0u);
     let art = textureLoad(sheet, origin + vec2(x, pixel.y), 0);
     if art.a < 0.5 { discard; }
     let world = floor(input.world_position.xy) + 0.5;
-    let height = max(0.0, select(14.0, 8.0, origin.y != 0u) - f32(pixel.y));
+    let height = max(0.0, select(14.0, 8.0, row == 1u || row == 2u) - f32(pixel.y));
     let p = (vec2<f32>(pixel) - vec2(7.5, 6.0)) * vec2(0.14, -0.12);
     let normal = normalize(vec3(p * light_texel(8).x, 1.0));
     let view = light_texel(8).y;

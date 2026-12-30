@@ -199,6 +199,26 @@ pub(crate) fn stream_chunks(
 }
 
 impl Stream {
+    pub(crate) fn near_construction(&self, cell: IVec2) -> bool {
+        const RADIUS: i32 = 12;
+        let side = IVec2::splat(world::SIDE);
+        let lo = (cell - RADIUS).div_euclid(side);
+        let hi = (cell + RADIUS).div_euclid(side);
+        for y in lo.y..=hi.y {
+            for x in lo.x..=hi.x {
+                let chunk = IVec2::new(x, y);
+                if let Some(buildings) = self.built.get(&(self.layer, chunk))
+                    && buildings
+                        .keys()
+                        .any(|p| (chunk * side + *p - cell).abs().max_element() <= RADIUS)
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     pub(crate) fn nearest_stair(&self, feet: IVec2, stairs: world::Feature) -> Option<IVec2> {
         let size = rendering::TILE_SIZE as i32;
         self.loaded

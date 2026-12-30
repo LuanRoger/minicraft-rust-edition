@@ -5,7 +5,12 @@ pub const PLAYER: usize = 7;
 use super::super::Kind;
 pub const COUNT: usize = Kind::Bed as usize + 1;
 // Seven more land poses share the player's shape, pivot and contact settings.
-pub(super) const MASKS: usize = COUNT + 7;
+const ACTORS: usize = COUNT + 7;
+pub(super) const MASKS: usize = ACTORS + 8 * crate::player::art::MOB_ROWS;
+
+pub(in crate::rendering::reflection) fn actor_mask(tag: u32) -> usize {
+    ACTORS + (((tag >> 6) - 1) * 8 + (tag & 3) + ((tag & 16) >> 2)) as usize
+}
 
 pub(in crate::rendering::reflection) fn player_mask(tag: u32) -> usize {
     let pose = ((tag & 3) | ((tag & 16) >> 2)) as usize;
@@ -201,6 +206,19 @@ pub(in crate::rendering::reflection) static ASSETS: LazyLock<AssetsData> = LazyL
             opacity: 0.79,
         };
     }
+    let atlas = crate::player::art::creatures();
+    for row in 0..crate::player::art::MOB_ROWS as u32 {
+        for frame in 0..4 {
+            for flip in [0, 16] {
+                let mask = actor_mask(((row + 1) << 6) | frame | flip);
+                for (i, alpha) in masks[mask].iter_mut().enumerate() {
+                    let x = i as u32 % 16;
+                    let x = if flip == 0 { x } else { 15 - x };
+                    *alpha = atlas.get_pixel(frame * 16 + x, row * 16 + i as u32 / 16)[3];
+                }
+            }
+        }
+    }
     AssetsData { masks, definitions }
 });
 
@@ -230,6 +248,26 @@ pub(crate) fn rain_rows() -> [u32; 56] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn actor_masks_match_the_lit_atlas_and_mirror_without_carrying_tool_tint() {
+        let atlas = crate::player::art::creatures();
+        for row in 0..crate::player::art::MOB_ROWS as u32 {
+            for frame in 0..4 {
+                let tag = ((row + 1) << 6) | frame;
+                for x in 0..16 {
+                    for y in 0..16 {
+                        let alpha = atlas.get_pixel(frame * 16 + x, row * 16 + y)[3];
+                        assert_eq!(ASSETS.masks[actor_mask(tag)][(16 * y + x) as usize], alpha);
+                        assert_eq!(
+                            ASSETS.masks[actor_mask(tag | 16 | 32)][(16 * y + 15 - x) as usize],
+                            alpha
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn player_masks_match_every_visible_land_pose_and_ignore_damage_tint() {
