@@ -1,6 +1,7 @@
 //! One local player. Simulation owns all transfers; rendering only reads the result.
 mod building;
 mod combat;
+pub(super) use combat::MAX_SHOTS;
 mod crafting;
 pub(crate) mod creatures;
 mod effects;
@@ -30,14 +31,15 @@ pub(crate) fn install(app: &mut App) {
     std::sync::LazyLock::force(&crafting::RECIPES);
     app.init_resource::<Game>()
         .init_resource::<ToolShadow>()
-        .add_systems(PostStartup, hud::setup)
+        .add_systems(PostStartup, (hud::setup, effects::setup))
         .add_systems(Update, hud::pointer.before(super::control))
         .add_systems(
             Update,
             (
-                play.after(streaming::stream_chunks).before(super::draw),
+                creatures::view.after(streaming::stream_chunks),
+                play.before(super::draw),
                 streaming::refresh,
-                (effects::draw, hud::draw, creatures::draw),
+                (effects::draw, effects::flash, hud::draw, creatures::draw),
             )
                 .chain(),
         );
@@ -241,7 +243,7 @@ impl Default for Game {
 
 impl Game {
     fn enter(&mut self, layer: Layer) {
-        self.wild.leave();
+        self.wild.leave(self.layer);
         self.grace = self.grace.max(1.);
         self.menu = None;
         self.inactive[self.layer as usize] = std::mem::take(&mut self.drops);
@@ -277,6 +279,10 @@ impl Game {
 
     pub(super) fn hurt(&self) -> bool {
         self.stats.injury > 1.05
+    }
+
+    pub(super) fn armor_tier(&self) -> u32 {
+        self.armor.map_or(0, |stack| u32::from(stack.item.power()))
     }
     pub(crate) fn dead(&self) -> bool {
         self.respawn > 0.
@@ -534,7 +540,8 @@ fn play(
         if !game.dead() {
             game.stats = default();
             **player = Player::default();
-            game.wild.leave();
+            game.wild.shots.clear();
+            game.wild.scan = 0.;
             game.grace = 5.;
             game.say("RESPAWNED  GEAR KEPT");
         }
@@ -544,7 +551,7 @@ fn play(
     game.hint = "";
     if config.elevation_view || player.revision != Some(stream.revision) {
         game.menu = None;
-        game.wild.leave();
+        game.wild.shots.clear();
     }
     if game.blocked
         || config.elevation_view
@@ -617,14 +624,14 @@ fn play(
         defeat = "CACTUS  RESPAWNING";
         if !game.bag.open && game.menu.is_none() && game.stats.health > 0 {
             defeat = "FELL IN COMBAT  RESPAWNING";
-            game.simulate(&mut player, &stream, &clock, &weather, dt);
+            game.simulate(&mut player, &mut stream, &clock, &weather, dt);
         }
     }
     if game.stats.health == 0 {
         game.respawn = 1.6;
         game.target = None;
         game.hits = 0;
-        game.fx = default();
+        game.wild.shots.clear();
         game.notice = defeat;
         game.notice_time = game.respawn;
     }

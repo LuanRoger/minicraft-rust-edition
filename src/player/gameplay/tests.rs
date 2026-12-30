@@ -751,6 +751,14 @@ fn interrupted_work_and_death_reset_progress_and_keep_the_bag() {
     assert_eq!(app.world().resource::<Game>().hits, 0);
     let bag = app.world().resource::<Game>().bag;
     let mut game = app.world_mut().resource_mut::<Game>();
+    game.wild.mobs.clear();
+    let mut survivor =
+        creatures::Mob::new(creatures::Kind::Cow, 0, IVec2::ZERO, IVec2::new(40, 40), 4);
+    survivor.hp = 2;
+    game.wild.mobs.push(survivor);
+    game.wild
+        .shots
+        .push(combat::Arrow::new(DVec2::ZERO, DVec2::X, 1, true));
     game.stats.health = 1;
     game.stats.hunger = 0.;
     app.update();
@@ -761,6 +769,10 @@ fn interrupted_work_and_death_reset_progress_and_keep_the_bag() {
     let game = app.world().resource::<Game>();
     assert_eq!(game.stats.health, 10);
     assert_eq!(game.bag, bag);
+    assert_eq!(game.wild.mobs.len(), 1);
+    assert_eq!(game.wild.mobs[0].hp, 2);
+    assert_eq!(game.wild.mobs[0].pixel(), IVec2::new(40, 40));
+    assert!(game.wild.shots.is_empty() && game.grace > 0.);
     assert!(
         app.world()
             .get::<Player>(entity)
@@ -806,6 +818,32 @@ fn effects_app(stream: Stream, player: Player, game: Game) -> App {
         .add_systems(PostStartup, hud::setup)
         .add_systems(Update, effects::draw);
     app
+}
+
+#[test]
+fn misses_draw_the_committed_slash_without_impacts_or_wear() {
+    let (mut stream, mut player) = fixture();
+    let mut game = Game::default();
+    player.facing = IVec2::NEG_X;
+    game.bag.slots[0] = Some(Stack::new(Item::Sword, 1));
+    let held = game.bag.held();
+    game.attack(&player, &mut stream, true);
+    assert_eq!(game.bag.held(), held);
+    assert!(game.cooldown > 0.);
+    game.bag.selected = 1;
+    player.facing = IVec2::X;
+    let mut app = effects_app(stream, player, game);
+    app.update();
+    let world = app.world_mut();
+    assert!(world.resource::<ToolShadow>().0.x < 0);
+    let effects = world
+        .query::<(&Transform, &Visibility)>()
+        .iter(world)
+        .filter(|(_, v)| **v != Visibility::Hidden)
+        .map(|(t, _)| t.translation.z)
+        .collect::<Vec<_>>();
+    assert_eq!(effects.iter().filter(|z| **z == 6.5).count(), 9);
+    assert!(!effects.contains(&8.));
 }
 
 #[test]
@@ -932,7 +970,7 @@ fn sprite_pool_reuses_the_peak_without_growing_assets() {
         app.update();
         let world = app.world_mut();
         let count = world.query::<&effects::Effect>().iter(world).count();
-        assert_eq!(count, 2 * MAX_DROPS + 64 + 1);
+        assert_eq!(count, 2 * MAX_DROPS + 64 + 1 + 9);
         let images = world.resource::<Assets<Image>>().len();
         assert_eq!(*peak.get_or_insert(images), images);
         let mut game = world.resource_mut::<Game>();

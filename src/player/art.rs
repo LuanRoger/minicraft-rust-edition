@@ -57,8 +57,20 @@ pub(super) fn sheet() -> Image {
         }
     }
 
-    let mut atlas = RgbaImage::new(4 * FRAME, (3 + MOB_ROWS as u32) * FRAME);
+    let mut atlas = RgbaImage::new(4 * FRAME, (4 + MOB_ROWS as u32) * FRAME);
     imageops::replace(&mut atlas, &creatures(), 0, 3 * i64::from(FRAME));
+    let arrows = image::load_from_memory(include_bytes!(
+        "../../resources/assets/textures/entity/arrow.png"
+    ))
+    .expect("bundled arrow")
+    .into_rgba8();
+    let y = i64::from(atlas.height() - FRAME) + 4;
+    imageops::replace(
+        &mut atlas,
+        &imageops::crop_imm(&arrows, 0, 0, 8, 8).to_image(),
+        4,
+        y,
+    );
     imageops::replace(&mut atlas, &paul, 0, 0);
     let upper_body = imageops::crop_imm(&paul, 0, 0, 4 * FRAME, FRAME / 2).to_image();
     // Reuse the two original HUD wake frames behind the cropped upper body.

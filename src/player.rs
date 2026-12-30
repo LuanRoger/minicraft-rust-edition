@@ -58,7 +58,7 @@ pub(crate) fn spawn(
         indirect: None,
     });
     let mesh = meshes.add(Rectangle::from_length(art::FRAME as f32));
-    for _ in 0..gameplay::creatures::LIMIT {
+    for _ in 0..gameplay::creatures::LIMIT + gameplay::MAX_SHOTS {
         commands.spawn((
             gameplay::creatures::Actor,
             Mesh2d(mesh.clone()),
@@ -388,7 +388,11 @@ pub(crate) fn draw(
     };
     let flip = player.facing.x < 0 || (player.facing.x == 0 && step);
     // Pass frame and mirror bit with the instance, keeping the material static.
-    frame.value = column | (row << 2) | (u32::from(flip) << 4) | (u32::from(game.hurt()) << 5);
+    frame.value = column
+        | (row << 2)
+        | (u32::from(flip) << 4)
+        | (u32::from(game.hurt()) << 5)
+        | (game.armor_tier() << 12);
 }
 
 #[cfg(test)]

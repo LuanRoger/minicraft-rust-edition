@@ -471,7 +471,7 @@ fn update(
     }
     frame.shadows.actors.clear();
     for (transform, visibility, tag) in &actors {
-        if *visibility != Visibility::Hidden {
+        if *visibility != Visibility::Hidden && tag.value & 12 == 0 {
             let mask = shadows::assets::actor_mask(tag.value);
             frame.shadows.actors.push(
                 transform

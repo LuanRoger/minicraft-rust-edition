@@ -26,7 +26,6 @@ pub(super) struct Art {
     keys: RgbaImage,
     icons: Vec<RgbaImage>,
     sprites: Vec<Handle<Image>>,
-    pub(super) arrow: Handle<Image>,
 }
 
 fn texture(pixels: RgbaImage) -> Image {
@@ -480,7 +479,6 @@ pub(super) fn setup(
         .map(|icon| images.add(texture(icon.clone())))
         .collect();
     commands.insert_resource(Art {
-        arrow: images.add(texture(art!("entity/arrow"))),
         font: art!("gui/font"),
         hud: art!("gui/hud"),
         digits: art!("gui/inventory_counter"),

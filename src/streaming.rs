@@ -200,7 +200,7 @@ pub(crate) fn stream_chunks(
 
 impl Stream {
     pub(crate) fn near_construction(&self, cell: IVec2) -> bool {
-        const RADIUS: i32 = 12;
+        const RADIUS: i32 = 7;
         let side = IVec2::splat(world::SIDE);
         let lo = (cell - RADIUS).div_euclid(side);
         let hi = (cell + RADIUS).div_euclid(side);
@@ -208,9 +208,15 @@ impl Stream {
             for x in lo.x..=hi.x {
                 let chunk = IVec2::new(x, y);
                 if let Some(buildings) = self.built.get(&(self.layer, chunk))
-                    && buildings
-                        .keys()
-                        .any(|p| (chunk * side + *p - cell).abs().max_element() <= RADIUS)
+                    && buildings.iter().any(|(p, placement)| {
+                        // Round authored lamp radii up to whole tiles.
+                        let distance = match placement.kind {
+                            world::Structure::Lantern => 7,
+                            world::Structure::Torch => 5,
+                            _ => 4,
+                        };
+                        (chunk * side + *p - cell).abs().max_element() <= distance
+                    })
                 {
                     return true;
                 }

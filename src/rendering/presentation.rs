@@ -28,7 +28,7 @@ impl Grid<'_, '_> {
         (self.window.physical_size(), self.window.scale_factor())
     }
 
-    fn layout(&self) -> (f32, UVec2) {
+    pub(crate) fn layout(&self) -> (f32, UVec2) {
         let layout = grid_layout(self.screen().0, self.zoom.0);
         #[cfg(feature = "debug-tools")]
         if self.capture.as_ref().is_some_and(|c| c.1.is_none()) {
@@ -147,8 +147,9 @@ pub fn setup(
             .entity(screen)
             .insert(bevy_egui::PrimaryEguiContext);
         if let Some(size) = capture.and_then(|c| c.1) {
+            // bevy_egui's SDR pass targets RGBA8 when drawing to an image.
             let mut image =
-                Image::new_target_texture(size.x, size.y, TextureFormat::Bgra8UnormSrgb, None);
+                Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
             image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
             commands
                 .entity(screen)

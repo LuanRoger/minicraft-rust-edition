@@ -25,7 +25,7 @@ pub(super) fn drive(
             commands,
             &screen,
             output.0.join(format!("{name}.png")),
-            name == "collected",
+            name == "swimming",
         );
     };
     let p = player.position();
@@ -79,34 +79,63 @@ pub(super) fn drive(
             save(&mut commands, "bow");
         }
         125 => save(&mut commands, "return-fire"),
+        130 | 155 => keys.press(F9),
+        145 => save(&mut commands, "inspector"),
         190 => {
             assert!(game.stats.health < 10);
-            game.stage(&[(Creeper, p + IVec2::Y * 16)]);
+            game.stage(&[
+                (Creeper, p + IVec2::Y * 16),
+                (Sheep, p + IVec2::new(67, 12)),
+            ]);
+            let cell = p.div_euclid(IVec2::splat(16)) + IVec2::Y;
+            stream.build(cell + IVec2::X, Some(crate::world::Structure::Fence));
+            stream.build(
+                cell + IVec2::NEG_X,
+                Some(crate::world::Structure::StoneWall),
+            );
             game.stats.health = 1;
         }
         250 => save(&mut commands, "fuse"),
+        292 => {
+            assert_eq!(game.population().0, 1);
+            assert!(game.drops.iter().any(|d| d.stack.item == Item::Fence));
+            save(&mut commands, "blast");
+        }
         310 => {
             assert!(game.dead());
             save(&mut commands, "knockout");
         }
         420 => {
             assert!(!game.dead() && game.stats.health == 10);
+            assert_eq!(game.population().0, 1);
             assert_eq!(game.bag.slots[3].unwrap().count, 7);
             save(&mut commands, "respawn");
         }
-        430 => {
+        426 => {
+            keys.press(Digit1);
+            keys.press(ArrowLeft);
+            keys.press(Space);
+        }
+        432 => save(&mut commands, "miss"),
+        453 => {
             clock.seek(10.);
             game.stage(&[(Cow, p + IVec2::X * 18)]);
             keys.press(Digit1);
             keys.press(ArrowRight);
             keys.press(Space);
         }
-        445 => {
-            assert_eq!(game.drops.len(), 2);
+        468 => {
+            assert_eq!(
+                game.drops
+                    .iter()
+                    .filter(|d| d.stack.item != Item::Fence)
+                    .count(),
+                2
+            );
             save(&mut commands, "loot");
         }
-        460 => {
-            assert!(game.drops.is_empty());
+        483 => {
+            assert!(game.drops.iter().all(|d| d.stack.item == Item::Fence));
             assert!(
                 game.bag
                     .slots
@@ -115,6 +144,22 @@ pub(super) fn drive(
                     .any(|s| s.item == Item::Hide)
             );
             save(&mut commands, "collected");
+        }
+        500 => {
+            game.stage(&[
+                (Slime, p - IVec2::X * 48),
+                (Zombie, p + IVec2::new(30, -16)),
+            ]);
+        }
+        501..=572 => {
+            keys.press(KeyS);
+            if *frame == 536 {
+                save(&mut commands, "hop");
+            }
+        }
+        620 => {
+            assert!(game.activity(p).2 >= 1);
+            save(&mut commands, "swimming");
         }
         _ => {}
     }

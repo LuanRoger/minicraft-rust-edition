@@ -142,7 +142,7 @@ impl Default for Sky {
 }
 
 impl Sky {
-    fn evaluate(clock: &WorldClock) -> Self {
+    pub(crate) fn evaluate(clock: &WorldClock) -> Self {
         let azimuth = clock.orbit_azimuth.to_radians();
         let (sin_tilt, cos_tilt) = clock.orbit_tilt.to_radians().sin_cos();
         let east = DVec3::new(azimuth.cos(), azimuth.sin(), 0.0);

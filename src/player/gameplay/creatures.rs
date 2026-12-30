@@ -3,7 +3,11 @@ use super::*;
 use combat::Arrow;
 use std::collections::VecDeque;
 
+#[cfg(feature = "debug-tools")]
+pub(crate) mod inspector;
 mod movement;
+mod population;
+pub(super) use population::view;
 #[cfg(test)]
 mod tests;
 
@@ -21,16 +25,30 @@ pub(super) fn draw(
     mut pool: Query<(&mut Transform, &mut MeshTag, &mut Visibility), With<Actor>>,
 ) {
     let mut poses = pool.iter_mut();
-    if game.enabled && !game.dead() {
+    if game.enabled {
         for mob in &game.wild.mobs {
             let Some((mut transform, mut tag, mut visible)) = poses.next() else {
                 break;
             };
             let p = mob.pixel() - stream.origin_pixels();
-            transform.translation = (p + IVec2::Y * 6)
+            let y = if mob.wet { 3 } else { 6 };
+            transform.translation = (p + IVec2::Y * y)
                 .as_vec2()
                 .extend(2. - p.y as f32 * 0.0001);
             tag.value = mob.frame();
+            transform.rotation = Quat::IDENTITY;
+            *visible = Visibility::Inherited;
+        }
+        for shot in &game.wild.shots {
+            let Some((mut transform, mut tag, mut visible)) = poses.next() else {
+                break;
+            };
+            let height = shot.height().round() as i32;
+            let p = shot.pos.round().as_ivec2() - stream.origin_pixels();
+            let angle = shot.direction.to_angle() as f32 / std::f32::consts::FRAC_PI_4;
+            transform.rotation = Quat::from_rotation_z(angle.round() * std::f32::consts::FRAC_PI_4);
+            transform.translation = (p + IVec2::Y * height).as_vec2().extend(5.);
+            tag.value = ((art::MOB_ROWS as u32 + 1) << 6) | 8 | ((height as u32) << 12);
             *visible = Visibility::Inherited;
         }
     }
@@ -75,11 +93,8 @@ impl Kind {
 
     fn walks(self, tile: Tile) -> bool {
         passable(tile)
-            && match tile.terrain {
-                Terrain::DeepWater | Terrain::Lava => false,
-                Terrain::ShallowWater => matches!(self, Self::Snake | Self::Slime),
-                _ => true,
-            }
+            && !matches!(tile.terrain, Terrain::Lava | Terrain::Void)
+            && !(tile.terrain == Terrain::DeepWater && matches!(self, Self::Knight | Self::Creeper))
     }
 }
 
@@ -92,6 +107,13 @@ pub(super) struct Mob {
     roll: u32,
     direction: DVec2,
     facing: IVec2,
+    shore: IVec2,
+    wet: bool,
+    hop: f32,
+    #[cfg(feature = "debug-tools")]
+    pub(super) test: bool,
+    #[cfg(feature = "debug-tools")]
+    inspected: bool,
     stride: f64,
     think: f32,
     attack: f32,
@@ -117,14 +139,21 @@ impl Mob {
         } + u32::from(self.rank);
         let step = self.stride >= 8.;
         let column = match self.kind {
-            Slime => u32::from(self.attack.rem_euclid(0.85) <= 0.34),
+            Slime => u32::from(self.hop < 0.34 && !self.wet && self.direction != DVec2::ZERO),
             Creeper => u32::from(step),
             _ if self.facing.x != 0 => 2 + u32::from(step),
             _ => u32::from(self.facing.y > 0),
         };
-        let flip = self.facing.x < 0 || (self.facing.x == 0 && step);
+        let flip = match self.kind {
+            Slime => self.facing.x > 0,
+            _ => self.facing.x < 0 || (self.facing.x == 0 && step),
+        };
         let flash = self.hurt > 0. || self.fuse > 0. && self.fuse % 0.2 < 0.1;
-        ((row + 1) << 6) | column | (u32::from(flip) << 4) | (u32::from(flash) << 5)
+        ((row + 1) << 6)
+            | column
+            | (u32::from(self.wet) << 2)
+            | (u32::from(flip) << 4)
+            | (u32::from(flash) << 5)
     }
 
     pub(super) fn new(kind: Kind, rank: u8, home: IVec2, pixel: IVec2, roll: u32) -> Self {
@@ -145,8 +174,19 @@ impl Mob {
             hp: health + rank * 3,
             direction: DVec2::ZERO,
             facing: IVec2::NEG_Y,
+            shore: pixel,
+            wet: false,
+            hop: (roll % 85) as f32 / 100.,
+            #[cfg(feature = "debug-tools")]
+            test: false,
+            #[cfg(feature = "debug-tools")]
+            inspected: false,
             stride: 0.,
-            think: (roll % 20) as f32 * 0.01,
+            think: if kind.passive() {
+                (roll % 45) as f32 * 0.1
+            } else {
+                (roll % 20) as f32 * 0.01
+            },
             attack: 0.65,
             pursuit: 0.,
             fuse: 0.,
@@ -178,17 +218,20 @@ impl Mob {
         ]
     }
 
-    pub(super) fn hit(&mut self, stream: &Stream, damage: u8, impulse: DVec2) {
+    pub(super) fn hit(&mut self, stream: &Stream, damage: u8, impulse: DVec2) -> Option<IVec2> {
         self.hp = self.hp.saturating_sub(damage);
         self.hurt = 0.2;
         self.pursuit = 2.;
         self.think = 0.;
         if self.hp > 0 {
+            let start = self.pixel();
             self.shift(
                 stream,
                 impulse * if self.kind == Kind::Knight { 3. } else { 8. },
             );
+            return self.update_water(stream, start);
         }
+        None
     }
 
     fn shift(&mut self, stream: &Stream, delta: DVec2) {
@@ -196,16 +239,39 @@ impl Mob {
             fits_where(stream, p, |tile| self.kind.walks(tile)) == Some(true)
         });
     }
+
+    fn update_water(&mut self, stream: &Stream, start: IVec2) -> Option<IVec2> {
+        let end = self.pixel();
+        if start == end {
+            return None;
+        }
+        let wet = tile_at(stream, end).is_some_and(water);
+        if self.wet == wet {
+            return None;
+        }
+        self.wet = wet;
+        if wet {
+            self.shore = start;
+        }
+        Some(if wet { end } else { start })
+    }
 }
 
 #[derive(Default)]
 pub(super) struct Wildlife {
     pub(super) mobs: Vec<Mob>,
     pub(super) shots: Vec<Arrow>,
-    // Only recent kills need to outlive the active layer. Expiry uses play time.
+    sleeping: VecDeque<(Layer, Mob)>,
     spent: VecDeque<(f64, Layer, IVec2)>,
     elapsed: f64,
-    scan: f32,
+    pub(super) scan: f32,
+    next: [f64; 2],
+    initialized: bool,
+    last_scan: IVec2,
+    view: population::View,
+    budgets: [usize; 2],
+    #[cfg(feature = "debug-tools")]
+    controls: inspector::Controls,
     #[cfg(feature = "debug-tools")]
     pub(super) staged: bool,
 }
@@ -219,65 +285,26 @@ fn hash(mut n: u32) -> u32 {
 }
 
 impl Wildlife {
-    pub(super) fn leave(&mut self) {
-        self.mobs.clear();
+    pub(super) fn leave(&mut self, layer: Layer) {
+        while let Some(mob) = self.mobs.pop() {
+            self.sleep(layer, mob);
+        }
         self.shots.clear();
         self.scan = 0.;
+        self.next = [0.; 2];
+        self.initialized = false;
     }
 
     pub(super) fn retire(&mut self, index: usize, layer: Layer) {
         let mob = self.mobs.swap_remove(index);
-        self.spent.push_back((self.elapsed + 120., layer, mob.home));
-    }
-
-    fn populate(&mut self, stream: &Stream, feet: IVec2, seed: i32, night: bool) {
-        let center = feet.div_euclid(IVec2::splat(TILE * SITE));
-        let layer = stream.layer;
-        self.mobs.retain(|m| {
-            ((m.home - center).abs().max_element() <= 4
-                || m.pos.distance_squared(feet.as_dvec2()) <= ACTIVE * ACTIVE)
-                && (night || layer != Layer::Surface || m.kind.passive())
-                && tile_at(stream, m.pixel()).is_some_and(|t| m.kind.walks(t))
-        });
-        let salt = hash(seed as u32 ^ (layer as u32 + 1).wrapping_mul(0x9e3779b9));
-        for y in -3..=3 {
-            for x in -3..=3 {
-                if self.mobs.len() == LIMIT || self.mobs.len() + self.spent.len() >= SITE_BUDGET {
-                    return;
-                }
-                let home = center + IVec2::new(x, y);
-                let roll = hash(salt ^ hash(home.x as u32) ^ hash(home.y as u32).rotate_left(16));
-                let Some((kind, rank)) = Kind::habitat(layer, roll, night) else {
-                    continue;
-                };
-                if self.mobs.iter().any(|m| m.home == home)
-                    || self.spent.iter().any(|&(_, l, h)| l == layer && h == home)
-                {
-                    continue;
-                }
-                for i in 1..=4 {
-                    let r = hash(roll.wrapping_add(i));
-                    let cell = home * SITE + IVec2::new((r & 255) as i32, (r >> 24) as i32) % SITE;
-                    let pixel = cell * TILE + 8;
-                    let safe = if kind.passive() { 72 } else { 136 };
-                    if pixel.abs().max_element() > CAMERA_LIMIT as i32
-                        || (feet - pixel).length_squared() < safe * safe
-                        || !stream
-                            .tile(cell)
-                            .is_some_and(|t| t.feature.is_none() && !water(t) && kind.walks(t))
-                        || stream.near_construction(cell)
-                        || self
-                            .mobs
-                            .iter()
-                            .any(|m| m.pos.distance_squared(pixel.as_dvec2()) < 24. * 24.)
-                    {
-                        continue;
-                    }
-                    self.mobs.push(Mob::new(kind, rank, home, pixel, roll));
-                    break;
-                }
-            }
+        #[cfg(feature = "debug-tools")]
+        if mob.test || self.staged {
+            return;
         }
+        if self.spent.len() == SITE_BUDGET {
+            self.spent.pop_front();
+        }
+        self.spent.push_back((self.elapsed + 120., layer, mob.home));
     }
 }
 
@@ -286,7 +313,8 @@ impl Game {
     pub(crate) fn stage(&mut self, actors: &[(Kind, IVec2)]) {
         assert!(actors.len() <= LIMIT);
         self.wild.staged = true;
-        self.wild.leave();
+        self.wild.mobs.clear();
+        self.wild.shots.clear();
         for &(kind, pixel) in actors {
             let home = pixel.div_euclid(IVec2::splat(TILE * SITE));
             self.wild.mobs.push(Mob::new(kind, 0, home, pixel, 42));
@@ -296,12 +324,23 @@ impl Game {
     pub(super) fn simulate(
         &mut self,
         player: &mut Player,
-        stream: &Stream,
+        stream: &mut Stream,
         clock: &WorldClock,
         weather: &Weather,
         dt: f32,
     ) {
         let wild = &mut self.wild;
+        #[cfg(feature = "debug-tools")]
+        let start = std::time::Instant::now();
+        #[cfg(feature = "debug-tools")]
+        let dt = if wild.controls.paused {
+            if !std::mem::take(&mut wild.controls.step) {
+                return;
+            }
+            1. / 60.
+        } else {
+            dt
+        };
         wild.elapsed += f64::from(dt);
         while wild
             .spent
@@ -317,12 +356,13 @@ impl Game {
         }
         if wild.scan <= 0. {
             wild.scan = 0.5;
-            let night = !(0.25..0.75).contains(&clock.fraction);
+            let altitude = crate::lighting::Sky::evaluate(clock).sun.direction.z;
+            let darkness = ((0.08 - f64::from(altitude)) / 0.58).clamp(0., 1.);
             wild.populate(
                 stream,
                 player.feet.round().as_ivec2(),
                 self.settings.unwrap_or_default().seed,
-                night,
+                darkness,
             );
         }
         // Emulate the same small collision and contact steps after a slow frame.
@@ -335,6 +375,58 @@ impl Game {
                 break;
             }
         }
+        #[cfg(feature = "debug-tools")]
+        {
+            self.wild.controls.micros = start.elapsed().as_secs_f32() * 1e6;
+        }
+    }
+
+    #[cfg(feature = "debug-tools")]
+    pub(crate) fn census(&self, p: IVec2, size: UVec2) -> (usize, usize, usize, usize) {
+        let mobs = &self.wild.mobs;
+        let passive = mobs.iter().filter(|m| m.kind.passive()).count();
+        let visible = mobs
+            .iter()
+            .filter(|m| (m.pixel() - p).abs().cmple((size / 2).as_ivec2()).all())
+            .count();
+        let resting = mobs
+            .iter()
+            .filter(|m| {
+                m.kind.passive()
+                    && m.direction == DVec2::ZERO
+                    && self.wild.view.active(m, p.as_dvec2())
+            })
+            .count();
+        (passive, mobs.len() - passive, visible, resting)
+    }
+
+    #[cfg(feature = "debug-tools")]
+    pub(crate) fn nearest_enemy(&self, p: IVec2) -> Option<IVec2> {
+        self.wild
+            .mobs
+            .iter()
+            .filter(|m| !m.kind.passive())
+            .map(|m| m.pixel() - p)
+            .min_by_key(|d| d.length_squared())
+    }
+
+    #[cfg(feature = "debug-tools")]
+    pub(crate) fn activity(&self, p: IVec2) -> (usize, usize, usize, usize) {
+        let mobs = &self.wild.mobs;
+        let active_animals = mobs
+            .iter()
+            .filter(|m| m.kind.passive() && self.wild.view.active(m, p.as_dvec2()))
+            .count();
+        let grouped = mobs
+            .iter()
+            .filter(|m| m.kind.passive() && mobs.iter().filter(|o| o.home == m.home).count() > 1)
+            .count();
+        (
+            active_animals,
+            grouped,
+            mobs.iter().filter(|m| m.wet).count(),
+            self.wild.sleeping.len(),
+        )
     }
 
     #[cfg(feature = "debug-tools")]

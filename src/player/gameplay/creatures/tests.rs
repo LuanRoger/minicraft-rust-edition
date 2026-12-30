@@ -38,7 +38,7 @@ fn encounter(kind: Kind, x: i32) -> Game {
     game
 }
 
-fn advance(game: &mut Game, stream: &Stream, player: &mut Player, ticks: u32) {
+fn advance(game: &mut Game, stream: &mut Stream, player: &mut Player, ticks: u32) {
     let weather = Weather::default();
     for _ in 0..ticks {
         game.stats.update(1. / 60., false, false);
@@ -54,24 +54,50 @@ fn press(game: &mut Game, stream: &mut Stream, player: &Player) {
 
 #[test]
 fn wandering_flight_pursuit_and_contact_across_signed_border() {
-    let (stream, mut player) = field();
+    let (mut stream, mut player) = field();
     let mut game = encounter(Cow, 24);
-    advance(&mut game, &stream, &mut player, 120);
+    game.wild.mobs[0].roll = 3;
+    game.wild.mobs[0].think = 0.;
+    advance(&mut game, &mut stream, &mut player, 120);
     assert_ne!(game.wild.mobs[0].pixel(), IVec2::new(24, 168));
     game.wild.mobs[0].pos = DVec2::new(24., 168.);
     game.wild.mobs[0].hit(&stream, 1, DVec2::X);
-    advance(&mut game, &stream, &mut player, 40);
+    advance(&mut game, &mut stream, &mut player, 40);
     assert!(game.wild.mobs[0].pos.x > 44.);
     let mut game = encounter(Zombie, -44);
-    advance(&mut game, &stream, &mut player, 110);
+    advance(&mut game, &mut stream, &mut player, 110);
     assert!(game.wild.mobs[0].pos.x > -10.);
     assert_eq!(game.stats.health, 8);
     assert!(player.feet.x > 8.);
-    advance(&mut game, &stream, &mut player, 10);
+    advance(&mut game, &mut stream, &mut player, 10);
     assert_eq!(game.stats.health, 8);
     player.feet.x = 266.;
-    advance(&mut game, &stream, &mut player, 160);
+    advance(&mut game, &mut stream, &mut player, 160);
     assert!(game.wild.mobs[0].pursuit <= 0.);
+}
+
+#[test]
+fn distant_visible_animals_wake_to_exposed_threats_during_rest() {
+    let (mut stream, mut player) = field();
+    let mut game = encounter(Cow, 344);
+    game.wild.view.center = player.feet.as_ivec2();
+    game.wild.view.half = IVec2::new(400, 225);
+    game.wild.mobs[0].think = 7.;
+    game.wild.mobs.push(Mob::new(
+        Zombie,
+        0,
+        IVec2::new(3, 1),
+        IVec2::new(376, 168),
+        1,
+    ));
+    let wall = IVec2::new(22, 10);
+    stream.build(wall, Some(Structure::Wall));
+    advance(&mut game, &mut stream, &mut player, 18);
+    assert!(game.wild.mobs[0].think > 6.);
+    assert_eq!(game.wild.mobs[0].direction, DVec2::ZERO);
+    stream.build(wall, None);
+    advance(&mut game, &mut stream, &mut player, 16);
+    assert!(game.wild.mobs[0].pos.x < 344.);
 }
 
 #[test]
@@ -97,7 +123,7 @@ fn closed_doors_block_aggro_impulses_projectiles_and_building_on_occupants() {
         assert_eq!(game.wild.mobs[0].hp, 9);
     }
     stream.build(door, Some(Structure::OpenDoor));
-    advance(&mut game, &stream, &mut player, 30);
+    advance(&mut game, &mut stream, &mut player, 30);
     assert!(game.wild.mobs[0].pos.x < 32.);
     assert!(!game.valid(&player, &stream, Structure::Wall));
     let mut keys = ButtonInput::default();
@@ -113,10 +139,10 @@ fn closed_doors_block_aggro_impulses_projectiles_and_building_on_occupants() {
 fn alerted_enemy_rounds_a_new_wall_but_cannot_enter_sealed_room() {
     let (mut stream, mut player) = field();
     let mut game = encounter(Zombie, 58);
-    advance(&mut game, &stream, &mut player, 8);
+    advance(&mut game, &mut stream, &mut player, 8);
     assert!(game.wild.mobs[0].pursuit > 0.);
     stream.build(IVec2::new(1, 10), Some(Structure::Wall));
-    advance(&mut game, &stream, &mut player, 200);
+    advance(&mut game, &mut stream, &mut player, 200);
     assert!(game.stats.health < 10);
     let mut game = encounter(Snake, 48);
     player.feet = DVec2::new(8., 168.);
@@ -128,7 +154,7 @@ fn alerted_enemy_rounds_a_new_wall_but_cannot_enter_sealed_room() {
         }
     }
     game.wild.mobs[0].pursuit = 2.;
-    advance(&mut game, &stream, &mut player, 240);
+    advance(&mut game, &mut stream, &mut player, 240);
     assert_eq!(game.stats.health, 10);
     assert!(game.wild.mobs[0].pos.distance(player.feet) > 15.);
 }
@@ -160,21 +186,21 @@ fn bare_hands_tools_and_projectile_lifetime() {
 
 #[test]
 fn enemy_arrows_fuse_escape_and_blast() {
-    let (stream, mut player) = field();
+    let (mut stream, mut player) = field();
     let mut game = encounter(Skeleton, 90);
-    advance(&mut game, &stream, &mut player, 54);
+    advance(&mut game, &mut stream, &mut player, 54);
     assert_eq!(game.wild.shots.len(), 1);
-    advance(&mut game, &stream, &mut player, 47);
+    advance(&mut game, &mut stream, &mut player, 47);
     assert_eq!(game.stats.health, 8);
     let mut game = encounter(Creeper, 26);
-    advance(&mut game, &stream, &mut player, 50);
+    advance(&mut game, &mut stream, &mut player, 50);
     assert!(game.wild.mobs[0].fuse > 0.);
     let before = player.feet;
     player.feet.x -= 70.;
-    advance(&mut game, &stream, &mut player, 3);
+    advance(&mut game, &mut stream, &mut player, 3);
     assert_eq!(game.wild.mobs[0].fuse, 0.);
     player.feet = before;
-    advance(&mut game, &stream, &mut player, 135);
+    advance(&mut game, &mut stream, &mut player, 135);
     assert!(game.wild.mobs.is_empty() && game.drops.is_empty());
     assert_eq!(game.stats.health, 6);
 }
@@ -293,21 +319,26 @@ fn habitats_water_construction_day_night_and_reload() {
     let (mut stream, player) = field();
     let mut wild = Wildlife::default();
     let feet = player.feet.as_ivec2();
-    wild.populate(&stream, feet, 42, false);
+    wild.populate(&stream, feet, 42, 0.);
     assert!(!wild.mobs.is_empty() && wild.mobs.iter().all(|m| m.kind.passive()));
     let home = wild.mobs[0].home;
     wild.retire(0, Layer::Surface);
-    wild.leave();
-    wild.populate(&stream, feet, 42, true);
+    wild.leave(stream.layer);
+    wild.populate(&stream, feet, 42, 1.);
     assert!(wild.mobs.iter().any(|m| !m.kind.passive()));
-    assert!(!wild.mobs.iter().any(|m| m.home == home));
+    assert!(wild.spent.iter().any(|&(_, _, h)| h == home));
     for (i, mob) in wild.mobs.iter().enumerate() {
         assert!(mob.pos.distance(player.feet) >= if mob.kind.passive() { 72. } else { 136. });
-        assert!(!wild.mobs[..i].iter().any(|m| m.home == mob.home));
+        for neighbor in &wild.mobs[..i] {
+            assert!(mob.pos.distance(neighbor.pos) >= 25.);
+            if neighbor.home == mob.home {
+                assert!(mob.kind.passive() && mob.kind == neighbor.kind);
+            }
+        }
     }
     stream.build(IVec2::new(-1, 10), Some(Structure::Floor));
-    wild.leave();
-    wild.populate(&stream, feet, 42, true);
+    let mut wild = Wildlife::default();
+    wild.populate(&stream, feet, 42, 1.);
     assert!(
         wild.mobs
             .iter()
@@ -322,8 +353,10 @@ fn habitats_water_construction_day_night_and_reload() {
     }
     let mut tile = stream.tile(IVec2::new(0, 10)).unwrap();
     tile.terrain = Terrain::ShallowWater;
-    assert!(Snake.walks(tile) && Slime.walks(tile) && !Cow.walks(tile));
-    for terrain in [Terrain::Lava, Terrain::Void, Terrain::DeepWater] {
+    assert!(Snake.walks(tile) && Slime.walks(tile) && Cow.walks(tile));
+    tile.terrain = Terrain::DeepWater;
+    assert!(Snake.walks(tile) && !Knight.walks(tile));
+    for terrain in [Terrain::Lava, Terrain::Void] {
         tile.terrain = terrain;
         assert!(!Snake.walks(tile) && !Knight.walks(tile));
     }
@@ -334,7 +367,7 @@ fn eviction_revisit_preserves_site_identity_and_suppression() {
     let (mut stream, player) = field();
     let mut game = Game::default();
     let feet = player.feet.as_ivec2();
-    game.wild.populate(&stream, feet, 42, true);
+    game.wild.populate(&stream, feet, 42, 1.);
     let old = game
         .wild
         .mobs
@@ -343,14 +376,19 @@ fn eviction_revisit_preserves_site_identity_and_suppression() {
         .collect::<Vec<_>>();
     let dead = old[0].0;
     game.wild.retire(0, Layer::Surface);
+    let survivors = game.wild.mobs.iter().filter(|m| m.home == dead).count();
     let chunks = std::mem::take(&mut stream.loaded);
-    game.wild.populate(&stream, feet, 42, true);
+    game.wild.populate(&stream, feet, 42, 1.);
     assert!(game.wild.mobs.is_empty());
     game.enter(Layer::Iron);
     game.enter(Layer::Surface);
     stream.loaded.extend(chunks);
-    game.wild.populate(&stream, feet, 42, true);
-    assert!(!game.wild.mobs.iter().any(|m| m.home == dead));
+    game.wild.next = [10.; 2];
+    game.wild.populate(&stream, feet, 42, 1.);
+    assert_eq!(
+        game.wild.mobs.iter().filter(|m| m.home == dead).count(),
+        survivors
+    );
     assert!(
         game.wild
             .mobs
@@ -358,20 +396,48 @@ fn eviction_revisit_preserves_site_identity_and_suppression() {
             .all(|m| old.contains(&(m.home, m.pixel(), m.kind)))
     );
     let count = game.wild.mobs.len();
-    game.wild.populate(&stream, feet, 42, true);
+    game.wild.populate(&stream, feet, 42, 1.);
     assert_eq!(count, game.wild.mobs.len());
-    game.wild.populate(&stream, feet, 42, false);
-    assert!(game.wild.mobs.iter().all(|m| m.kind.passive()));
+    game.wild.populate(&stream, feet, 42, 0.);
+    assert!(game.wild.mobs.len() + 1 >= count);
+}
+
+#[test]
+fn light_buffers_cross_chunk_boundaries() {
+    let (mut stream, _) = field();
+    let cell = IVec2::new(-1, 10);
+    for (kind, radius) in [
+        (Structure::Wall, 4),
+        (Structure::Torch, 5),
+        (Structure::Lantern, 7),
+    ] {
+        stream.build(cell, Some(kind));
+        assert!(stream.near_construction(cell + IVec2::X * radius));
+        assert!(!stream.near_construction(cell + IVec2::X * (radius + 1)));
+    }
+}
+
+#[test]
+fn dormant_memory_evicts_oldest() {
+    let mut wild = Wildlife::default();
+    for i in 0..=96 {
+        wild.sleep(
+            Layer::Surface,
+            Mob::new(Pig, 0, IVec2::ZERO, IVec2::ZERO, i),
+        );
+    }
+    assert_eq!(wild.sleeping.len(), 96);
+    assert_eq!(wild.sleeping.front().unwrap().1.roll, 1);
 }
 
 #[test]
 fn long_exploration_bounds_residents_and_expires_kills() {
-    let (stream, mut player) = field();
+    let (mut stream, mut player) = field();
     let mut game = Game::default();
     for i in 0..1500 {
         player.feet.x = f64::from(i % 120 - 60) * 16.;
         game.wild.scan = 0.;
-        advance(&mut game, &stream, &mut player, 1);
+        advance(&mut game, &mut stream, &mut player, 1);
         assert!(game.wild.mobs.len() <= LIMIT);
         if !game.wild.mobs.is_empty() && i % 10 == 0 {
             game.wild.retire(0, Layer::Surface);
@@ -380,15 +446,293 @@ fn long_exploration_bounds_residents_and_expires_kills() {
         assert!(game.wild.spent.len() <= 25);
     }
     game.wild.elapsed += 121.;
-    advance(&mut game, &stream, &mut player, 1);
+    advance(&mut game, &mut stream, &mut player, 1);
     assert!(game.wild.spent.is_empty());
+}
+
+#[test]
+fn offscreen_recruitment_and_twilight_are_independent_of_view_shape() {
+    let (stream, player) = field();
+    let feet = player.feet.as_ivec2();
+    for half in [
+        IVec2::new(320, 180),
+        IVec2::new(640, 360),
+        IVec2::new(90, 280),
+    ] {
+        let mut wild = Wildlife::default();
+        wild.view.center = feet + IVec2::new(40, -12);
+        wild.view.half = half;
+        wild.populate(&stream, feet, 42, 0.);
+        assert!(wild.mobs.len() <= 6);
+        let initial = wild.mobs.len();
+        for step in 1..=120 {
+            wild.elapsed += 0.5;
+            let count = || wild.mobs.iter().filter(|m| !m.kind.passive()).count();
+            let before = count();
+            wild.populate(&stream, feet, 42, (f64::from(step) / 60.).min(1.));
+            let after = wild.mobs.iter().filter(|m| !m.kind.passive()).count();
+            assert!(after <= before + 1 && after <= wild.budgets[1]);
+            assert!(
+                wild.mobs[initial..]
+                    .iter()
+                    .all(|m| !wild.view.excludes(m.pixel()))
+            );
+        }
+        assert!(wild.mobs.iter().any(|m| !m.kind.passive()));
+        assert!(wild.mobs.len() <= 15);
+        let count = wild.mobs.len();
+        wild.elapsed += 30.;
+        wild.populate(&stream, feet, 42, 0.);
+        assert!(wild.mobs.len() >= count - 1);
+    }
+}
+
+#[test]
+fn a_slime_faces_right_across_a_pause_and_swims_without_hopping() {
+    let (mut stream, mut player) = field();
+    let mut game = encounter(Slime, -64);
+    let mut poses = [false; 2];
+    for _ in 0..60 {
+        advance(&mut game, &mut stream, &mut player, 1);
+        let m = &game.wild.mobs[0];
+        if m.pursuit > 0. {
+            assert_ne!(m.frame() & 16, 0);
+            poses[(m.frame() & 3) as usize] = true;
+        }
+    }
+    assert_eq!(poses, [true, true]);
+    let m = &mut game.wild.mobs[0];
+    m.wet = true;
+    m.hop = 0.;
+    assert_eq!(m.frame() & 7, 4);
+}
+
+#[test]
+fn shoreline_contacts_slow_swimmers_and_arrow_landings_make_wakes() {
+    let (mut stream, mut player) = field();
+    let settings = world::Settings {
+        frequency: 0.,
+        vegetation: 0.,
+        thresholds: [0.7, 0.8, 0.9, 0.98],
+        ..default()
+    };
+    let water_chunk = world::generate(&settings, 0, 0).unwrap();
+    stream
+        .loaded
+        .insert(IVec2::ZERO, (Entity::PLACEHOLDER, water_chunk));
+    assert!(water(stream.tile(IVec2::new(0, 10)).unwrap()));
+    let mut game = encounter(Cow, -6);
+    let m = &mut game.wild.mobs[0];
+    m.direction = DVec2::X;
+    m.think = 5.;
+    player.feet.x = -64.;
+    advance(&mut game, &mut stream, &mut player, 30);
+    let m = &game.wild.mobs[0];
+    assert!(m.wet && m.shore.x < 0 && m.frame() & 4 != 0);
+    assert!(game.fx.water(IVec2::ZERO)[0].w > 0.);
+    let start = m.pos;
+    advance(&mut game, &mut stream, &mut player, 30);
+    let m = &mut game.wild.mobs[0];
+    assert!((m.pos.x - start.x - 5.4).abs() < 0.1);
+    m.direction = DVec2::NEG_X;
+    advance(&mut game, &mut stream, &mut player, 55);
+    assert!(!game.wild.mobs[0].wet);
+    game.fx = default();
+    game.wild
+        .shots
+        .push(Arrow::new(DVec2::new(8., 168.), DVec2::X, 3, true));
+    game.projectiles(&mut player, &stream, 1.);
+    let wake = game.fx.water(IVec2::ZERO)[0];
+    assert!(wake.w > 0. && wake.x == 176.);
+}
+
+#[test]
+fn trees_break_but_stairs_and_full_drop_budgets_survive_blasts() {
+    let (mut stream, mut player) = field();
+    let chunk = world::generate(&world::Settings::default(), 0, 0).unwrap();
+    stream
+        .loaded
+        .insert(IVec2::ZERO, (Entity::PLACEHOLDER, chunk));
+    let mut game = Game::default();
+    let tree = (1..63)
+        .flat_map(|y| (1..63).map(move |x| IVec2::new(x, y)))
+        .find(|&p| {
+            stream.tile(p).unwrap().plant().is_some()
+                && stream.tile(p - IVec2::X).is_some_and(passable)
+        })
+        .unwrap();
+    let soil = stream.tile(tree).unwrap();
+    game.explode(&mut player, &mut stream, (tree - IVec2::X) * TILE + 8, 4);
+    let cleared = stream.tile(tree).unwrap();
+    assert_eq!(
+        cleared,
+        Tile {
+            feature: None,
+            ..soil
+        }
+    );
+    let stairs = stream
+        .nearest_stair(IVec2::ZERO, Feature::StairsDown)
+        .unwrap();
+    game.explode(&mut player, &mut stream, stairs * TILE + 8, 4);
+    assert_eq!(
+        stream.tile(stairs).unwrap().feature,
+        Some(Feature::StairsDown)
+    );
+    let wall = IVec2::new(-1, 10);
+    stream.build(wall, Some(Structure::Wall));
+    game.drops.resize_with(MAX_DROPS, || Drop {
+        stack: Stack::new(Item::Wood, 1),
+        pos: IVec2::ZERO,
+        age: 0.,
+        manual: false,
+    });
+    game.explode(&mut player, &mut stream, (wall - IVec2::X) * TILE + 8, 4);
+    assert_eq!(
+        stream.tile(wall).unwrap().structure(),
+        Some(Structure::Wall)
+    );
+    assert_eq!(game.drops.len(), MAX_DROPS);
+}
+
+#[cfg(feature = "debug-tools")]
+#[test]
+fn step_runs_once_and_pause_keeps_arrows_and_ai_still() {
+    let (mut stream, mut player) = field();
+    let mut game = encounter(Slime, -64);
+    game.wild.controls.paused = true;
+    game.wild.controls.disable = true;
+    game.wild.scan = 0.;
+    game.wild
+        .shots
+        .push(Arrow::new(player.feet, DVec2::X, 3, true));
+    advance(&mut game, &mut stream, &mut player, 15);
+    assert_eq!(game.wild.elapsed, 0.);
+    game.wild.controls.step = true;
+    advance(&mut game, &mut stream, &mut player, 15);
+    assert!((game.wild.elapsed - 1. / 60.).abs() < 0.00001);
+    assert_eq!(game.wild.mobs.len(), 1);
+    assert!((game.wild.shots[0].pos.x - player.feet.x - 2.8).abs() < 0.0001);
+}
+
+#[test]
+fn arrow_arc_is_bounded_and_does_not_skip_diagonal_cover() {
+    let (mut stream, mut player) = field();
+    let mut game = Game::default();
+    let arrow = Arrow::new(player.feet, DVec2::ONE, 5, true);
+    assert_eq!(arrow.height(), 6.);
+    game.wild.shots.push(arrow);
+    game.projectiles(&mut player, &stream, 0.375);
+    let shot = &game.wild.shots[0];
+    assert!(shot.height() > 9. && shot.pos.distance(player.feet) < 70.);
+    game.projectiles(&mut player, &stream, 0.55);
+    assert!(game.wild.shots[0].height() < 3.);
+    game.projectiles(&mut player, &stream, 0.1);
+    assert!(game.wild.shots.is_empty());
+    stream.build(IVec2::new(1, 10), Some(Structure::Wall));
+    game.wild
+        .shots
+        .push(Arrow::new(player.feet, DVec2::ONE, 5, true));
+    game.projectiles(&mut player, &stream, 0.25);
+    assert!(game.wild.shots.is_empty());
+}
+
+#[test]
+fn blast_respects_cover_salvage_floors_storage_and_signed_margins() {
+    let (mut stream, mut player) = field();
+    let mut game = encounter(Zombie, 24);
+    let center = IVec2::new(-1, 10);
+    let wall = center + IVec2::X;
+    let behind = wall + IVec2::X;
+    let stone = center + IVec2::Y;
+    let chest = center - IVec2::Y;
+    stream.build(wall, Some(Structure::Floor));
+    stream.build(wall, Some(Structure::Wall));
+    stream.build(behind, Some(Structure::Fence));
+    stream.build(stone, Some(Structure::StoneWall));
+    stream.build(chest, Some(Structure::Chest));
+    let pos = center * TILE + 8;
+    player.feet = (pos - IVec2::X * 16).as_dvec2();
+    game.explode(&mut player, &mut stream, pos, 4);
+    assert_eq!(game.stats.health, 6);
+    assert_eq!(game.wild.mobs[0].hp, 9);
+    assert_eq!(
+        stream.tile(wall).unwrap().structure(),
+        Some(Structure::Floor)
+    );
+    assert_eq!(
+        stream.loaded[&IVec2::NEG_X]
+            .1
+            .tile(world::SIDE, 10)
+            .structure(),
+        Some(Structure::Floor)
+    );
+    assert_eq!(
+        stream.tile(behind).unwrap().structure(),
+        Some(Structure::Fence)
+    );
+    assert_eq!(
+        stream.tile(stone).unwrap().structure(),
+        Some(Structure::StoneWall)
+    );
+    assert_eq!(
+        stream.tile(chest).unwrap().structure(),
+        Some(Structure::Chest)
+    );
+    assert_eq!(game.drops.len(), 1);
+    assert_eq!(game.drops[0].stack.item, Item::Wall);
+    assert!(game.fx.blast.is_some());
+    game.wild.mobs[0].pos = (pos + IVec2::Y * 2 + IVec2::X * 14).as_dvec2();
+    game.explode(&mut player, &mut stream, pos, 4);
+    assert!(game.wild.mobs[0].hp < 9);
+    assert_eq!(stream.tile(wall).unwrap().structure(), None);
+    assert_eq!(stream.tile(behind).unwrap().structure(), None);
+    assert_eq!(game.drops.len(), 3);
+}
+
+#[test]
+fn daylight_retires_sleeping_surface_enemies_and_keeps_cave_residents() {
+    let (stream, player) = field();
+    let mut game = encounter(Skeleton, 40);
+    game.enter(Layer::Iron);
+    game.wild.sleep(
+        Layer::Iron,
+        Mob::new(Knight, 1, IVec2::ZERO, IVec2::splat(8), 1),
+    );
+    game.enter(Layer::Surface);
+    game.wild.populate(&stream, player.feet.as_ivec2(), 42, 0.);
+    assert!(game.wild.mobs.iter().all(|m| m.kind.passive()));
+    assert_eq!(game.wild.sleeping.len(), 1);
+    assert_eq!(game.wild.sleeping[0].1.kind, Knight);
+}
+
+#[test]
+fn recent_damaged_animals_survive_layer_return_without_cloning() {
+    let (stream, player) = field();
+    let mut game = encounter(Cow, 32);
+    game.wild.mobs[0].hit(&stream, 2, DVec2::X);
+    let old = &game.wild.mobs[0];
+    let state = (old.pos, old.hp);
+    game.enter(Layer::Iron);
+    assert!(game.wild.mobs.is_empty());
+    game.enter(Layer::Surface);
+    game.wild.populate(&stream, player.feet.as_ivec2(), 42, 0.);
+    assert_eq!(
+        game.wild
+            .mobs
+            .iter()
+            .filter(|m| (m.pos, m.hp) == state)
+            .count(),
+        1
+    );
+    assert!(game.wild.sleeping.is_empty());
 }
 
 #[test]
 #[ignore = "release simulation benchmark"]
 fn creature_cpu() {
     use std::{hint::black_box, time::Instant};
-    let (stream, player) = field();
+    let (mut stream, player) = field();
     for n in [0, 12, 24, LIMIT] {
         for _ in 0..7 {
             let mut elapsed = 0.;
@@ -411,11 +755,50 @@ fn creature_cpu() {
                     ..default()
                 };
                 let start = Instant::now();
-                advance(&mut game, &stream, &mut player, 180);
+                advance(&mut game, &mut stream, &mut player, 180);
                 elapsed += start.elapsed().as_secs_f64();
                 black_box(&game);
             }
             println!("mob_cpu,{n},{:.3}", elapsed * 1e6 / (16. * 180.));
         }
+    }
+}
+
+#[test]
+#[ignore = "release simulation benchmark"]
+fn obstacle_cpu() {
+    let (mut stream, player) = field();
+    for x in [-5, -2, 2, 5] {
+        for y in 4..=16 {
+            if (x + y) % 5 != 0 {
+                stream.build(IVec2::new(x, y), Some(Structure::Wall));
+            }
+        }
+    }
+    for _ in 0..7 {
+        let mut elapsed = 0.;
+        for _ in 0..16 {
+            let mut game = Game {
+                grace: 10.,
+                ..default()
+            };
+            game.wild.scan = 100.;
+            for i in 0..LIMIT {
+                let x = [-6, -4, 4, 6][i % 4];
+                let p = IVec2::new(x, 4 + (i / 4) as i32) * TILE + 8;
+                let mut mob = Mob::new(Zombie, 0, IVec2::ZERO, p, i as u32);
+                mob.pursuit = 3.;
+                game.wild.mobs.push(mob);
+            }
+            let mut player = Player {
+                feet: player.feet,
+                ..default()
+            };
+            let start = std::time::Instant::now();
+            advance(&mut game, &mut stream, &mut player, 180);
+            elapsed += start.elapsed().as_secs_f64();
+            std::hint::black_box(game);
+        }
+        println!("obstacle_cpu,48,{:.3}", elapsed * 1e6 / (16. * 180.));
     }
 }

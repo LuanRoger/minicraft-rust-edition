@@ -90,6 +90,10 @@ impl Plugin for DebugPlugin {
             draw_chunk_boundaries.after(crate::streaming::stream_chunks),
         )
         .add_systems(
+            Update,
+            crate::player::gameplay::creatures::inspector::ranges,
+        )
+        .add_systems(
             EguiPrimaryContextPass,
             (
                 hardware::panel,
@@ -98,6 +102,7 @@ impl Plugin for DebugPlugin {
                 rendering::panel,
                 console::panel,
                 water::panel,
+                crate::player::gameplay::creatures::inspector::panel,
             ),
         );
     }

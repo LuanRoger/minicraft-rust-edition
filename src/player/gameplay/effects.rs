@@ -5,6 +5,7 @@ const STEP_Z: f32 = 1.;
 
 #[derive(Default)]
 pub(crate) struct Effects {
+    pub(super) blast: Option<(IVec2, f32)>,
     previous: Option<(IVec2, bool, bool)>,
     swing: Option<Swing>,
     chips: Vec<Chip>,
@@ -14,6 +15,7 @@ pub(crate) struct Effects {
 #[derive(Clone, Copy)]
 struct Swing {
     cell: IVec2,
+    dir: IVec2,
     tool: Option<Item>,
     age: f32,
 }
@@ -28,6 +30,12 @@ struct Chip {
 
 impl Effects {
     pub(super) fn age(&mut self, dt: f32) {
+        if let Some((_, life)) = &mut self.blast {
+            *life -= dt;
+            if *life <= 0. {
+                self.blast = None;
+            }
+        }
         self.chips.retain_mut(|chip| {
             chip.age += dt;
             chip.age < 0.32
@@ -68,16 +76,17 @@ impl Effects {
         }
     }
 
-    pub(super) fn swing(&mut self, cell: IVec2, tool: Option<Item>) {
+    pub(super) fn swing(&mut self, cell: IVec2, tool: Option<Item>, dir: IVec2) {
         self.swing = Some(Swing {
             cell,
+            dir,
             tool,
             age: 0.,
         });
     }
 
     pub(super) fn impact(&mut self, target: Target, tool: Option<Item>, done: bool) {
-        self.swing(target.cell, tool);
+        self.swing(target.cell, tool, IVec2::ZERO);
         let color = match target.loot {
             Item::Wood => [252, 184, 96],
             Item::Stone => [197, 190, 206],
@@ -127,9 +136,15 @@ impl Effects {
         }
     }
 
+    pub(super) fn splash(&mut self, pos: IVec2, crossing: bool) {
+        self.wakes.rotate_right(1);
+        self.wakes[0] = (pos, 0., if crossing { 0.6 } else { 0.35 });
+        self.burst_at(pos, [136, 226, 255], if crossing { 4 } else { 2 }, STEP_Z);
+    }
+
     pub(super) fn track(&mut self, pos: IVec2, tile: Tile, weather: &Weather) {
         if water(tile) {
-            self.burst_at(pos, [136, 226, 255], 2, STEP_Z);
+            self.splash(pos, false);
         } else {
             // A bare open doorway exposes terrain; a paid threshold stays paved.
             if matches!(
@@ -181,7 +196,13 @@ impl Effects {
     }
 
     pub(crate) fn contact(&self, origin: IVec2) -> Vec4 {
-        if let Some(Swing { cell, age, .. }) = self.swing {
+        if let Some(Swing {
+            cell,
+            age,
+            dir: IVec2::ZERO,
+            ..
+        }) = self.swing
+        {
             let center = cell * TILE + 8 - origin;
             return center
                 .as_vec2()
@@ -201,6 +222,38 @@ pub(super) struct Effect;
 // Position relative to the feet and two words of 8x8 sprite coverage.
 #[derive(Resource, Default)]
 pub(crate) struct ToolShadow(pub IVec4);
+
+#[derive(Component)]
+pub(super) struct Flash;
+
+pub(super) fn setup(mut commands: Commands) {
+    commands.spawn((
+        Flash,
+        Transform::default(),
+        LocalLight {
+            color: LinearRgba::rgb(1., 0.42, 0.11),
+            height: 12.,
+            intensity: 0.,
+            radius: 84.,
+            casts_shadows: true,
+            core: 0.,
+            enabled: false,
+        },
+    ));
+}
+
+pub(super) fn flash(
+    game: Res<Game>,
+    stream: Res<Stream>,
+    flash: Single<(&mut Transform, &mut LocalLight), With<Flash>>,
+) {
+    let (mut transform, mut light) = flash.into_inner();
+    light.enabled = game.enabled && game.fx.blast.is_some();
+    if let Some((p, life)) = game.fx.blast {
+        transform.translation = (p - stream.origin_pixels()).as_vec2().extend(0.);
+        light.intensity = life * 20.;
+    }
+}
 
 pub(super) fn draw(
     mut commands: Commands,
@@ -224,24 +277,20 @@ pub(super) fn draw(
             commands.spawn((Effect, sprite, transform));
         }
     };
-    if game.enabled && !game.dead() {
+    if game.enabled {
         let feet = player.feet.round().as_ivec2();
         for shot in &game.wild.shots {
-            let d = shot.direction;
-            let column = if d.x.abs() > d.y.abs() {
-                if d.x > 0. { 0 } else { 1 }
-            } else if d.y > 0. {
-                2
+            let h = shot.height() as f32;
+            let size = if shot.direction.x.abs() > shot.direction.y.abs() {
+                Vec2::new(6., 2.)
             } else {
-                3
+                Vec2::new(2., 6.)
             };
-            let u = (column * 8) as f32;
-            let sprite = Sprite {
-                image: art.arrow.clone(),
-                rect: Some(Rect::new(u, 0., u + 8., 8.)),
-                ..default()
-            };
-            paint(sprite, shot.pos.round().as_ivec2() + IVec2::Y * 4, 5.);
+            paint(
+                Sprite::from_color(Color::BLACK.with_alpha(0.55 - h * 0.024), size),
+                shot.pos.round().as_ivec2() + IVec2::X * (h * 0.28).round() as i32,
+                STEP_Z,
+            );
         }
         for drop in &game.drops {
             if (drop.pos - feet).abs().max_element() > 2048 {
@@ -271,7 +320,8 @@ pub(super) fn draw(
                 4.,
             );
         }
-        if !game.bag.open
+        if !game.dead()
+            && !game.bag.open
             && game.menu.is_none()
             && !player.swimming
             && let Some(stack) = game.bag.held()
@@ -334,24 +384,70 @@ pub(super) fn draw(
                 );
             }
         }
-        if let Some(Swing {
-            cell,
-            tool: Some(tool),
-            age,
-        }) = game.fx.swing
+        if !game.dead()
+            && let Some(Swing {
+                dir,
+                tool: None,
+                age,
+                ..
+            }) = game.fx.swing
+        {
+            let reach = 10 - (age * 25.) as i32;
+            paint(
+                Sprite::from_color(Color::srgb_u8(255, 216, 168), Vec2::splat(3.)),
+                feet + dir * reach + IVec2::Y * 5,
+                7.,
+            );
+        }
+        if !game.dead()
+            && let Some(Swing {
+                cell,
+                dir,
+                tool: Some(tool),
+                age,
+            }) = game.fx.swing
         {
             let delta = cell * TILE + 8 - feet;
+            let dir = if dir != IVec2::ZERO {
+                dir
+            } else if delta.x.abs() > delta.y.abs() {
+                IVec2::X * delta.x.signum()
+            } else {
+                IVec2::Y * delta.y.signum()
+            };
             let mut sprite = art.sprite(tool);
-            sprite.flip_x = delta.x < 0;
+            sprite.flip_x = dir.x < 0;
             let lift = ((1. - age / 0.23) * 6.).round() as i32;
-            let side = if delta.x.abs() < 8 {
+            let side = if dir.x == 0 {
                 IVec2::X * 7
             } else {
                 IVec2::ZERO
             };
-            let offset = delta / 2 + side + IVec2::Y * lift;
+            let offset = dir * 9 + side + IVec2::Y * (3 + lift);
             shadow.0 = (offset, art.icon_mask(tool, sprite.flip_x)).into();
             paint(sprite, feet + offset, 7.);
+            if !tool.bow() && age < 0.18 {
+                let radius = if tool.sword() { 18 } else { 14 };
+                let color = if tool.sword() {
+                    Color::srgb_u8(218, 250, 255)
+                } else {
+                    Color::srgb_u8(255, 222, 154)
+                };
+                let phase = (age * 60.).round() as i32 - 5;
+                for i in -4_i32..=4 {
+                    let t = phase + i;
+                    let p =
+                        feet + IVec2::Y * 6 + dir * (radius - (t * t + 5) / 11) + dir.perp() * t;
+                    paint(
+                        Sprite::from_color(
+                            color.with_alpha(0.88 - i.abs() as f32 * 0.16),
+                            Vec2::splat(if i.abs() < 3 { 2. } else { 1. }),
+                        ),
+                        p,
+                        6.5,
+                    );
+                }
+            }
         }
         for chip in &game.fx.chips {
             let t = chip.age;

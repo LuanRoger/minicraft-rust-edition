@@ -9,6 +9,7 @@
 - [World layers](layers/README.md): six environments, stair travel, resource lifetime and native frames.
 - [First gathering trip](gameplay/README.md): gameplay replay, UI captures and rendering costs.
 - [Creatures and combat](creatures/README.md): six-layer replay, density sweep, projected shadows and encounters.
+- [Wildlife and survival](wildlife/README.md): real-time field comparisons, combat captures, AI inspector, lifecycle, destruction and performance.
 - [Visual remaster](remaster/README.md): paired native screenshots, regression checks, frame timings and memory.
 - [Terrain generation and memory](generation.md): Criterion, heap and in-game memory measurements.
 - [Terrain presentation](presentation.md): historical direct and pixel-grid comparison.

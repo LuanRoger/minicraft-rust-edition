@@ -63,6 +63,11 @@ pub(super) fn install(app: &mut App) {
                 .before(RenderGraphSystems::Submit),
         ),
     );
+    if std::env::var("MINICRAFT_PLAY").as_deref() == Ok("field") {
+        app.add_systems(PreUpdate, field::drive.after(bevy::input::InputSystems))
+            .add_systems(Last, field::record);
+        return;
+    }
     app.add_systems(PostStartup, setup);
     if app.world().resource::<Capture>().1.is_some() {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_nanos(
@@ -129,6 +134,7 @@ pub(super) fn install(app: &mut App) {
 mod build;
 mod combat;
 mod construction;
+mod field;
 mod layers;
 mod materials;
 mod motion;

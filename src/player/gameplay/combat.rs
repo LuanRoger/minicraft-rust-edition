@@ -1,23 +1,43 @@
 use super::*;
 
-pub(super) const MAX_SHOTS: usize = 32;
+pub(in crate::player) const MAX_SHOTS: usize = 32;
 
 pub(super) struct Arrow {
     pub(super) pos: DVec2,
     pub(super) direction: DVec2,
-    remaining: f64,
+    pub(super) remaining: f64,
+    pub(super) speed: f64,
+    #[cfg(feature = "debug-tools")]
+    pub(super) test: bool,
     damage: u8,
     friendly: bool,
 }
 
 impl Arrow {
+    // h(t) = 6 + 18t - 24t². Crosses the ground at one second.
+    pub(super) fn height(&self) -> f64 {
+        let t = 1. - self.remaining;
+        6. + t * (18. - 24. * t)
+    }
+
+    fn speed(damage: u8, friendly: bool) -> f64 {
+        if friendly {
+            144. + 8. * f64::from(damage.min(8))
+        } else {
+            136.
+        }
+    }
+
     pub(super) fn new(pos: DVec2, direction: DVec2, damage: u8, friendly: bool) -> Self {
         Self {
             pos,
             direction: direction.normalize_or_zero(),
             damage,
             friendly,
-            remaining: if friendly { 256. } else { 192. },
+            remaining: 1.,
+            speed: Self::speed(damage, friendly),
+            #[cfg(feature = "debug-tools")]
+            test: false,
         }
     }
 }
@@ -45,6 +65,84 @@ pub(super) fn clear(stream: &Stream, start: DVec2, end: DVec2) -> bool {
 }
 
 impl Game {
+    pub(super) fn explode(
+        &mut self,
+        player: &mut Player,
+        stream: &mut Stream,
+        pos: IVec2,
+        damage: u8,
+    ) {
+        let origin = pos.as_dvec2();
+        self.fx.blast = Some((pos, 0.22));
+        self.fx.burst(pos, [255, 161, 54], 23);
+        if player.feet.distance(origin) <= 43. && clear(stream, origin, player.feet) {
+            self.incoming(player, stream, damage, player.feet - origin);
+        }
+        for i in (0..self.wild.mobs.len()).rev() {
+            let target = self.wild.mobs[i].pos;
+            if origin.distance(target) <= 36. && clear(stream, origin, target) {
+                self.hit(i, stream, damage, (target - origin).normalize_or_zero());
+            }
+        }
+        // Decide against the intact scene: destroying a wall must not expose its far side.
+        let center = pos.div_euclid(IVec2::splat(TILE));
+        let mut debris = Vec::new();
+        for y in -2..=2 {
+            for x in -2..=2 {
+                let cell = center + IVec2::new(x, y);
+                let Some(tile) = stream.tile(cell) else {
+                    continue;
+                };
+                let p = cell * TILE + 8;
+                let distance = origin.distance(p.as_dvec2());
+                if distance > 34. {
+                    continue;
+                }
+                let salvage = match tile.structure() {
+                    Some(
+                        kind @ (Structure::Fence
+                        | Structure::Door
+                        | Structure::OpenDoor
+                        | Structure::Torch),
+                    ) => Some(Item::recovered(kind)),
+                    Some(kind @ (Structure::Floor | Structure::Wall)) if distance <= 22. => {
+                        Some(Item::recovered(kind))
+                    }
+                    None if tile.plant().is_some() => None,
+                    _ => continue,
+                };
+                // Stop the visibility ray just before the impact face.
+                let delta = p.as_dvec2() - origin;
+                let end = p.as_dvec2() - delta * (9. / delta.abs().max_element().max(9.));
+                if clear(stream, origin, end) {
+                    debris.push((cell, salvage));
+                }
+            }
+        }
+        for (cell, salvage) in debris {
+            let p = cell * TILE + 8;
+            if let Some(item) = salvage {
+                if self.drops.len() >= MAX_DROPS {
+                    continue;
+                }
+                stream.build(cell, None);
+                self.drops.push(Drop {
+                    stack: Stack::new(item, 1),
+                    pos: p,
+                    age: 0.,
+                    manual: false,
+                });
+            } else if !stream.harvest(cell) {
+                continue;
+            }
+            if self.target.is_some_and(|t| t.cell == cell) {
+                self.target = None;
+                self.hits = 0;
+            }
+            self.fx.burst(p, [187, 138, 85], 4);
+        }
+    }
+
     pub(super) fn incoming(
         &mut self,
         player: &mut Player,
@@ -83,6 +181,8 @@ impl Game {
         }
         if damage >= mob.hp {
             let loot = mob.loot();
+            #[cfg(feature = "debug-tools")]
+            let loot = if mob.test { [None; 2] } else { loot };
             if self.drops.len() + loot.iter().flatten().count() > MAX_DROPS {
                 self.say("COLLECT DROPS FIRST");
                 return false;
@@ -104,7 +204,9 @@ impl Game {
             }
             self.fx.burst(pos, [255, 223, 156], 13);
         } else {
-            mob.hit(stream, damage, direction);
+            if let Some(p) = mob.hit(stream, damage, direction) {
+                self.fx.splash(p, true);
+            }
             self.fx.burst(pos, [247, 112, 92], 5);
         }
         true
@@ -170,7 +272,9 @@ impl Game {
             if stack.count == 0 {
                 *slot = None;
             }
-            if let Some(index) = self.aimed(stream, player, 224.) {
+            if let Some(index) =
+                self.aimed(stream, player, Arrow::speed(held.unwrap().power(), true))
+            {
                 direction = self.wild.mobs[index].pos - player.feet;
             }
             self.wild.shots.push(Arrow::new(
@@ -205,22 +309,15 @@ impl Game {
             0.39
         };
         self.hits = 0;
-        if held.is_none() {
-            self.fx.burst(
-                player.feet.round().as_ivec2() + player.facing * 9 + IVec2::Y * 4,
-                [255, 216, 168],
-                2,
-            );
-        }
-        self.fx.swing(Self::facing(player), held);
+        self.fx.swing(Self::facing(player), held, player.facing);
     }
 
     pub(super) fn projectiles(&mut self, player: &mut Player, stream: &Stream, dt: f32) {
-        for i in (0..self.wild.shots.len()).rev() {
+        'flight: for i in (0..self.wild.shots.len()).rev() {
             let shot = &mut self.wild.shots[i];
-            let travel =
-                (f64::from(dt) * if shot.friendly { 192. } else { 108. }).min(shot.remaining);
-            shot.remaining -= travel;
+            let duration = f64::from(dt).min(shot.remaining);
+            let travel = duration * shot.speed;
+            shot.remaining -= duration;
             let steps = (travel / 2.).ceil() as i32;
             for _ in 0..steps {
                 let next = shot.pos + shot.direction * travel / f64::from(steps);
@@ -229,8 +326,8 @@ impl Game {
                 {
                     self.fx
                         .burst(shot.pos.round().as_ivec2(), [199, 184, 149], 3);
-                    shot.remaining = 0.;
-                    break;
+                    self.wild.shots.swap_remove(i);
+                    continue 'flight;
                 }
                 shot.pos = next;
                 if shot.friendly {
@@ -238,20 +335,26 @@ impl Game {
                         m.pos.distance_squared(next) <= 36. && clear(stream, next, m.pos)
                     }) {
                         let (damage, dir) = (shot.damage, shot.direction);
-                        shot.remaining = 0.;
+                        self.wild.shots.swap_remove(i);
                         self.hit(target, stream, damage, dir);
-                        break;
+                        continue 'flight;
                     }
                 } else if player.feet.distance_squared(next) <= 36.
                     && clear(stream, next, player.feet)
                 {
                     let (damage, dir) = (shot.damage, shot.direction);
-                    shot.remaining = 0.;
+                    self.wild.shots.swap_remove(i);
                     self.incoming(player, stream, damage, dir);
-                    break;
+                    continue 'flight;
                 }
             }
-            if self.wild.shots[i].remaining <= 0. {
+            if shot.remaining <= 0. {
+                let p = shot.pos.round().as_ivec2();
+                if tile_at(stream, p).is_some_and(water) {
+                    self.fx.splash(p, true);
+                } else {
+                    self.fx.burst(p, [196, 171, 132], 3);
+                }
                 self.wild.shots.swap_remove(i);
             }
         }

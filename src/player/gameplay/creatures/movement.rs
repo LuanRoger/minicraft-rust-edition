@@ -59,6 +59,12 @@ impl Mob {
                 self.direction = (self.pos - threat.unwrap_or(feet)).normalize_or_zero();
                 return;
             }
+            if !self.wet && (self.direction != DVec2::ZERO || self.roll.is_multiple_of(4)) {
+                self.roll = hash(self.roll.wrapping_add(1));
+                self.direction = DVec2::ZERO;
+                self.think = 2. + (self.roll % 64) as f32 * 0.1;
+                return;
+            }
         } else {
             if visible && distance < 158. {
                 if self.pursuit <= 0. {
@@ -87,8 +93,13 @@ impl Mob {
         self.roll = hash(self.roll.wrapping_add(1));
         self.think = 0.55 + (self.roll % 64) as f32 * 0.012;
         let home = ((self.home * SITE + SITE / 2) * TILE).as_dvec2();
-        self.direction = if self.pos.distance(home) > 82. {
-            (home - self.pos).normalize()
+        self.direction = if self.wet && self.kind.passive() {
+            (self.shore.as_dvec2() - self.pos).normalize_or_zero()
+        } else if !self.kind.passive() && distance < ACTIVE && self.roll.is_multiple_of(5) {
+            // Occasional approaches from beyond sight; still require line of sight to attack.
+            toward
+        } else if self.pos.distance(home) > 82. {
+            (home - self.pos).normalize_or_zero()
         } else if self.roll & 3 == 0 {
             DVec2::ZERO
         } else {
@@ -97,6 +108,12 @@ impl Mob {
     }
 
     fn face(&mut self, d: DVec2) {
+        if self.kind == Kind::Slime {
+            if d.x.abs() > 0.001 {
+                self.facing = IVec2::X * d.x.signum() as i32;
+            }
+            return;
+        }
         if d != DVec2::ZERO {
             self.facing = if d.x.abs() > d.y.abs() {
                 IVec2::X * d.x.signum() as i32
@@ -109,7 +126,8 @@ impl Mob {
     fn walk(&mut self, stream: &Stream, dt: f32, weather: &Weather, fx: &mut Effects) {
         use Kind::*;
         let speed = match self.kind {
-            Slime if self.attack.rem_euclid(0.85) > 0.34 => 0.,
+            Slime if self.wet => 38.,
+            Slime if self.hop >= 0.34 => 0.,
             Slime => 59.,
             Snake => 52.,
             Knight => 34.,
@@ -119,8 +137,7 @@ impl Mob {
             _ => 18.,
         };
         let start = self.pos;
-        let wet = tile_at(stream, self.pixel()).is_some_and(water);
-        let delta = self.direction * speed * f64::from(dt) * if wet { 0.6 } else { 1. };
+        let delta = self.direction * speed * f64::from(dt) * if self.wet { 0.6 } else { 1. };
         self.shift(stream, delta);
         if self.pos == start {
             self.stride = 0.;
@@ -130,7 +147,9 @@ impl Mob {
             }
             return;
         }
-        self.face(self.pos - start);
+        if self.kind != Skeleton || self.pursuit <= 0. {
+            self.face(self.pos - start);
+        }
         self.stride += self.pos.distance(start);
         if self.stride >= 16. {
             self.stride -= 16.;
@@ -151,7 +170,7 @@ impl Game {
     pub(in crate::player::gameplay) fn behave(
         &mut self,
         player: &mut Player,
-        stream: &Stream,
+        stream: &mut Stream,
         weather: &Weather,
         dt: f32,
     ) {
@@ -159,7 +178,7 @@ impl Game {
         for index in (0..self.wild.mobs.len()).rev() {
             let mob = &self.wild.mobs[index];
             let delta = player.feet - mob.pos;
-            if delta.length_squared() > ACTIVE * ACTIVE {
+            if !self.wild.view.active(mob, player.feet) {
                 let mob = &mut self.wild.mobs[index];
                 mob.pursuit = 0.;
                 mob.fuse = 0.;
@@ -169,12 +188,17 @@ impl Game {
             }
             let distance = delta.length();
             let deciding = mob.think <= dt;
-            let threat = if deciding && mob.kind.passive() {
+            // Long rests can be interrupted without polling every pair on every frame.
+            let check_threat =
+                deciding || (mob.think * 4.) as u32 != ((mob.think - dt) * 4.) as u32;
+            let threat = if mob.kind.passive() && check_threat {
                 self.wild
                     .mobs
                     .iter()
                     .find(|other| {
-                        !other.kind.passive() && other.pos.distance_squared(mob.pos) < 48. * 48.
+                        !other.kind.passive()
+                            && other.pos.distance_squared(mob.pos) < 48. * 48.
+                            && clear(stream, mob.pos, other.pos)
                     })
                     .map(|other| other.pos)
             } else {
@@ -186,6 +210,9 @@ impl Game {
             mob.attack -= dt;
             mob.pursuit -= dt;
             mob.hurt -= dt;
+            if mob.kind == Slime {
+                mob.hop = (mob.hop + dt) % 0.85;
+            }
             if mob.hurt > 0. {
                 continue;
             }
@@ -196,7 +223,7 @@ impl Game {
                     || (ready && (mob.kind == Skeleton || distance < 18.))
                     || mob.fuse > 0.)
                 && clear(stream, mob.pos, player.feet);
-            if deciding {
+            if deciding || threat.is_some() {
                 mob.decide(stream, player.feet, threat, visible);
             }
             let damage = 2 + mob.rank + u8::from(mob.kind == Knight);
@@ -208,8 +235,9 @@ impl Game {
                 } else if mob.fuse <= 0. {
                     let pos = mob.pixel();
                     self.wild.retire(index, stream.layer);
-                    self.fx.burst(pos, [255, 161, 54], 23);
-                    self.incoming(player, stream, damage + 2, delta);
+                    self.explode(player, stream, pos, damage + 2);
+                    // Collateral kills invalidate indices in this tick's traversal.
+                    return;
                 }
                 continue;
             }
@@ -220,11 +248,15 @@ impl Game {
                         self.say("FUSE  MOVE AWAY");
                         continue;
                     }
-                    Skeleton if distance < 152. && self.wild.shots.len() < MAX_SHOTS => {
+                    Skeleton if distance < 136. && self.wild.shots.len() < MAX_SHOTS => {
                         mob.attack = 1.85;
                         self.wild
                             .shots
                             .push(Arrow::new(mob.pos, delta, damage, false));
+                        #[cfg(feature = "debug-tools")]
+                        {
+                            self.wild.shots.last_mut().unwrap().test = mob.test;
+                        }
                     }
                     _ if distance < 15. && mob.kind != Creeper => {
                         mob.attack = if mob.kind == Snake { 0.82 } else { 1.4 };
@@ -233,6 +265,10 @@ impl Game {
                     }
                     _ => (),
                 }
+            }
+            if mob.direction == DVec2::ZERO {
+                mob.stride = 0.;
+                continue;
             }
             let start = mob.pos;
             mob.walk(stream, dt, weather, &mut self.fx);
@@ -247,6 +283,9 @@ impl Game {
                         break;
                     }
                 }
+            }
+            if let Some(p) = mob.update_water(stream, start.round().as_ivec2()) {
+                self.fx.splash(p, true);
             }
         }
     }

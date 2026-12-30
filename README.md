@@ -18,10 +18,12 @@ Aim with the **arrow keys** while moving. **Space** attacks with a sword,
 tool or empty hand; a bow draws arrows from your pack. Craft a stone sword
 with **C**, a bow at a workbench and better weapons at an anvil. Select
 armor and press **Space** to wear or swap it; **U** returns it to your pack.
-Cook meat at an oven. Surface predators emerge at night. When knocked out,
-you respawn automatically with your gear and five seconds of combat protection.
-See [creatures and combat](docs/benchmark/creatures/README.md) for encounters,
-captures, tuning and measurements.
+Cook meat at an oven. Surface enemies arrive gradually at dusk. Break line
+of sight or back away from a flashing creeper. Stone protects your camp;
+wooden walls and fences can break and drop salvage. When knocked out, you
+return with your gear and five seconds of combat protection. Nearby creatures
+survive. See [combat and progression](docs/benchmark/creatures/README.md) and
+[wildlife, survival runs and combat captures](docs/benchmark/wildlife/README.md).
 
 The pack holds 24 slots including the six hotbar slots. Chests hold 36.
 **H** splits a stack, **T** sorts, **Enter** transfers as much as fits and
@@ -36,7 +38,8 @@ See [Crafting & Building](docs/benchmark/building/README.md) for controls,
 progression, captures and measurements.
 
 Run with `--features debug-tools` for the **F3** layer selector and terrain
-preview, and **F6** lighting controls. See the
+preview, **F6** lighting controls and **F9** Entities & AI. Inspect a creature,
+show detection ranges, pause and step AI, or spawn test creatures. See the
 [six-layer gallery, design and measurements](docs/benchmark/layers/README.md).
 
 For the first descent on the default seed, walk 6 tiles east, 27 north

@@ -1,5 +1,8 @@
 # Creatures and combat
 
+This records the first combat implementation. See [Wildlife and survival](../wildlife/README.md)
+for the current population rules, combat effects, lifecycle and timings.
+
 On seed 42, start with **2** and mine three stone. Chop two wood. Press
 **C** to make a sword (two stone, one wood) and eight arrows (one stone,
 one wood). A sheep supplies enough cloth for a bench-made bow. Carry a
