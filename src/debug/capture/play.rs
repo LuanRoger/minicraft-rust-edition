@@ -16,7 +16,7 @@ pub(super) struct Run {
     peaks: (usize, usize),
 }
 
-fn approach(player: &mut Player, stream: &Stream, item: Item) -> IVec2 {
+pub(super) fn approach(player: &mut Player, stream: &Stream, item: Item) -> IVec2 {
     let cell = (-98..=98)
         .flat_map(|y| (-98..=98).map(move |x| IVec2::new(x, y)))
         .filter(|&p| {

@@ -4,6 +4,13 @@ use std::sync::LazyLock;
 pub const PLAYER: usize = 7;
 use super::super::Kind;
 pub const COUNT: usize = Kind::Bed as usize + 1;
+// Seven more land poses share the player's shape, pivot and contact settings.
+pub(super) const MASKS: usize = COUNT + 7;
+
+pub(in crate::rendering::reflection) fn player_mask(tag: u32) -> usize {
+    let pose = ((tag & 3) | ((tag & 16) >> 2)) as usize;
+    if pose == 0 { PLAYER } else { COUNT + pose - 1 }
+}
 pub(super) const PAD: usize = 4;
 pub(super) const SIDE: usize = 16 + 2 * PAD;
 #[cfg(feature = "debug-tools")]
@@ -39,7 +46,7 @@ pub struct Definition {
 }
 
 pub(in crate::rendering::reflection) struct AssetsData {
-    pub masks: [[u8; 256]; COUNT],
+    pub masks: [[u8; 256]; MASKS],
     pub definitions: [Definition; COUNT],
 }
 
@@ -47,8 +54,9 @@ impl AssetsData {
     // Static occupancy kernels travel with each instance. A four-pixel
     // apron reaches across chunk edges without sampling the water halo.
     pub(super) fn texture(&self) -> Vec<u8> {
-        let mut data = Vec::with_capacity(COUNT * SIDE * SIDE * 2);
-        for (kind, def) in self.definitions.iter().enumerate() {
+        let mut data = Vec::with_capacity(MASKS * SIDE * SIDE * 2);
+        for (kind, mask) in self.masks.iter().enumerate() {
+            let def = &self.definitions[if kind < COUNT { kind } else { PLAYER }];
             let height = |p: Vec2| {
                 if kind == 6 || kind == Kind::Wall as usize {
                     return if p.abs().max_element() <= 8. {
@@ -70,7 +78,7 @@ impl AssetsData {
                 for x in 0..SIDE {
                     let p = vec2(x as f32, y as f32) + 0.5 - PAD as f32;
                     let alpha = if p.min_element() >= 0. && p.max_element() < 16. {
-                        self.masks[kind][p.y as usize * 16 + p.x as usize]
+                        mask[p.y as usize * 16 + p.x as usize]
                     } else {
                         0
                     };
@@ -113,7 +121,7 @@ pub(in crate::rendering::reflection) static ASSETS: LazyLock<AssetsData> = LazyL
         alpha!("fern"),
         alpha!("rock_border"),
     ];
-    let mut masks = [[0; 256]; COUNT];
+    let mut masks = [[0; 256]; MASKS];
     for (i, image) in sprites.iter().enumerate() {
         for (j, a) in masks[i].iter_mut().enumerate() {
             // Isolated rocks use the same four outer quadrants as the tile renderer.
@@ -123,8 +131,16 @@ pub(in crate::rendering::reflection) static ASSETS: LazyLock<AssetsData> = LazyL
     }
     masks[6].fill(255);
     let player = crate::player::art::skins();
-    for (pixel, alpha) in masks[PLAYER].iter_mut().enumerate() {
-        *alpha = player.get_pixel(pixel as u32 % 16, pixel as u32 / 16)[3];
+    for frame in 0..4 {
+        for flip in [0, 16] {
+            for (pixel, alpha) in masks[player_mask(frame | flip)].iter_mut().enumerate() {
+                let x = pixel as u32 % 16;
+                *alpha = player.get_pixel(
+                    frame * 16 + if flip == 0 { x } else { 15 - x },
+                    pixel as u32 / 16,
+                )[3];
+            }
+        }
     }
     // Pivots in untrimmed source pixels, +Y down. Rocks use a plan footprint.
     let defs = [
@@ -214,6 +230,25 @@ pub(crate) fn rain_rows() -> [u32; 56] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn player_masks_match_every_visible_land_pose_and_ignore_damage_tint() {
+        let sheet = crate::player::art::skins();
+        for tag in [0, 1, 2, 3, 16, 17, 18, 19] {
+            let index = player_mask(tag);
+            assert_eq!(index, player_mask(tag | 32));
+            for y in 0..16 {
+                for x in 0..16 {
+                    let u = if tag & 16 == 0 { x } else { 15 - x };
+                    assert_eq!(
+                        ASSETS.masks[index][(16 * y + x) as usize],
+                        sheet.get_pixel((tag & 3) * 16 + u, y)[3]
+                    );
+                }
+            }
+        }
+        assert_ne!(ASSETS.masks[player_mask(2)], ASSETS.masks[player_mask(3)]);
+    }
 
     #[test]
     fn masks_keep_cutouts_and_share_only_matching_tree_geometry() {

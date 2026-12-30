@@ -1,6 +1,6 @@
 use super::{
-    ASSETS, COUNT, Frame, Params,
-    assets::{PLAYER, SIDE},
+    ASSETS, Frame, Params,
+    assets::{MASKS, PLAYER, SIDE},
 };
 use crate::rendering::reflection::{Kind, Scene};
 use bevy::{
@@ -85,7 +85,7 @@ impl Pass {
                         size: Extent3d {
                             width: SIDE as u32,
                             height: SIDE as u32,
-                            depth_or_array_layers: COUNT as u32,
+                            depth_or_array_layers: MASKS as u32,
                         },
                         dimension: TextureDimension::D2,
                         format: TextureFormat::Rg8Unorm,

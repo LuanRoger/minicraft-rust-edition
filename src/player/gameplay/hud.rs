@@ -212,6 +212,16 @@ impl Art {
         Sprite::from_image(self.sprites[item as usize].clone())
     }
 
+    pub(super) fn icon_mask(&self, item: Item, flip: bool) -> IVec2 {
+        debug_assert_eq!(self.icons[item as usize].dimensions(), (8, 8));
+        let mut bits = 0u64;
+        for (x, y, p) in self.icons[item as usize].enumerate_pixels() {
+            let x = if flip { 7 - x } else { x };
+            bits |= u64::from(p[3] != 0) << (8 * y + x);
+        }
+        ivec2(bits as i32, (bits >> 32) as i32)
+    }
+
     fn text(&self, out: &mut RgbaImage, x: u32, y: u32, text: &str, tint: Rgba<u8>) {
         const CHARS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,!?'\"-+=/\\%()<>:";
         for (i, c) in text.chars().enumerate() {

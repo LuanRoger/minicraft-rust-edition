@@ -6,9 +6,16 @@ const STEP_Z: f32 = 1.;
 #[derive(Default)]
 pub(crate) struct Effects {
     previous: Option<(IVec2, bool, bool)>,
-    swing: Option<(Target, f32)>,
+    swing: Option<Swing>,
     chips: Vec<Chip>,
     wakes: [(IVec2, f32, f32); 4],
+}
+
+#[derive(Clone, Copy)]
+struct Swing {
+    cell: IVec2,
+    tool: Option<Item>,
+    age: f32,
 }
 
 struct Chip {
@@ -25,9 +32,9 @@ impl Effects {
             chip.age += dt;
             chip.age < 0.32
         });
-        if let Some((_, age)) = &mut self.swing {
-            *age += dt;
-            if *age > 0.23 {
+        if let Some(swing) = &mut self.swing {
+            swing.age += dt;
+            if swing.age > 0.23 {
                 self.swing = None;
             }
         }
@@ -61,8 +68,12 @@ impl Effects {
         }
     }
 
-    pub(super) fn impact(&mut self, target: Target, done: bool) {
-        self.swing = Some((target, 0.));
+    pub(super) fn impact(&mut self, target: Target, tool: Option<Item>, done: bool) {
+        self.swing = Some(Swing {
+            cell: target.cell,
+            tool,
+            age: 0.,
+        });
         let color = match target.loot {
             Item::Wood => [252, 184, 96],
             Item::Stone => [197, 190, 206],
@@ -108,26 +119,40 @@ impl Effects {
             );
             self.burst_at(pos, [136, 226, 255], if crossing { 10 } else { 4 }, STEP_Z);
         } else {
-            let color = if tile.terrain == Terrain::Lava {
-                [255, 119, 29]
-            } else if tile.terrain == Terrain::Cloud {
-                [229, 246, 255]
-            } else if matches!(
-                tile.terrain,
-                Terrain::Dirt | Terrain::Ash | Terrain::Obsidian
+            // A bare open doorway exposes terrain; a paid threshold stays paved.
+            if matches!(
+                tile.feature,
+                Some(
+                    Feature::OnFloor(_)
+                        | Feature::Built(Structure::Floor)
+                        | Feature::RuinFloor
+                        | Feature::StairsUp
+                        | Feature::StairsDown
+                )
             ) {
-                [153, 128, 115]
-            } else if weather.wet_ground(tile.terrain == Terrain::Sand) {
-                [132, 195, 219]
-            } else if tile.terrain == Terrain::Sand {
-                [255, 222, 148]
-            } else {
-                [145, 198, 52]
+                return;
+            }
+            let color = match tile.terrain {
+                Terrain::Lava => [255, 119, 29],
+                Terrain::Cloud => [229, 246, 255],
+                Terrain::Dirt | Terrain::Ash => [153, 128, 115],
+                Terrain::Grass | Terrain::Sand
+                    if weather.wet_ground(tile.terrain == Terrain::Sand) =>
+                {
+                    [132, 195, 219]
+                }
+                Terrain::Grass => [145, 198, 52],
+                Terrain::Sand => [255, 222, 148],
+                Terrain::Rock
+                | Terrain::Obsidian
+                | Terrain::Void
+                | Terrain::ShallowWater
+                | Terrain::DeepWater => return,
             };
             self.burst_at(
                 pos - player.facing * 3,
                 color,
-                if tile.feature.is_some() { 5 } else { 2 },
+                if tile.plant().is_some() { 5 } else { 2 },
                 STEP_Z,
             );
         }
@@ -144,8 +169,8 @@ impl Effects {
     }
 
     pub(crate) fn contact(&self, origin: IVec2) -> Vec4 {
-        if let Some((target, age)) = self.swing {
-            let center = target.cell * TILE + 8 - origin;
+        if let Some(Swing { cell, age, .. }) = self.swing {
+            let center = cell * TILE + 8 - origin;
             return center
                 .as_vec2()
                 .extend((age * 39.).cos() * 3. * (1. - age / 0.23))
@@ -161,15 +186,21 @@ impl Effects {
 #[derive(Component)]
 pub(super) struct Effect;
 
+// Position relative to the feet and two words of 8x8 sprite coverage.
+#[derive(Resource, Default)]
+pub(crate) struct ToolShadow(pub IVec4);
+
 pub(super) fn draw(
     mut commands: Commands,
     game: Res<Game>,
     stream: Res<Stream>,
     player: Single<&Player>,
     art: Res<hud::Art>,
+    mut shadow: ResMut<ToolShadow>,
     mut pool: Query<(&mut Sprite, &mut Transform, &mut Visibility), With<Effect>>,
 ) {
     let origin = stream.origin_pixels();
+    shadow.0 = IVec4::ZERO;
     let mut sprites = pool.iter_mut();
     let mut paint = |sprite: Sprite, pos: IVec2, z: f32| {
         let transform = Transform::from_translation((pos - origin).as_vec2().extend(z));
@@ -274,10 +305,13 @@ pub(super) fn draw(
                 );
             }
         }
-        if let Some((target, age)) = game.fx.swing
-            && let Some(tool) = target.tool
+        if let Some(Swing {
+            cell,
+            tool: Some(tool),
+            age,
+        }) = game.fx.swing
         {
-            let delta = target.cell * TILE + 8 - feet;
+            let delta = cell * TILE + 8 - feet;
             let mut sprite = art.sprite(tool);
             sprite.flip_x = delta.x < 0;
             let lift = ((1. - age / 0.23) * 6.).round() as i32;
@@ -286,7 +320,9 @@ pub(super) fn draw(
             } else {
                 IVec2::ZERO
             };
-            paint(sprite, feet + delta / 2 + side + IVec2::Y * lift, 7.);
+            let offset = delta / 2 + side + IVec2::Y * lift;
+            shadow.0 = (offset, art.icon_mask(tool, sprite.flip_x)).into();
+            paint(sprite, feet + offset, 7.);
         }
         for chip in &game.fx.chips {
             let t = chip.age;
@@ -300,5 +336,45 @@ pub(super) fn draw(
     }
     for (_, _, mut visibility) in sprites {
         *visibility = Visibility::Hidden;
+    }
+}
+
+#[test]
+fn steps_follow_the_walkable_surface_on_each_contact() {
+    use Terrain::*;
+    let weather = Weather::default();
+    let mut player = Player {
+        walking: true,
+        ..default()
+    };
+    let mut fx = Effects::default();
+    let mut tile = Tile {
+        terrain: Grass,
+        feature: None,
+        elevation: 0.45,
+    };
+    fx.step(&player, tile, &weather);
+    for (terrain, feature, count) in [
+        (Grass, None, 2),
+        (Grass, Some(Feature::Built(Structure::Floor)), 0),
+        (Grass, Some(Feature::OnFloor(Structure::OpenDoor)), 0),
+        (Grass, Some(Feature::Built(Structure::OpenDoor)), 2),
+        (Grass, Some(Feature::Plant(Plant::Fern)), 5),
+        (Sand, Some(Feature::RuinFloor), 0),
+        (Sand, None, 2),
+        (Dirt, None, 2),
+        (Rock, Some(Feature::StairsDown), 0),
+        (Ash, None, 2),
+        (Obsidian, None, 0),
+        (Cloud, None, 2),
+        (Lava, None, 2),
+        (Grass, None, 2),
+    ] {
+        tile.terrain = terrain;
+        tile.feature = feature;
+        player.stride = 8. - player.stride;
+        fx.step(&player, tile, &weather);
+        assert_eq!(fx.chips.len(), count, "{tile:?}");
+        fx.age(0.4);
     }
 }

@@ -2,7 +2,7 @@ pub(crate) mod assets;
 pub(super) mod gpu;
 use assets::{ASSETS, COUNT, Definition};
 #[cfg(feature = "debug-tools")]
-pub(super) const MASK_BYTES: u32 = (assets::SIDE * assets::SIDE * COUNT * 2) as u32;
+pub(super) const MASK_BYTES: u32 = (assets::SIDE * assets::SIDE * assets::MASKS * 2) as u32;
 
 use crate::lighting::{CelestialLight, Sky};
 use bevy::{
@@ -128,6 +128,7 @@ pub(crate) struct Params {
     pub shapes: [Shape; COUNT],
     pub wind: Vec4,
     pub player: Vec4,
+    pub tool: IVec4,
     pub scattering: u32,
 }
 
@@ -188,6 +189,7 @@ impl Frame {
             ),
             shapes,
             player: Vec4::ZERO,
+            tool: IVec4::ZERO,
             wind: Vec4::ZERO,
             scattering: 0,
         };

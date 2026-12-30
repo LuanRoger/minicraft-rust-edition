@@ -78,9 +78,9 @@ same sky and local lights illuminate the body. `LightingTargets` updates
 the terrain, water and player bindings together on shadow or GI target changes.
 
 The [shadow pass](../src/rendering/reflection/shadows/gpu.rs) appends one
-reserved instance to the static scene buffer. Its position comes from a
-uniform, so walking leaves chunk instances cached. The caster uses the
-standing skin's alpha and one foot pivot for every walking direction. It
+reserved instance to the static scene buffer. Its position and mask index
+come from a uniform, so walking leaves chunk instances cached. The caster
+uses the visible land frame and mirror flag with one foot pivot. It
 disappears while hidden or swimming. Exposed cliff edges project a connected
 shadow with softened outer corners. The whole field still takes one draw.
 
@@ -89,5 +89,6 @@ height 21 and no visible emitter sprite. Its strength follows solar elevation
 and visibility. It shares the existing light limit and occlusion queries,
 including when swimming. It changes no inventory, movement or combat state.
 This is an artistic readability choice. The projection remains a 2D
-approximation: walking poses share a silhouette, and the ground shadow field
-cannot represent every overlap of raised objects.
+approximation: the ground shadow field cannot represent every overlap of
+raised objects. See [player motion](benchmark/motion/README.md) for the
+pose sequence, swing projection and surface-specific footsteps.

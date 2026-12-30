@@ -11,6 +11,7 @@ struct Params {
     shapes: array<Shape,18>,
     wind: vec4<f32>,
     player: vec4<f32>,
+    tool: vec4<i32>,
     scattering: u32,
 }
 @group(0) @binding(0) var<uniform> params: Params;

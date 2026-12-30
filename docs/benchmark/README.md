@@ -1,5 +1,7 @@
 # Benchmarks
 
+- [Player motion](motion/README.md): equipped tools, footsteps, animated shadow masks and native timings.
+
 - [Construction rendering and inventory](refinement/README.md): joins, terrain, shadows, larger bags, storage and native comparisons.
 
 - [Crafting & Building](building/README.md): progression, construction, storage, lighting and keyboard replays.

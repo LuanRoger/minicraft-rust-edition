@@ -69,6 +69,11 @@ pub(super) fn install(app: &mut App) {
             16_666_667,
         )));
         match std::env::var("MINICRAFT_PLAY").as_deref() {
+            Ok("motion") => {
+                app.init_resource::<motion::Run>()
+                    .add_systems(PreUpdate, motion::drive.after(bevy::input::InputSystems))
+                    .add_systems(Last, motion::record);
+            }
             Ok("inventory" | "inventory-small" | "inventory-large" | "inventory-native") => {
                 app.add_systems(PreUpdate, build::inventory.after(bevy::input::InputSystems));
             }
@@ -122,6 +127,7 @@ mod build;
 mod construction;
 mod layers;
 mod materials;
+mod motion;
 mod play;
 
 fn save_screen(commands: &mut Commands, screen: &RenderTarget, path: PathBuf, end: bool) {

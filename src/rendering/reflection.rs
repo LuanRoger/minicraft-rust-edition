@@ -389,6 +389,7 @@ struct Region {
 
 #[derive(bevy::ecs::system::SystemParam)]
 struct SceneInputs<'w> {
+    tool: Option<Res<'w, crate::player::gameplay::ToolShadow>>,
     game: Option<Res<'w, crate::player::gameplay::Game>>,
     water: Res<'w, WaterSettings>,
     time: Res<'w, Time>,
@@ -401,7 +402,14 @@ struct SceneInputs<'w> {
 }
 
 fn update(
-    player: Option<Single<(&crate::player::Player, &Transform, &Visibility)>>,
+    player: Option<
+        Single<(
+            &crate::player::Player,
+            &Transform,
+            &Visibility,
+            &bevy::mesh::MeshTag,
+        )>,
+    >,
     mut frame: ResMut<Frame>,
     inputs: SceneInputs,
     camera: Single<&Transform, With<TerrainCamera>>,
@@ -410,6 +418,7 @@ fn update(
     mut targets: LightingTargets,
 ) {
     let SceneInputs {
+        tool,
         game,
         water: settings,
         time,
@@ -443,9 +452,13 @@ fn update(
         }
     }
     if let Some(player) = player {
-        let (player, transform, visibility) = *player;
+        let (player, transform, visibility, tag) = *player;
         if let Some(center) = player.shadow_center(transform, visibility) {
-            frame.shadows.params.player = center.extend(shadows::assets::PLAYER as f32).extend(0.);
+            let mask = shadows::assets::player_mask(tag.value);
+            frame.shadows.params.player = center
+                .extend(shadows::assets::PLAYER as f32)
+                .extend(mask as f32);
+            frame.shadows.params.tool = tool.map_or(IVec4::ZERO, |tool| tool.0);
         }
     }
     // Reserve room for a partial group at either side of the viewport.

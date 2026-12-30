@@ -15,6 +15,7 @@ use crate::{
 };
 use building::Menu;
 use effects::Effects;
+pub(crate) use effects::ToolShadow;
 #[cfg(test)]
 use items::DURABILITY;
 pub(crate) use items::{Bag, Item, Stack};
@@ -26,6 +27,7 @@ const REACH: i32 = 19;
 pub(crate) fn install(app: &mut App) {
     std::sync::LazyLock::force(&crafting::RECIPES);
     app.init_resource::<Game>()
+        .init_resource::<ToolShadow>()
         .add_systems(PostStartup, hud::setup)
         .add_systems(Update, hud::pointer.before(super::control))
         .add_systems(
@@ -315,13 +317,15 @@ impl Game {
             return;
         }
         self.stats.spend(cost);
-        if target.tool.is_some() {
-            self.bag.slots[self.bag.selected].as_mut().unwrap().uses -= 1;
-        }
+        let tool = target.tool.map(|_| {
+            let held = self.bag.slots[self.bag.selected].as_mut().unwrap();
+            held.uses -= 1;
+            held.item
+        });
         self.hits += power;
         self.cooldown = 0.28;
         self.notice = "";
-        self.fx.impact(target, done);
+        self.fx.impact(target, tool, done);
         if done {
             let pos = target.cell * TILE + 8;
             self.drops.push(Drop {

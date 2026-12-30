@@ -57,6 +57,7 @@ fn fragment(in:Vertex) -> @location(0) vec4<f32> {
     let cell = vec2(in.position.x,f32(params.origin_size.w)-in.position.y);
     let p = vec2<f32>(params.origin_size.xy)+cell*params.settings.x-in.caster.xy;
     let kind = u32(in.caster.z);
+    let mask = select(kind, u32(in.caster.w), kind == 7u);
     let shape = params.shapes[kind];
     let foot = shape.footprint;
     let span = length(in.segment);
@@ -77,13 +78,13 @@ fn fragment(in:Vertex) -> @location(0) vec4<f32> {
     let texel = vec2<i32>(floor(source)) + 4;
     var proximity = 0.;
     if all(texel>=vec2(0)) && all(texel<vec2(24)) {
-        proximity = textureLoad(masks,texel,kind,0).g * params.options.z;
+        proximity = textureLoad(masks,texel,mask,0).g * params.options.z;
     }
     var debug_value = 0.;
     let view = params.options.w;
     if view == 4. { debug_value = select(0.,1.,length(p)<=1.); }
     if view == 5. { debug_value = select(0.,1.,d<=1.); }
-    let opaque = silhouette(source/16.,kind);
+    let opaque = silhouette(source/16.,mask);
     let upright = clamp((pivot.y*16.-source.y)/max(pivot.y*16.-0.5,1.),0.,1.);
     let height = select(upright,sqrt(max(0.,1.-d*d)),kind==5u);
     if view == 6. { debug_value = opaque*height; }
@@ -100,17 +101,27 @@ fn fragment(in:Vertex) -> @location(0) vec4<f32> {
         uv.x -= f32(strip_offset(floor(uv.y*16.),in.sway))/16.;
     }
     if kind == 3u { uv.x = pivot.x + (uv.x-pivot.x)*(1.+0.25*smoothstep(0.7,0.9,uv.y)); }
-    var coverage = silhouette(uv,kind);
+    var coverage = silhouette(uv,mask);
     let penumbra = mix(params.settings.w,params.settings.z,clamp(along/shape.pivot_height.w,0.,1.));
     if penumbra > 0. && span > 0. {
         let offset = scale * penumbra * 0.65;
-        coverage = 0.5*coverage + 0.125*(silhouette(uv+offset,kind)+silhouette(uv-offset,kind)
-            +silhouette(uv+vec2(offset.x,-offset.y),kind)+silhouette(uv+vec2(-offset.x,offset.y),kind));
+        coverage = 0.5*coverage + 0.125*(silhouette(uv+offset,mask)+silhouette(uv-offset,mask)
+            +silhouette(uv+vec2(offset.x,-offset.y),mask)+silhouette(uv+vec2(-offset.x,offset.y),mask));
     }
-    let support = silhouette(vec2(pivot.x+p.x/(16.*params.options.x),pivot.y),kind);
+    let support = silhouette(vec2(pivot.x+p.x/(16.*params.options.x),pivot.y),mask);
     let vertical = support * (1.-smoothstep(0.5,1.5,abs(p.y)));
     coverage = mix(vertical,coverage,smoothstep(0.,2.,span));
     if along < -0.8 { coverage = 0.; }
+    if kind == 7u && any(params.tool.zw != vec2(0)) {
+        // The swing is a separate flat sprite, approximately at hand height.
+        let delta = p - in.segment * 0.45 - vec2<f32>(params.tool.xy);
+        let xy = vec2<i32>(floor(delta * vec2(1.,-1.) + 4.));
+        if all(xy >= vec2(0)) && all(xy < vec2(8)) {
+            let bit = u32(8*xy.y+xy.x);
+            let word = bitcast<u32>(params.tool.zw[bit >> 5u]);
+            coverage = max(coverage, f32((word >> (bit & 31u)) & 1u));
+        }
+    }
     if kind == 5u {
         // A shallow dome projects to a stretched footprint, not an upright cutout.
         let q = p - in.segment * 0.5;
@@ -153,7 +164,7 @@ fn fragment(in:Vertex) -> @location(0) vec4<f32> {
             if kind < 3u {
                 slice_uv.x -= f32(strip_offset(floor(slice_uv.y*16.), in.sway))/16.;
             }
-            debug_value = silhouette(slice_uv,kind);
+            debug_value = silhouette(slice_uv,mask);
             if kind == 5u || kind == 6u || kind == 8u {
                 let segment = in.segment * (1.-fraction);
                 let nearest = q - segment * clamp(dot(q,segment)/max(dot(segment,segment),0.01),0.,1.);

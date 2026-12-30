@@ -141,6 +141,7 @@ fn shadows_toggle_without_water_reflections() {
         .spawn((
             Player::default(),
             Transform::from_xyz(-3., 9., 2.),
+            bevy::mesh::MeshTag::default(),
             Visibility::Inherited,
         ))
         .id();
@@ -150,8 +151,19 @@ fn shadows_toggle_without_water_reflections() {
     assert_eq!(frame.shadows.mode, shadows::Mode::Projected);
     assert_eq!(frame.shadows.size, UVec2::new(526, 366));
     assert!(frame.shadows.target.is_some());
-    assert_eq!(frame.shadows.params.player, Vec4::new(-3., 9., 7., 0.));
+    assert_eq!(frame.shadows.params.player, Vec4::new(-3., 9., 7., 7.));
     let scene = frame.scene.clone();
+    app.world_mut()
+        .get_mut::<bevy::mesh::MeshTag>(player)
+        .unwrap()
+        .value = 19;
+    app.update();
+    let frame = app.world().resource::<Frame>();
+    assert!(Arc::ptr_eq(&scene, &frame.scene));
+    assert_eq!(
+        frame.shadows.params.player.w,
+        shadows::assets::player_mask(19) as f32
+    );
     *app.world_mut().get_mut::<Visibility>(player).unwrap() = Visibility::Hidden;
     app.world_mut().resource_mut::<Frame>().supported = true;
     app.update();

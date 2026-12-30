@@ -781,7 +781,7 @@ fn repeated_impacts_and_rebased_wakes_stay_bounded_and_expire() {
     for i in 0..1000 {
         player.stride = (i % 2 * 8) as f64;
         fx.step(&player, tile, &weather);
-        fx.impact(target, true);
+        fx.impact(target, target.tool, true);
     }
     let wakes = fx.water(IVec2::new(128000, -128000));
     assert!(
@@ -799,11 +799,63 @@ fn effects_app(stream: Stream, player: Player, game: Game) -> App {
         .spawn(crate::rendering::presentation::Screen);
     app.world_mut().spawn(player);
     app.init_resource::<Assets<Image>>()
+        .init_resource::<ToolShadow>()
         .insert_resource(game)
         .insert_resource(stream)
         .add_systems(PostStartup, hud::setup)
         .add_systems(Update, effects::draw);
     app
+}
+
+#[test]
+fn strikes_render_the_tool_that_spent_wear_even_after_switching_slots() {
+    use Item::*;
+    let (stream, player) = fixture();
+    let mut app = effects_app(stream, player, Game::default());
+    for (i, item) in [Axe, IronAxe, Pick, IronPick, GemPick]
+        .into_iter()
+        .enumerate()
+    {
+        let dir = [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y, IVec2::X][i];
+        let axe = matches!(item, Axe | IronAxe);
+        app.world_mut()
+            .resource_scope(|world, mut game: Mut<Game>| {
+                game.fx.age(1.);
+                game.hits = 0;
+                game.bag.selected = 0;
+                game.bag.slots[0] = Some(Stack::new(item, 1));
+                game.target = Some(Target {
+                    cell: IVec2::splat(2) + dir,
+                    tool: Some(if axe { Axe } else { Pick }),
+                    loot: if axe { Wood } else { Stone },
+                    hits: 4,
+                });
+                game.strike(&mut world.resource_mut::<Stream>());
+                assert_eq!(game.bag.held().unwrap().uses, item.durability() - 1);
+                game.bag.selected = 2;
+            });
+        app.update();
+        let world = app.world_mut();
+        let art = world.resource::<hud::Art>();
+        let expected = art.sprite(item).image;
+        let mask = art.icon_mask(item, dir.x < 0);
+        let shadow = world.resource::<ToolShadow>().0;
+        assert_eq!(shadow.zw(), mask);
+        let (sprite, transform, _) = world
+            .query::<(&Sprite, &Transform, &Visibility)>()
+            .iter(world)
+            .find(|(_, t, v)| t.translation.z == 7. && **v != Visibility::Hidden)
+            .unwrap();
+        assert_eq!(sprite.image, expected);
+        assert_eq!(sprite.flip_x, dir.x < 0);
+        assert_eq!(
+            transform.translation.xy().as_ivec2(),
+            IVec2::splat(40) + shadow.xy()
+        );
+    }
+    app.world_mut().resource_mut::<Game>().fx.age(0.24);
+    app.update();
+    assert_eq!(app.world().resource::<ToolShadow>().0, IVec4::ZERO);
 }
 
 #[test]
@@ -848,7 +900,7 @@ fn sprite_pool_reuses_the_peak_without_growing_assets() {
             manual: false,
         });
         for _ in 0..100 {
-            game.fx.impact(target, true);
+            game.fx.impact(target, target.tool, true);
         }
         app.update();
         let world = app.world_mut();
