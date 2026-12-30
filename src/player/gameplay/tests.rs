@@ -315,19 +315,51 @@ fn repeated_impacts_and_rebased_wakes_stay_bounded_and_expire() {
     assert_eq!(fx.water(IVec2::ZERO), [Vec4::ZERO; 4]);
 }
 
-#[test]
-fn sprite_pool_reuses_the_peak_without_growing_assets() {
-    let (stream, player) = fixture();
-    let target = Target::find(&player, &stream).unwrap();
+fn effects_app(stream: Stream, player: Player, game: Game) -> App {
     let mut app = App::new();
     app.world_mut()
         .spawn(crate::rendering::presentation::Screen);
     app.world_mut().spawn(player);
     app.init_resource::<Assets<Image>>()
-        .init_resource::<Game>()
+        .insert_resource(game)
         .insert_resource(stream)
         .add_systems(PostStartup, hud::setup)
         .add_systems(Update, effects::draw);
+    app
+}
+
+#[test]
+fn steps_and_splashes_stay_below_player_while_pickups_draw_above() {
+    let (stream, mut player) = fixture();
+    let tile = Tile {
+        elevation: 0.45,
+        terrain: Terrain::Sand,
+        feature: None,
+    };
+    let mut game = Game::default();
+    let weather = Weather::default();
+    let fx = &mut game.fx;
+    player.walking = true;
+    fx.step(&player, tile, &weather);
+    player.stride = 8.;
+    fx.step(&player, tile, &weather);
+    player.swimming = true;
+    fx.step(&player, tile, &weather);
+    fx.pickup(IVec2::ZERO, Item::Apple);
+    let mut app = effects_app(stream, player, game);
+    app.update();
+    let world = app.world_mut();
+    let mut depths = world.query_filtered::<&Transform, With<effects::Effect>>();
+    let z = depths.iter(world).map(|t| t.translation.z);
+    assert_eq!(z.clone().filter(|&z| z > 2.).count(), 4);
+    assert_eq!(z.filter(|&z| z > 0. && z < 2.).count(), 12);
+}
+
+#[test]
+fn sprite_pool_reuses_the_peak_without_growing_assets() {
+    let (stream, player) = fixture();
+    let target = Target::find(&player, &stream).unwrap();
+    let mut app = effects_app(stream, player, Game::default());
     let mut peak = None;
     for _ in 0..10 {
         let mut game = app.world_mut().resource_mut::<Game>();

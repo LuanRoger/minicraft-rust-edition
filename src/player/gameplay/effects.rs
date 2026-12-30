@@ -1,5 +1,8 @@
 use super::*;
 
+// Between terrain (0) and opaque player pixels (2), regardless of arc height.
+const STEP_Z: f32 = 1.;
+
 #[derive(Default)]
 pub(crate) struct Effects {
     previous: Option<(IVec2, bool, bool)>,
@@ -10,6 +13,7 @@ pub(crate) struct Effects {
 
 struct Chip {
     pos: IVec2,
+    z: f32,
     velocity: Vec2,
     color: Color,
     age: f32,
@@ -36,11 +40,16 @@ impl Effects {
     }
 
     pub(super) fn burst(&mut self, pos: IVec2, rgb: [u8; 3], count: usize) {
+        self.burst_at(pos, rgb, count, 8.);
+    }
+
+    fn burst_at(&mut self, pos: IVec2, rgb: [u8; 3], count: usize, z: f32) {
         let [r, g, b] = rgb;
         for i in 0..count.min(64 - self.chips.len()) {
             let v = Vec2::from_angle(2.4 * i as f32 + pos.x.rem_euclid(11) as f32);
             self.chips.push(Chip {
                 pos,
+                z,
                 velocity: v * if count > 4 { 39. } else { 18. } + Vec2::Y * 25.,
                 color: if i % 4 == 3 {
                     Color::WHITE
@@ -97,7 +106,7 @@ impl Effects {
                 0.,
                 if crossing { 1. } else { 0.67 },
             );
-            self.burst(pos, [136, 226, 255], if crossing { 10 } else { 4 });
+            self.burst_at(pos, [136, 226, 255], if crossing { 10 } else { 4 }, STEP_Z);
         } else {
             let color = if tile.terrain == Terrain::Lava {
                 [255, 119, 29]
@@ -115,10 +124,11 @@ impl Effects {
             } else {
                 [145, 198, 52]
             };
-            self.burst(
+            self.burst_at(
                 pos - player.facing * 3,
                 color,
                 if tile.feature.is_some() { 5 } else { 2 },
+                STEP_Z,
             );
         }
     }
@@ -256,7 +266,7 @@ pub(super) fn draw(
             paint(
                 Sprite::from_color(chip.color, Vec2::splat(if t < 0.18 { 2. } else { 1. })),
                 chip.pos + offset.round().as_ivec2(),
-                8.,
+                chip.z,
             );
         }
     }

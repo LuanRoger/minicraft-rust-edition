@@ -108,7 +108,8 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
         }
         return vec4(atmosphere(world), 1.0);
     }
-    if layer >= 195u && layer < 199u && albedo.r > 0.75 && (tile.b >> 8u) < 169u {
+    // Thin whole cloud motifs, including their midtones and shadows.
+    if layer >= 195u && layer < 199u && (tile.b >> 8u) < 169u {
         albedo = vec4(0.54,0.54,0.54,1.0);
     }
     let f = fract(world / 16.0);

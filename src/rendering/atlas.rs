@@ -116,6 +116,15 @@ macro_rules! sheet {
 }
 
 // Store each 8x8 region as one texture array layer, filling border cutouts.
+// Inside corners point toward the sheet center. Turn each quadrant
+// outward in place so its shading meets the adjacent borders.
+fn inside_corners(sheet: &RgbaImage) -> RgbaImage {
+    RgbaImage::from_fn(2 * HALF, 2 * HALF, |x, y| {
+        let mirror = |p| p / HALF * HALF + HALF - 1 - p % HALF;
+        *sheet.get_pixel(mirror(x), mirror(y))
+    })
+}
+
 fn layers(sheet: &RgbaImage, ground: &RgbaImage) -> Vec<u8> {
     composite(sheet, ground, false)
 }
@@ -167,13 +176,7 @@ pub(super) fn build_tileset() -> Result<(Image, Image)> {
         relief.rock((data.len() / layer_bytes) as u16, &sheet);
         data.extend(layers(&sheet, &dirt));
     }
-    // The sheet points each inside corner toward the center. Turn each
-    // quadrant outward in place so its shading meets the adjacent borders.
-    let rock_corners = sheet!("rock_corner", 16, 16);
-    let rock_corners = RgbaImage::from_fn(2 * HALF, 2 * HALF, |x, y| {
-        let mirror = |p| p / HALF * HALF + HALF - 1 - p % HALF;
-        *rock_corners.get_pixel(mirror(x), mirror(y))
-    });
+    let rock_corners = inside_corners(&sheet!("rock_corner", 16, 16));
     relief.rock(ROCK_CORNER, &rock_corners);
     data.extend(layers(&rock_corners, &dirt));
     let sand = sheet!("sand", 16, 16);
@@ -286,7 +289,8 @@ pub(super) fn build_tileset() -> Result<(Image, Image)> {
         data.extend(layers(sheet, &dirt));
     }
     data.extend(composite(&sheet!("cloud_border", 24, 24), &cloud, true));
-    data.extend(layers(&sheet!("cloud_corner", 16, 16), &cloud));
+    let cloud_corners = inside_corners(&sheet!("cloud_corner", 16, 16));
+    data.extend(layers(&cloud_corners, &cloud));
     data.extend(layers(&sheet!("lava", 16, 128), &ash));
     data.extend(composite(&sheet!("lava_border", 24, 24), &ash, true));
     debug_assert_eq!(data.len(), ATLAS_LAYERS as usize * layer_bytes);
@@ -302,6 +306,28 @@ pub(super) fn build_tileset() -> Result<(Image, Image)> {
         RenderAssetUsages::RENDER_WORLD,
     );
     Ok((image, relief.image()))
+}
+
+#[test]
+fn cloud_inside_corners_meet_both_straight_borders() -> Result {
+    let bytes = build_tileset()?.0.data.unwrap();
+    let pixels = bytes.as_chunks::<4>().0;
+    let pixel =
+        |layer: usize, x: usize, y: usize| pixels[(CLOUD as usize + layer) * 64 + y * 8 + x];
+    for row in 0..2 {
+        for col in 0..2 {
+            let corner = 13 + row * 2 + col;
+            // The hand-drawn rim can shift by one pixel at a join.
+            let top_bottom = (0..8)
+                .filter(|&x| pixel(corner, x, row * 7) != pixel(7 + col * 2, x, 7 - row * 7))
+                .count();
+            let left_right = (0..8)
+                .filter(|&y| pixel(corner, col * 7, y) != pixel(5 + row * 6, 7 - col * 7, y))
+                .count();
+            assert!(top_bottom <= 1 && left_right <= 1, "corner {col},{row}");
+        }
+    }
+    Ok(())
 }
 
 #[test]
