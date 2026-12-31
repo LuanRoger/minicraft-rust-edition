@@ -29,6 +29,8 @@ const MAX_DROPS: usize = 128;
 const REACH: i32 = 19;
 
 pub(crate) fn install(app: &mut App) {
+    #[cfg(target_os = "linux")]
+    input::install_receiver_fix(app);
     std::sync::LazyLock::force(&crafting::RECIPES);
     app.init_resource::<Game>()
         .init_resource::<Buttons>()

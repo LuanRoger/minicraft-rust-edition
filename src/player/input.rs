@@ -7,6 +7,61 @@ pub(super) type Buttons = ButtonInput<Action>;
 const MOVE_DEADZONE: f32 = 0.22;
 const AIM_DEADZONE: f32 = 0.30;
 
+#[cfg(target_os = "linux")]
+pub(super) fn install_receiver_fix(app: &mut App) {
+    use bevy::input::gamepad::{
+        RawGamepadButtonChangedEvent, RawGamepadEvent, gamepad_connection_system,
+        gamepad_event_processing_system,
+    };
+
+    // Gilrs 0.11.2 lacks the Pro 3 receiver's xpad mapping. Normalize before
+    // Bevy applies its trigger thresholds and tracks button edges.
+    fn normalize(pads: Query<(&Gamepad, &Name)>, mut events: MessageMutator<RawGamepadEvent>) {
+        use GamepadButton::{LeftTrigger2, North, RightTrigger2, West};
+        for event in events.read() {
+            let id = match event {
+                RawGamepadEvent::Button(b) => b.gamepad,
+                RawGamepadEvent::Axis(a) => a.gamepad,
+                RawGamepadEvent::Connection(_) => continue,
+            };
+            let Ok((pad, name)) = pads.get(id) else {
+                continue;
+            };
+            if pad.vendor_id() != Some(0x2dc8)
+                || pad.product_id() != Some(0x310b)
+                || name.as_str() != "8BitDo Ultimate 2 Wireless Controller"
+            {
+                continue;
+            }
+            match event {
+                RawGamepadEvent::Button(b) => {
+                    b.button = match b.button {
+                        North => West,
+                        West => North,
+                        _ => continue,
+                    }
+                }
+                RawGamepadEvent::Axis(a) => {
+                    let button = match a.axis {
+                        GamepadAxis::LeftZ => LeftTrigger2,
+                        GamepadAxis::RightZ => RightTrigger2,
+                        _ => continue,
+                    };
+                    *event =
+                        RawGamepadButtonChangedEvent::new(id, button, (a.value + 1.) * 0.5).into();
+                }
+                _ => unreachable!(),
+            }
+        }
+    }
+    app.add_systems(
+        PreUpdate,
+        normalize
+            .after(gamepad_connection_system)
+            .before(gamepad_event_processing_system),
+    );
+}
+
 // HUD templates use [Action] so button prompts and input share one binding.
 macro_rules! bindings {
     ($($action:ident: $key:ident $label:literal $button:ident,)+) => {
@@ -44,15 +99,15 @@ bindings! {
     Sprint: ShiftLeft "SHIFT" LeftTrigger2,
     Use: Space "SPACE" RightTrigger2,
     Interact: KeyR "R" South,
-    Remove: KeyX "X" West,
+    Remove: KeyX "X" RightThumb,
     Travel: KeyF "F" DPadUp,
-    Craft: KeyC "C" North,
-    Bag: KeyE "E" Select,
+    Craft: KeyC "C" West,
+    Bag: KeyE "E" North,
     Drop: KeyQ "Q" DPadDown,
     Unequip: KeyU "U" LeftThumb,
     ZoomOut: Minus "-" DPadLeft,
     ZoomIn: Equal "+" DPadRight,
-    ZoomReset: Digit0 "0" RightThumb,
+    ZoomReset: Digit0 "0" Select,
     Pause: Escape "ESC" Start,
     Confirm: Enter "ENTER" South,
     Cancel: Escape "ESC" East,
@@ -81,10 +136,11 @@ pub(super) enum Context {
 }
 
 impl Context {
-    fn accepts(self, action: Action) -> bool {
+    fn accepts(self, action: Action, gamepad: bool) -> bool {
         use Action::*;
         match action {
-            Pause | Bag => true,
+            Pause => true,
+            Bag => !gamepad || self == Self::World,
             Use | Unequip => matches!(self, Self::World | Self::Inventory),
             Half | Sort => matches!(self, Self::Inventory | Self::Storage),
             MoveItem | DropItem => self == Self::Inventory,
@@ -298,7 +354,7 @@ pub(super) fn sample(
         IVec2::ZERO
     };
     for &(action, key, button) in BINDINGS {
-        if !context.accepts(action) {
+        if !context.accepts(action, pad.is_some()) {
             continue;
         }
         let mut edge = pad.map_or_else(|| keys.just_pressed(key), |p| p.just_pressed(button));
@@ -403,6 +459,8 @@ mod tests {
             .add_systems(Update, sample);
         #[cfg(feature = "debug-tools")]
         app.init_resource::<bevy_egui::input::EguiWantsInput>();
+        #[cfg(target_os = "linux")]
+        install_receiver_fix(&mut app);
         app
     }
 
@@ -430,6 +488,59 @@ mod tests {
             .write_message(RawGamepadEvent::Axis(RawGamepadAxisChangedEvent::new(
                 id, axis, value,
             )));
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn pro3_receiver_maps_xpad_buttons_and_signed_triggers() {
+        let mut app = app();
+        let id = app.world_mut().spawn_empty().id();
+        app.world_mut().write_message(GamepadConnectionEvent::new(
+            id,
+            GamepadConnection::Connected {
+                name: "8BitDo Ultimate 2 Wireless Controller".into(),
+                vendor_id: Some(0x2dc8),
+                product_id: Some(0x310b),
+            },
+        ));
+        button(&mut app, id, Pad::North, 1.);
+        app.update();
+        let actions = app.world().resource::<Buttons>();
+        assert!(actions.just_pressed(Action::Craft));
+        assert!(!actions.just_pressed(Action::Remove));
+        button(&mut app, id, Pad::North, 0.);
+        button(&mut app, id, Pad::West, 1.);
+        app.update();
+        let actions = app.world().resource::<Buttons>();
+        assert!(actions.just_pressed(Action::Bag));
+        assert!(actions.just_released(Action::Craft));
+        for (axis_id, action) in [
+            (GamepadAxis::LeftZ, Action::Sprint),
+            (GamepadAxis::RightZ, Action::Use),
+        ] {
+            axis(&mut app, id, axis_id, -1.);
+            app.update();
+            assert!(!app.world().resource::<Buttons>().pressed(action));
+            axis(&mut app, id, axis_id, 0.6);
+            app.update();
+            assert!(app.world().resource::<Buttons>().just_pressed(action));
+            axis(&mut app, id, axis_id, 1.);
+            app.update();
+            let actions = app.world().resource::<Buttons>();
+            assert!(actions.pressed(action) && !actions.just_pressed(action));
+            axis(&mut app, id, axis_id, -1.);
+            app.update();
+            assert!(app.world().resource::<Buttons>().just_released(action));
+        }
+        let other = app.world_mut().spawn_empty().id();
+        connect(&mut app, other, Some(0x2dc8));
+        button(&mut app, other, Pad::West, 1.);
+        app.update();
+        assert!(
+            app.world()
+                .resource::<Buttons>()
+                .just_pressed(Action::Craft)
+        );
     }
 
     #[test]
@@ -532,7 +643,7 @@ mod tests {
         assert_eq!(state.aim, IVec2::NEG_X);
         let actions = app.world().resource::<Buttons>();
         assert!(actions.pressed(Action::Sprint) && actions.just_pressed(Action::Use));
-        assert!(!actions.just_pressed(Action::Remove));
+        assert!(!actions.just_pressed(Action::Craft));
         app.update();
         assert!(app.world().resource::<Buttons>().just_pressed(Action::Bag));
         app.world_mut().resource_mut::<Game>().bag.open = true;
@@ -560,7 +671,7 @@ mod tests {
         let id = app.world_mut().spawn_empty().id();
         connect(&mut app, id, None);
         axis(&mut app, id, GamepadAxis::LeftStickX, 1.);
-        button(&mut app, id, Pad::Select, 1.);
+        button(&mut app, id, Pad::North, 1.);
         app.update();
         app.world_mut().resource_mut::<Game>().bag.open = true;
         app.update();
@@ -628,15 +739,18 @@ mod tests {
             Context::Storage,
         ] {
             for &(action, key, button) in BINDINGS {
-                if !context.accepts(action) {
-                    continue;
-                }
                 for &(other, other_key, other_button) in BINDINGS {
-                    if other != action && context.accepts(other) {
+                    if other == action {
+                        continue;
+                    }
+                    if context.accepts(action, true) && context.accepts(other, true) {
                         assert_ne!(button, other_button, "{context:?}: {action:?}, {other:?}");
-                        if ![action, other].contains(&Action::Pause) {
-                            assert_ne!(key, other_key, "{context:?}: {action:?}, {other:?}");
-                        }
+                    }
+                    if context.accepts(action, false)
+                        && context.accepts(other, false)
+                        && ![action, other].contains(&Action::Pause)
+                    {
+                        assert_ne!(key, other_key, "{context:?}: {action:?}, {other:?}");
                     }
                 }
             }

@@ -9,7 +9,7 @@ cargo run --locked --release
 ```
 
 On a controller, move and aim with the two sticks. Use **RT/R2** for tools
-and attacks, **A/Cross** to interact, **Y/Triangle** to craft, and **View/Share**
+and attacks, **A/Cross** to interact, **X/Square** to craft, and **Y/Triangle**
 for inventory. **Menu/Options** pauses and resumes; **Esc** pauses from the
 keyboard outside menus. See [controls, captures and input notes](docs/gamepad/README.md).
 Linux game builds require `pkg-config` and the development files for `libudev`.

@@ -56,7 +56,7 @@ pub(super) fn drive(
         32 => save("xbox"),
         35 => press(PS, RightTrigger),
         40 => save("playstation"),
-        43 => press(PS, Select),
+        43 => press(PS, North),
         46 => press(PS, DPadRight),
         50 => save("playstation-pack"),
         52 => keys.press(KeyCode::ArrowLeft),
@@ -87,7 +87,7 @@ pub(super) fn drive(
             save("playstation-storage");
         }
         90 => press(PS, East),
-        92 => press(PS, North),
+        92 => press(PS, West),
         94 => press(PS, North),
         98 => save("playstation-craft"),
         100 => press(XBOX, North),
@@ -100,7 +100,7 @@ pub(super) fn drive(
         111 => press(PS, Start),
         116 => save("pause"),
         119 => press(PS, Start),
-        122 => press(PS, West),
+        122 => press(PS, RightThumb),
         124 => {
             assert_eq!(game.notice, "RECOVERED");
             game.bag.slots[2] = Some(Stack::new(Item::Door, 1));
@@ -115,7 +115,7 @@ pub(super) fn drive(
                     .feature,
                 Some(Feature::Built(Structure::OpenDoor))
             );
-            press(PS, West);
+            press(PS, RightThumb);
         }
         132 => {
             game.bag.slots[2] = Some(Stack::new(Item::Hoe, 1));

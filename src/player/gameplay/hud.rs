@@ -528,6 +528,13 @@ fn device_prompts_select_the_supplied_sprite_and_advance_one_cell() {
     );
     for (device, tag, icon) in [
         (Device::Xbox, "[Interact]", art!("gui/gamepad/xbox/south")),
+        (Device::Xbox, "[Craft]", art!("gui/gamepad/xbox/west")),
+        (Device::Xbox, "[Bag]", art!("gui/gamepad/xbox/north")),
+        (
+            Device::PlayStation,
+            "[Remove]",
+            art!("gui/gamepad/playstation/right_click"),
+        ),
         (
             Device::PlayStation,
             "[Use]",

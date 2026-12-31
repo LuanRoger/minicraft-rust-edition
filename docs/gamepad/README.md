@@ -12,15 +12,15 @@ The game starts with keyboard prompts. One player controls the game at a time.
 | Sprint | Left Shift | LT | L2 |
 | Use, attack, shoot, place | Space | RT | R2 |
 | Interact | R | A | Cross |
-| Remove construction or restore bare soil | X | X | Square |
-| Open hand crafting | C | Y | Triangle |
-| Open inventory | E or Tab | View | Create / Share |
+| Remove construction or restore bare soil | X | Right stick click | R3 |
+| Open hand crafting | C | X | Square |
+| Open inventory | E or Tab | Y | Triangle |
 | Hotbar | 1–6 | LB / RB | L1 / R1 |
 | Drop one | Q | D-pad down | D-pad down |
 | Remove armor | U | Left stick click | L3 |
 | Travel while standing on stairs | F | D-pad up | D-pad up |
 | Zoom out / in | Minus / Equal | D-pad left / right | D-pad left / right |
-| Reset zoom | 0 | Right stick click | R3 |
+| Reset zoom | 0 | View | Create / Share |
 | Pause / resume | Esc outside menus | Menu | Options |
 
 Face the target. **Use** swings the equipped tool, gathers resources, fires
@@ -50,7 +50,7 @@ portable recipe list even when facing furniture.
 
 Pick a slot to close inventory with that item selected. When moving an item,
 confirm places it; cancel leaves the source intact. Bulk deposits protect tools
-and hotbar slots. The inventory button also closes a menu. Pausing with a
+and hotbar slots. Press B/Circle to close a controller menu. Pausing with a
 controller preserves menu selection; resume with Menu, Options or Esc.
 
 ## Screenshots
@@ -83,7 +83,7 @@ time; the existing developer pause remains separate.
   uses 0.30 and four sectors with hysteresis near diagonals. Free-angle facing
   would disagree with the adjacent tile and four-way tool animation. Release
   aim to face movement, or keep the last direction when standing still.
-- **Bindings:** RT/R2 leaves the aiming thumb free. X/Square removes a
+- **Bindings:** RT/R2 leaves the aiming thumb free. R3 removes a
   structure without a modifier. D-pad up travels so a nearby chest or crop
   cannot compete with stairs. Bumpers cycle six slots. In menus, holding a
   direction repeats after 350 ms, then every 95 ms. Center the walking stick
