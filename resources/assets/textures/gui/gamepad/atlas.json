@@ -1,0 +1,28 @@
+{
+  "cell_px": 16,
+  "rows": [
+    "xbox",
+    "playstation"
+  ],
+  "columns": [
+    "south",
+    "east",
+    "west",
+    "north",
+    "left_bumper",
+    "right_bumper",
+    "left_trigger",
+    "right_trigger",
+    "left_stick",
+    "right_stick",
+    "left_click",
+    "right_click",
+    "dpad",
+    "dpad_up",
+    "dpad_right",
+    "dpad_down",
+    "dpad_left",
+    "select",
+    "start"
+  ]
+}
