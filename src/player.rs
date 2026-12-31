@@ -92,7 +92,7 @@ fn tile_at(stream: &Stream, pixels: IVec2) -> Option<Tile> {
 fn passable(tile: Tile) -> bool {
     match tile.feature {
         Some(Feature::Built(kind) | Feature::OnFloor(kind)) => !kind.solid(),
-        Some(Feature::StairsDown | Feature::StairsUp) => true,
+        Some(Feature::StairsDown | Feature::StairsUp | Feature::Dry(_) | Feature::Wet(_)) => true,
         Some(Feature::Plant(Plant::Poppy | Plant::Fern | Plant::Daisy) | Feature::RuinFloor)
         | None => !matches!(tile.terrain, Terrain::Rock | Terrain::Void),
         _ => false,

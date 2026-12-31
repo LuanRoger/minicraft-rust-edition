@@ -113,7 +113,7 @@ impl Kind {
         Some(match kind {
             Wall | StoneWall | Door => Self::Wall,
             Fence => Self::Fence,
-            Chest => Self::Chest,
+            Chest | Composter => Self::Chest,
             Bench => Self::Bench,
             Furnace => Self::Furnace,
             Oven => Self::Oven,

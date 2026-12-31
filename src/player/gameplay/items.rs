@@ -92,7 +92,24 @@ items! {
     Pork: "RAW PORK", "pork";
     Steak: "STEAK", "cooked_beef";
     Roast: "ROAST", "cooked_pork";
+    Hoe: "WOOD HOE", "wooden_hoe" tool(18,1);
+    IronHoe: "IRON HOE", "iron_hoe" tool(72,2);
+    Can: "WATER CAN", "watering_can_filled" tool(12,1);
+    Acorn: "ACORN", "acorn";
+    Wheat: "WHEAT", "wheat";
+    Carrot: "CARROT", "carrot";
+    Potato: "POTATO", "potato";
+    Tomato: "TOMATO", "tomato";
+    Baked: "BAKED SPUD", "baked_potato";
+    Composter: "COMPOSTER", "composter" => Composter;
+    Fertilizer: "FERTILIZER", "fertilizer";
+    Shears: "SHEARS", "shears" tool(32,1);
+    Rod: "WOOD ROD", "wooden_fishing_rod" tool(16,1);
+    IronRod: "IRON ROD", "iron_fishing_rod" tool(48,2);
+    Fish: "FISH", "fish";
+    Fillet: "FISH MEAL", "cooked_fish";
 }
+const _: () = assert!(Item::ALL.len() <= 128);
 
 impl Item {
     pub(super) fn armor(self) -> bool {
@@ -134,7 +151,13 @@ impl Item {
     pub(super) fn station(self) -> bool {
         matches!(
             self,
-            Self::Bench | Self::Furnace | Self::Anvil | Self::Oven | Self::Loom | Self::DyeVat
+            Self::Bench
+                | Self::Furnace
+                | Self::Anvil
+                | Self::Oven
+                | Self::Loom
+                | Self::DyeVat
+                | Self::Composter
         )
     }
 
@@ -142,6 +165,10 @@ impl Item {
         match self {
             Self::Apple => 28,
             Self::Bread => 55,
+            Self::Carrot | Self::Tomato => 10,
+            Self::Potato => 5,
+            Self::Baked => 32,
+            Self::Fillet => 38,
             Self::Beef | Self::Pork => 16,
             Self::Steak | Self::Roast => 70,
             _ => 0,

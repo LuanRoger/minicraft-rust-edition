@@ -74,6 +74,11 @@ pub(super) fn install(app: &mut App) {
             16_666_667,
         )));
         match std::env::var("MINICRAFT_PLAY").as_deref() {
+            Ok("farm") => {
+                app.init_resource::<farm::Run>()
+                    .add_systems(PreUpdate, farm::drive.after(bevy::input::InputSystems))
+                    .add_systems(Last, farm::record);
+            }
             Ok("combat") => {
                 app.add_systems(PreUpdate, combat::drive.after(bevy::input::InputSystems));
             }
@@ -134,6 +139,7 @@ pub(super) fn install(app: &mut App) {
 mod build;
 mod combat;
 mod construction;
+mod farm;
 mod field;
 mod layers;
 mod materials;

@@ -193,7 +193,7 @@ pub(super) fn record(
         344 => "chop",
         380 => {
             assert!(stream.tile(run.tree).unwrap().feature.is_none());
-            assert_eq!(game.drops.len(), 2);
+            assert_eq!(game.drops.len(), 3);
             "timber"
         }
         416 => {

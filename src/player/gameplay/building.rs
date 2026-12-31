@@ -13,9 +13,14 @@ fn occupies(feet: IVec2, cell: IVec2) -> bool {
 }
 
 impl Game {
-    fn occupied(&self, player: &Player, cell: IVec2) -> bool {
+    pub(super) fn occupied(&self, player: &Player, cell: IVec2) -> bool {
         occupies(player.feet.round().as_ivec2(), cell)
             || self.wild.mobs.iter().any(|mob| occupies(mob.pixel(), cell))
+            || self
+                .wild
+                .herd
+                .iter()
+                .any(|(layer, mob)| *layer == self.layer && occupies(mob.pixel(), cell))
     }
 
     pub(super) fn facing(player: &Player) -> IVec2 {
@@ -99,7 +104,9 @@ impl Game {
         if self.stats.hunger < 15. {
             return self.say("EAT BEFORE SLEEP");
         }
-        weather.sleep((0.25 - clock.fraction).rem_euclid(1.) * clock.day_seconds);
+        let skipped = (0.25 - clock.fraction).rem_euclid(1.) * clock.day_seconds;
+        self.farm.advance(skipped, false);
+        weather.sleep(skipped);
         clock.fraction = 0.25;
         if self.layer == Layer::Surface {
             self.wild.mobs.retain(|m| m.kind.passive());
@@ -196,7 +203,6 @@ impl Game {
     }
 
     fn discover(&mut self) {
-        const { assert!(Item::ALL.len() <= 64) };
         for stack in self.bag.slots.iter().flatten() {
             self.seen |= 1 << stack.item as u8;
         }
@@ -221,6 +227,9 @@ impl Game {
             return false;
         }
         let tile = stream.tile(cell);
+        if !keys.just_pressed(KeyC) && self.farm_interact(keys, player, stream) {
+            return true;
+        }
         let ruin_chest = tile.is_some_and(|t| t.feature == Some(Feature::Chest));
         let station = if keys.just_pressed(KeyC) {
             None

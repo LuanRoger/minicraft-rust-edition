@@ -37,6 +37,18 @@ planks and another wood. Select it, aim with the **arrow keys** and press
 See [Crafting & Building](docs/benchmark/building/README.md) for controls,
 progression, captures and measurements.
 
+**Start a garden:** gather seeds from ferns, craft a hoe from two wood with
+**C**, then press **Space** facing clear grass. **R** plants a seed or vegetable
+and harvests a ripe crop. **X** restores an empty plot. Water within three
+tiles doubles growth; rain and a watering can help inland. Bake three wheat
+into bread at the oven. Plant acorns on open grass and cactus on sand.
+
+Hold wheat to lead cows and sheep, or carrots or potatoes for pigs. **R** feeds
+an animal. Feed a nearby pair within a minute for a calf, lamb or piglet.
+Use **Space** with shears on sheep, or with a rod at water to cast and reel.
+See [farming, animal care and fishing](docs/benchmark/farming/README.md)
+for yields, controls, screenshots and measurements.
+
 Run with `--features debug-tools` for the **F3** layer selector and terrain
 preview, **F6** lighting controls and **F9** Entities & AI. Inspect a creature,
 show detection ranges, pause and step AI, or spawn test creatures. See the

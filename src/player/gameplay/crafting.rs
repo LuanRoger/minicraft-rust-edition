@@ -64,12 +64,12 @@ pub(super) static RECIPES: LazyLock<Vec<Recipe>> = LazyLock::new(|| {
 });
 
 impl Recipe {
-    pub(super) fn unlocked(&self, seen: u64) -> bool {
+    pub(super) fn unlocked(&self, seen: u128) -> bool {
         self.discover
             .is_none_or(|item| seen & (1 << item as u8) != 0)
     }
 
-    fn consume(&self, mut bag: Bag, times: u16, seen: u64) -> Result<Bag, &'static str> {
+    fn consume(&self, mut bag: Bag, times: u16, seen: u128) -> Result<Bag, &'static str> {
         if !self.unlocked(seen) {
             return Err("LOCKED");
         }
@@ -97,7 +97,7 @@ impl Recipe {
     }
 
     /// The live bag is replaced only after every output fits.
-    pub(super) fn craft(&self, bag: Bag, times: u16, seen: u64) -> Result<Bag, &'static str> {
+    pub(super) fn craft(&self, bag: Bag, times: u16, seen: u128) -> Result<Bag, &'static str> {
         let mut bag = self.consume(bag, times, seen)?;
         let (item, count) = self.output;
         let mut left = u16::from(count).checked_mul(times).ok_or("BAG FULL")?;
@@ -113,7 +113,7 @@ impl Recipe {
         Ok(bag)
     }
 
-    pub(super) fn max(&self, bag: Bag, seen: u64) -> u16 {
+    pub(super) fn max(&self, bag: Bag, seen: u128) -> u16 {
         if !self.unlocked(seen) {
             return 0;
         }
@@ -172,7 +172,7 @@ impl Book {
         self.recipes().nth(self.selected).unwrap()
     }
 
-    pub(super) fn navigate(&mut self, keys: &ButtonInput<KeyCode>, bag: Bag, seen: u64) {
+    pub(super) fn navigate(&mut self, keys: &ButtonInput<KeyCode>, bag: Bag, seen: u128) {
         use KeyCode::*;
         let pressed = |a, b| keys.just_pressed(a) || keys.just_pressed(b);
         let dy = i32::from(pressed(KeyS, ArrowDown)) - i32::from(pressed(KeyW, ArrowUp));

@@ -295,6 +295,56 @@ pub(super) fn build_tileset() -> Result<(Image, Image)> {
     data.extend(composite(&sheet!("lava_border", 24, 24), &ash, true));
     data.resize(BUILDS as usize * layer_bytes, 255);
     append_buildings(&mut data, &mut relief, &floor)?;
+    // Field order matches the growth stages. Bake both backgrounds once;
+    // only foliage receives raised normals.
+    let crops = [
+        RgbaImage::new(16, 16),
+        sheet!("wheat_stage0", 16, 16),
+        sheet!("wheat_stage2", 16, 16),
+        sheet!("wheat_stage4", 16, 16),
+        sheet!("wheat_stage5", 16, 16),
+        sheet!("carrot_stage0", 16, 16),
+        sheet!("carrot_stage2", 16, 16),
+        sheet!("carrot_stage3", 16, 16),
+        sheet!("potato_stage0", 16, 16),
+        sheet!("potato_stage2", 16, 16),
+        sheet!("potato_stage5", 16, 16),
+        sheet!("tomato_stage0", 16, 16),
+        sheet!("tomato_stage2", 16, 16),
+        sheet!("tomato_stage3", 16, 16),
+    ];
+    for mut ground in [sheet!("farmland", 16, 16), sheet!("farmland_moist", 16, 16)] {
+        // Quiet the bright furrows so small green shoots read in moonlight.
+        for pixel in ground.pixels_mut() {
+            for (channel, base) in pixel.0.iter_mut().zip([92, 48, 30]) {
+                *channel = ((u16::from(*channel) * 2 + base) / 3) as u8;
+            }
+        }
+        for sprite in &crops {
+            relief.landmark((data.len() / layer_bytes) as u16, sprite, 4.);
+            let mut bed = ground.clone();
+            for (x, y, pixel) in sprite.enumerate_pixels() {
+                if pixel[3] != 0
+                    && let Some(shadow) = bed.get_pixel_mut_checked(x, y + 1)
+                {
+                    for channel in &mut shadow.0[..3] {
+                        *channel = *channel / 2 + 8;
+                    }
+                }
+            }
+            data.extend(layers(sprite, &bed));
+        }
+    }
+    let mut bud = RgbaImage::new(16, 16);
+    let small = image::imageops::resize(&sheet!("cactus", 16, 16), 8, 8, image::imageops::Nearest);
+    image::imageops::overlay(&mut bud, &small, 4, 6);
+    for (sprite, ground) in [
+        (sheet!("sapling", 16, 16), sheet!("grass", 16, 16)),
+        (bud, sheet!("sand", 16, 16)),
+    ] {
+        relief.landmark((data.len() / layer_bytes) as u16, &sprite, 7.);
+        data.extend(layers(&sprite, &ground));
+    }
     debug_assert_eq!(data.len(), ATLAS_LAYERS as usize * layer_bytes);
     let image = Image::new(
         Extent3d {
@@ -564,7 +614,7 @@ fn append_buildings(data: &mut Vec<u8>, relief: &mut relief::Atlas, floor: &Rgba
     Ok(())
 }
 
-pub(super) fn furnishings() -> Result<[(Structure, RgbaImage, f32); 13]> {
+pub(super) fn furnishings() -> Result<[(Structure, RgbaImage, f32); 14]> {
     use Structure::*;
     macro_rules! furniture {
         ($name:literal) => {
@@ -598,6 +648,7 @@ pub(super) fn furnishings() -> Result<[(Structure, RgbaImage, f32); 13]> {
         (BlueBed, furniture!("blue_bed"), 5.),
         (Torch, sheet!("torch", 16, 16), 12.),
         (Lantern, furniture!("gold_lantern"), 12.),
+        (Composter, furniture!("composter"), 10.),
     ])
 }
 

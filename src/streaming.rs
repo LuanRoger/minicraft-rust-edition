@@ -37,6 +37,7 @@ pub(crate) struct Stream {
     pub(crate) layer: world::Layer,
     cleared: HashMap<(world::Layer, IVec2), Vec<IVec2>>,
     built: HashMap<(world::Layer, IVec2), HashMap<IVec2, Placement>>,
+    cultivated: HashMap<(world::Layer, IVec2), HashMap<IVec2, world::Feature>>,
     dirty: Vec<IVec2>,
     pub(crate) generated: u64,
     #[cfg(feature = "debug-tools")]
@@ -50,6 +51,7 @@ struct Placement {
 }
 
 enum Edit {
+    Cultivate(Option<world::Feature>),
     Harvest,
     Build(Option<Placement>),
 }
@@ -70,6 +72,7 @@ fn prepare(
     revision: Option<u32>,
     cleared: &[IVec2],
     built: &HashMap<IVec2, Placement>,
+    cultivated: &HashMap<IVec2, world::Feature>,
 ) -> Result<PreparedChunk, world::GenerationError> {
     #[cfg(feature = "debug-tools")]
     let start = Instant::now();
@@ -80,6 +83,9 @@ fn prepare(
     }
     for (cell, placed) in built {
         chunk.set_structure(cell.x, cell.y, Some(placed.kind), placed.over_floor);
+    }
+    for (cell, &feature) in cultivated {
+        chunk.cultivate(cell.x, cell.y, Some(feature));
     }
     #[cfg(feature = "debug-tools")]
     let elapsed = start.elapsed();
@@ -156,6 +162,7 @@ pub(crate) fn stream_chunks(
             if stream.settings.replace(config.settings) != Some(config.settings) {
                 stream.cleared.clear();
                 stream.built.clear();
+                stream.cultivated.clear();
             }
         }
         stream.evict(&mut commands, center, config.is_changed());
@@ -257,8 +264,20 @@ impl Stream {
         if !chunk.clear_resource(p.x, p.y) {
             return false;
         }
-        self.edit(cell, Edit::Harvest);
+        if self
+            .cultivated
+            .get(&(self.layer, owner))
+            .is_some_and(|m| m.contains_key(&p))
+        {
+            self.cultivate(cell, None);
+        } else {
+            self.edit(cell, Edit::Harvest);
+        }
         true
+    }
+
+    pub(crate) fn cultivate(&mut self, cell: IVec2, feature: Option<world::Feature>) {
+        self.edit(cell, Edit::Cultivate(feature));
     }
 
     /// Removing an object reveals any floor the player paid for separately.
@@ -286,7 +305,17 @@ impl Stream {
             for x in lo.x..=hi.x {
                 let key = IVec2::new(x, y);
                 let local = cell - key * side;
-                if let Edit::Build(next) = change {
+                if let Edit::Cultivate(next) = change {
+                    let entries = self.cultivated.entry((self.layer, key)).or_default();
+                    if let Some(feature) = next {
+                        entries.insert(local, feature);
+                    } else {
+                        entries.remove(&local);
+                        if entries.is_empty() {
+                            self.cultivated.remove(&(self.layer, key));
+                        }
+                    }
+                } else if let Edit::Build(next) = change {
                     let entries = self.built.entry((self.layer, key)).or_default();
                     if let Some(p) = next {
                         entries.insert(local, p);
@@ -305,7 +334,9 @@ impl Stream {
                 // A running worker owns a pre-edit snapshot.
                 self.pending.remove(&key);
                 if let Some((_, chunk)) = self.loaded.get_mut(&key) {
-                    if let Edit::Build(next) = change {
+                    if let Edit::Cultivate(next) = change {
+                        chunk.cultivate(local.x, local.y, next);
+                    } else if let Edit::Build(next) = change {
                         chunk.set_structure(
                             local.x,
                             local.y,
@@ -334,9 +365,13 @@ impl Stream {
 
     #[cfg(feature = "debug-tools")]
     pub(crate) fn edits(&self, position: IVec2) -> usize {
-        self.cleared
+        self.cultivated
             .get(&(self.layer, position))
-            .map_or(0, Vec::len)
+            .map_or(0, HashMap::len)
+            + self
+                .cleared
+                .get(&(self.layer, position))
+                .map_or(0, Vec::len)
             + self
                 .built
                 .get(&(self.layer, position))
@@ -416,8 +451,13 @@ impl Stream {
                 .get(&(self.layer, p))
                 .cloned()
                 .unwrap_or_default();
+            let cultivated = self
+                .cultivated
+                .get(&(self.layer, p))
+                .cloned()
+                .unwrap_or_default();
             let task = AsyncComputeTaskPool::get()
-                .spawn(async move { prepare(config, p, revision, &cleared, &built) });
+                .spawn(async move { prepare(config, p, revision, &cleared, &built, &cultivated) });
             self.pending.insert(p, task);
         }
     }

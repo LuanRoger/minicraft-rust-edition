@@ -188,6 +188,38 @@ fn edits_update_live_assets_halos_and_survive_eviction() {
         assert_eq!(halo.tile(-1, edge.y.rem_euclid(SIDE)), t);
     };
     verify(&app);
+    // One dirty owner despite multiple stages. Reuse the same material and
+    // regenerate particle sites and the projected tree blocker on maturity.
+    {
+        let mut stream = app.world_mut().resource_mut::<Stream>();
+        stream.cultivate(tree, Some(world::Feature::Sapling));
+        stream.cultivate(tree, Some(world::Feature::Plant(world::Plant::Oak)));
+        assert_eq!(
+            stream.dirty.iter().filter(|&&k| k == IVec2::ZERO).count(),
+            1
+        );
+    }
+    app.update();
+    assert!(blocker(app.world(), old));
+    assert_eq!(tiles(app.world()).0, before.0);
+    let mut stream = app.world_mut().resource_mut::<Stream>();
+    assert!(stream.harvest(tree));
+    let crop = Some(world::Feature::Wet(world::Field::Carrot));
+    stream.cultivate(edge, crop);
+    app.update();
+    for layer in [world::Layer::Iron, world::Layer::Surface] {
+        app.world_mut().resource_mut::<WorldConfig>().layer = layer;
+        update_until(&mut app, |_, s| s.loaded.len() == CAPACITY);
+        assert_eq!(
+            at(&app, edge).feature == crop,
+            layer == world::Layer::Surface
+        );
+    }
+    let mut stream = app.world_mut().resource_mut::<Stream>();
+    let halo = &stream.loaded[&IVec2::new(0, edge.y.div_euclid(SIDE))].1;
+    assert_eq!(halo.tile(-1, edge.y.rem_euclid(SIDE)).feature, crop);
+    stream.cultivate(edge, None);
+    assert!(stream.cultivated.is_empty());
     let door = Some(world::Structure::OpenDoor);
     app.world_mut().resource_mut::<Stream>().build(edge, door);
     for x in [8. * CHUNK_SIZE, 0.] {

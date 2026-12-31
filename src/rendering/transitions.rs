@@ -343,9 +343,9 @@ pub(super) fn visit_tiles(chunk: &Chunk, elevation_view: bool, mut emit: impl Fn
                     for dx in [-1, 1] {
                         let mut tile = quadrant(chunk, x, y, dx, dy, *mask);
                         // Opaque ground uses nine bits. The upper seven encode an
-                        // unrotated overlay relative to the start of the second bank.
-                        if tile.tileset_index >= built_layer(Structure::Fence) {
-                            let overlay = tile.tileset_index - BUILDS;
+                        // unrotated overlay relative to the stone wall bank.
+                        if (built_layer(Structure::Fence)..FIELDS).contains(&tile.tileset_index) {
+                            let overlay = tile.tileset_index - (BUILDS + 40);
                             tile = if matches!(chunk.tile(x, y).feature, Some(Feature::OnFloor(_)))
                             {
                                 TileData::from_tileset_index(building(

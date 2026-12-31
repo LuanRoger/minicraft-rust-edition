@@ -27,7 +27,7 @@ pub(crate) fn panel(
     let kinds = [
         Cow, Pig, Sheep, Zombie, Slime, Creeper, Skeleton, Snake, Knight,
     ];
-    let w = &mut game.wild;
+    let Game { wild: w, farm, .. } = &mut *game;
     let p = player.position();
     let active = w
         .mobs
@@ -39,6 +39,17 @@ pub(crate) fn panel(
     egui::Window::new("Entities & AI (F9)")
         .vscroll(true)
         .show(contexts.ctx_mut().unwrap(), |ui| {
+            ui.collapsing("Farm", |ui| {
+                ui.label(farm.inspect(Game::facing(&player)));
+                ui.label(format!(
+                    "Livestock: {} here, {} away",
+                    w.mobs.iter().filter(|m| m.care.id != 0).count(),
+                    w.herd.len()
+                ));
+                if ui.button("Advance farm timers 60 s").clicked() {
+                    farm.advance(60., false);
+                }
+            });
             ui.label(format!(
                 "Animals {animals}/{}   Enemies {}/{}   Dormant {}",
                 w.budgets[0],
@@ -120,6 +131,7 @@ pub(crate) fn panel(
             });
             if ui.button("Remove test creatures").clicked() {
                 w.mobs.retain(|m| !m.test);
+                w.herd.retain(|(_,m)| !m.test);
                 w.shots.retain(|s| !s.test);
             }
             if !w.mobs.is_empty() {
@@ -150,6 +162,16 @@ pub(crate) fn panel(
                     m.inspected = i == selected;
                 }
                 let m = &w.mobs[selected];
+                if m.care.id != 0 {
+                    ui.label(format!(
+                        "Farm #{} • fed {:.0}s • adult in {:.0}s • breed in {:.0}s • fleece in {:.0}s",
+                        m.care.id,
+                        (m.care.fed_until - farm.now).max(0.),
+                        (m.care.adult - farm.now).max(0.),
+                        (m.care.ready - farm.now).max(0.),
+                        (m.care.fleece - farm.now).max(0.)
+                    ));
+                }
                 let state = if !w.view.active(m, player.feet) {
                     "Dormant"
                 } else if m.fuse > 0. {

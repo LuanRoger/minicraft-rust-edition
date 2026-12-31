@@ -3,6 +3,7 @@ use super::*;
 use combat::Arrow;
 use std::collections::VecDeque;
 
+mod husbandry;
 #[cfg(feature = "debug-tools")]
 pub(crate) mod inspector;
 mod movement;
@@ -31,7 +32,15 @@ pub(super) fn draw(
                 break;
             };
             let p = mob.pixel() - stream.origin_pixels();
-            let y = if mob.wet { 3 } else { 6 };
+            let young = mob.care.adult > game.farm.now;
+            transform.scale = Vec3::splat(if young { 0.75 } else { 1. });
+            let y = if mob.wet {
+                3
+            } else if young {
+                4
+            } else {
+                6
+            };
             transform.translation = (p + IVec2::Y * y)
                 .as_vec2()
                 .extend(2. - p.y as f32 * 0.0001);
@@ -44,6 +53,7 @@ pub(super) fn draw(
                 break;
             };
             let height = shot.height().round() as i32;
+            transform.scale = Vec3::ONE;
             let p = shot.pos.round().as_ivec2() - stream.origin_pixels();
             let angle = shot.direction.to_angle() as f32 / std::f32::consts::FRAC_PI_4;
             transform.rotation = Quat::from_rotation_z(angle.round() * std::f32::consts::FRAC_PI_4);
@@ -99,6 +109,7 @@ impl Kind {
 }
 
 pub(super) struct Mob {
+    care: husbandry::Care,
     pub(super) pos: DVec2,
     pub(super) kind: Kind,
     pub(super) hp: u8,
@@ -166,6 +177,7 @@ impl Mob {
             Knight => 13,
         };
         Self {
+            care: default(),
             kind,
             rank,
             home,
@@ -259,6 +271,8 @@ impl Mob {
 
 #[derive(Default)]
 pub(super) struct Wildlife {
+    pub(super) herd: Vec<(Layer, Mob)>,
+    next_id: u64,
     pub(super) mobs: Vec<Mob>,
     pub(super) shots: Vec<Arrow>,
     sleeping: VecDeque<(Layer, Mob)>,
@@ -309,6 +323,29 @@ impl Wildlife {
 }
 
 impl Game {
+    #[cfg(feature = "debug-tools")]
+    pub(crate) fn pasture(&mut self, positions: &[IVec2]) {
+        self.wild.controls.disable = true;
+        self.wild.mobs.retain(|m| m.care.id != 0);
+        for &p in positions {
+            self.wild.mobs.push(Mob::new(
+                Kind::Cow,
+                0,
+                p.div_euclid(IVec2::splat(TILE * SITE)),
+                p,
+                42,
+            ));
+        }
+    }
+
+    #[cfg(feature = "debug-tools")]
+    pub(crate) fn livestock(&self) -> (usize, usize) {
+        (
+            self.wild.mobs.iter().filter(|m| m.care.id != 0).count(),
+            self.wild.herd.len(),
+        )
+    }
+
     #[cfg(feature = "debug-tools")]
     pub(crate) fn stage(&mut self, actors: &[(Kind, IVec2)]) {
         assert!(actors.len() <= LIMIT);

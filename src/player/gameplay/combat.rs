@@ -108,7 +108,11 @@ impl Game {
                     Some(kind @ (Structure::Floor | Structure::Wall)) if distance <= 22. => {
                         Some(Item::recovered(kind))
                     }
-                    None if tile.plant().is_some() => None,
+                    None if tile.plant().is_some()
+                        || (stream.layer == Layer::Surface && self.farm.plot(cell).is_some()) =>
+                    {
+                        None
+                    }
                     _ => continue,
                 };
                 // Stop the visibility ray just before the impact face.
@@ -132,7 +136,7 @@ impl Game {
                     age: 0.,
                     manual: false,
                 });
-            } else if !stream.harvest(cell) {
+            } else if !self.farm.remove(stream, cell) && !stream.harvest(cell) {
                 continue;
             }
             if self.target.is_some_and(|t| t.cell == cell) {

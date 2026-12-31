@@ -56,13 +56,16 @@ const CLOUD: u16 = VOID + 4;
 const LAVA: u16 = CLOUD + 17;
 const BUILDS: u16 = 256;
 const FURNITURE: u16 = BUILDS + 3 * 20 + 16;
-const ATLAS_LAYERS: u16 = FURNITURE + 13 * 4;
+const FIELDS: u16 = FURNITURE + 14 * 4;
+const FIELD_BANK: u16 = (crate::world::Field::Tomato as u16 + 1) * 4;
+const ATLAS_LAYERS: u16 = FIELDS + FIELD_BANK * 2 + 8;
 const _: () = assert!(
     ORES == 155
         && VOID == 191
         && LAVA == 212
         && LAVA + 41 <= BUILDS
-        && ATLAS_LAYERS <= BUILDS + 128
+        && FIELDS <= BUILDS + 40 + 128
+        && ATLAS_LAYERS <= 512
 );
 
 const fn built_layer(kind: Structure) -> u16 {
@@ -94,6 +97,10 @@ fn plant_layer(plant: Plant) -> u16 {
 
 fn feature_layer(feature: Feature) -> u16 {
     match feature {
+        Feature::Dry(stage) => FIELDS + stage as u16 * 4,
+        Feature::Wet(stage) => FIELDS + FIELD_BANK + stage as u16 * 4,
+        Feature::Sapling => FIELDS + FIELD_BANK * 2,
+        Feature::CactusBud => FIELDS + FIELD_BANK * 2 + 4,
         Feature::Built(kind) | Feature::OnFloor(kind) => built_layer(kind),
         Feature::Plant(plant) => plant_layer(plant),
         Feature::StairsDown => LANDMARKS,

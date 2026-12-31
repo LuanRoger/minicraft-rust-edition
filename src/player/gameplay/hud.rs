@@ -155,6 +155,12 @@ impl Art {
                     Item::Plank => "FLOOR OR PARTS".into(),
                     Item::Torch | Item::Lantern => "LOCAL LIGHT".into(),
                     Item::Chest => "36 SLOTS".into(),
+                    Item::Hoe | Item::IronHoe => format!("SPACE TILL   {} USES", item.durability()),
+                    Item::Can => "SPACE WATER / REFILL".into(),
+                    Item::Shears => "SPACE SHEAR SHEEP".into(),
+                    Item::Rod | Item::IronRod => "SPACE CAST / REEL".into(),
+                    Item::Composter => "R MAKE FERTILIZER".into(),
+                    Item::Fertilizer => "R SPEED UP GROWTH".into(),
                     Item::Bed | Item::BlueBed => "REST AT NIGHT".into(),
                     _ if item.food() > 0 => format!("+{} FOOD", item.food()),
                     _ if item.station() => "CRAFT STATION".into(),
@@ -360,6 +366,14 @@ fn description(held: Option<Stack>) -> String {
             "FIRE"
         } else if item.sword() {
             "HIT"
+        } else if matches!(item, Item::Hoe | Item::IronHoe) {
+            "TILL"
+        } else if matches!(item, Item::Rod | Item::IronRod) {
+            "FISH"
+        } else if item == Item::Can {
+            "WATER"
+        } else if item == Item::Shears {
+            "SHEAR"
         } else if matches!(item, Item::Axe | Item::IronAxe) {
             "CHOP"
         } else {
@@ -373,6 +387,10 @@ fn description(held: Option<Stack>) -> String {
         );
     }
     let hint = match item {
+        Item::Seeds | Item::Acorn | Item::Cactus | Item::Flower => "R PLANT".into(),
+        Item::Fertilizer => "R FERTILIZE".into(),
+        Item::Wheat => "R FEED".into(),
+        Item::Carrot | Item::Potato | Item::Tomato => "R PLANT / SPACE EAT".into(),
         _ if item.food() > 0 => format!("EAT +{} FOOD", item.food()),
         Item::Bed | Item::BlueBed => "BED / REST".into(),
         Item::Chest => "36 SLOTS".into(),
@@ -555,7 +573,7 @@ pub(super) struct View {
     armor: Option<Stack>,
     menu: Option<Menu>,
     chest: Option<items::Chest>,
-    seen: u64,
+    seen: u128,
     region: (u32, usize),
     stats: [u8; 3],
     bag: Bag,
@@ -595,6 +613,12 @@ pub(super) fn draw(
         game.notice
     } else if game.stats.exhausted {
         "EXHAUSTED"
+    } else if game
+        .bag
+        .held()
+        .is_some_and(|s| s.item == Item::Can && s.uses == 0)
+    {
+        "SPACE REFILL AT WATER"
     } else if !game.notice.is_empty() {
         game.notice
     } else if game.bag.held().is_some_and(|s| s.item.armor()) {

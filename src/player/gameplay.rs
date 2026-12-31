@@ -5,6 +5,7 @@ pub(super) use combat::MAX_SHOTS;
 mod crafting;
 pub(crate) mod creatures;
 mod effects;
+mod farming;
 mod hud;
 mod items;
 #[cfg(test)]
@@ -196,7 +197,8 @@ pub(crate) struct Game {
     pub(crate) bag: Bag,
     pub(super) menu: Option<Menu>,
     chests: HashMap<(Layer, IVec2), items::Chest>,
-    seen: u64,
+    seen: u128,
+    farm: farming::Farm,
     hint: &'static str,
     pub(crate) drops: Vec<Drop>,
     layer: Layer,
@@ -225,6 +227,7 @@ impl Default for Game {
             menu: None,
             chests: default(),
             seen: 0,
+            farm: default(),
             hint: "",
             drops: Vec::new(),
             layer: default(),
@@ -244,6 +247,7 @@ impl Default for Game {
 impl Game {
     fn enter(&mut self, layer: Layer) {
         self.wild.leave(self.layer);
+        self.farm.cancel_cast();
         self.grace = self.grace.max(1.);
         self.menu = None;
         self.inactive[self.layer as usize] = std::mem::take(&mut self.drops);
@@ -309,6 +313,11 @@ impl Game {
             Item::Pork => "ATE RAW PORK",
             Item::Steak => "ATE STEAK",
             Item::Roast => "ATE ROAST",
+            Item::Carrot => "ATE CARROT",
+            Item::Tomato => "ATE TOMATO",
+            Item::Potato => "ATE POTATO",
+            Item::Baked => "ATE BAKED POTATO",
+            Item::Fillet => "ATE FISH",
             _ => unreachable!("food checked before eating"),
         });
     }
@@ -330,7 +339,7 @@ impl Game {
         let power = self.bag.held().map_or(1, |s| s.item.power());
         let done = self.hits + power >= target.hits;
         let apple = target.loot == Item::Wood;
-        if done && self.drops.len() + 1 + usize::from(apple) > MAX_DROPS {
+        if done && self.drops.len() + 1 + 2 * usize::from(apple) > MAX_DROPS {
             return self.say("COLLECT DROPS FIRST");
         }
         if done && !stream.harvest(target.cell) {
@@ -358,6 +367,12 @@ impl Game {
                 self.drops.push(Drop {
                     stack: Stack::new(Item::Apple, 1),
                     pos: pos + IVec2::X * 6,
+                    age: 0.,
+                    manual: false,
+                });
+                self.drops.push(Drop {
+                    stack: Stack::new(Item::Acorn, 1),
+                    pos: pos - IVec2::X * 6,
                     age: 0.,
                     manual: false,
                 });
@@ -405,12 +420,20 @@ impl Game {
             return;
         }
         match self.bag.held() {
+            Some(s) if s.item == Item::Can && !self.bag.open => {
+                if player.swimming {
+                    return self.say("REACH LAND FIRST");
+                }
+                if pressed {
+                    self.water_plot(stream, Self::facing(player));
+                }
+            }
             Some(s) if s.item.food() > 0 => {
                 if pressed {
                     self.eat();
                 }
             }
-            Some(s) if s.item.tool() && s.uses == 0 => {
+            Some(s) if s.item.tool() && s.item != Item::Can && s.uses == 0 => {
                 if self.stats.stamina < 30. {
                     return self.say("REST TO REPAIR");
                 }
@@ -430,6 +453,16 @@ impl Game {
             }
             _ if self.bag.open => self.bag.open = false,
             _ if player.swimming => self.say("REACH LAND FIRST"),
+            Some(s)
+                if matches!(
+                    s.item,
+                    Item::Hoe | Item::IronHoe | Item::Rod | Item::IronRod | Item::Shears
+                ) =>
+            {
+                if pressed {
+                    self.farm_tool(s.item, player, stream);
+                }
+            }
             Some(s) if s.item.structure().is_some() => {
                 if pressed {
                     self.place(player, stream, s.item.structure().unwrap());
@@ -473,6 +506,7 @@ impl Game {
                     Item::Stone => "+ STONE",
                     Item::Apple if message == Some("+ WOOD") => "+ WOOD AND APPLE",
                     Item::Apple => "+ APPLE",
+                    Item::Acorn => "+ ACORN",
                     Item::Beef => "+ RAW BEEF",
                     Item::Pork => "+ RAW PORK",
                     Item::Hide if message == Some("+ RAW BEEF") => "+ BEEF AND HIDE",
@@ -529,6 +563,13 @@ fn play(
         game.enter(stream.layer);
     }
     let dt = time.delta_secs();
+    if !clock.paused && dt > 0. && clock.speed.is_finite() && clock.speed > 0. {
+        game.farm.advance(
+            time.delta_secs_f64() * clock.speed,
+            weather.current.rain >= 0.15,
+        );
+    }
+    game.farm.refresh(&mut stream);
     game.fx.age(dt);
     game.cooldown -= dt;
     game.notice_time -= dt;

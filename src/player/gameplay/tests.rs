@@ -119,7 +119,7 @@ fn registry_is_reachable_and_forge_unlocks_better_tools() {
     use Item::*;
     let mut reachable = vec![
         Wood, Stone, Iron, Gold, Cactus, Flower, Seeds, Lapis, Cloud, Gem, Obsidian, Apple, Hide,
-        Scale, Beef, Pork,
+        Scale, Beef, Pork, Acorn, Wheat, Carrot, Potato, Tomato, Fish,
     ];
     for _ in 0..Item::ALL.len() {
         for r in crafting::RECIPES.iter() {
@@ -277,9 +277,9 @@ fn maximum_matches_exhaustive_transactions_with_fragmented_stacks() {
                 .unwrap();
             let expected = (1..=bound)
                 .rev()
-                .find(|&n| recipe.craft(bag, n, u64::MAX).is_ok())
+                .find(|&n| recipe.craft(bag, n, u128::MAX).is_ok())
                 .unwrap_or(0);
-            assert_eq!(recipe.max(bag, u64::MAX), expected, "{}", recipe.id);
+            assert_eq!(recipe.max(bag, u128::MAX), expected, "{}", recipe.id);
         }
     }
 }
@@ -587,10 +587,10 @@ fn cooldown_wrong_tool_and_full_drop_budget_cannot_duplicate_a_harvest() {
     game.drops.clear();
     game.act(&keys, &mut stream, &player);
     assert_eq!(fits(&stream, center), Some(true));
-    assert_eq!(game.drops.len(), 2);
+    assert_eq!(game.drops.len(), 3);
     assert_eq!(Target::find(&player, &stream), None);
     game.collect(center.as_ivec2(), 0.1);
-    assert_eq!(game.drops.len(), 2);
+    assert_eq!(game.drops.len(), 3);
     game.collect(center.as_ivec2(), 0.3);
     assert!(game.drops.is_empty());
     assert_eq!(game.bag.slots[3], Some(Stack::new(Item::Wood, 3)));

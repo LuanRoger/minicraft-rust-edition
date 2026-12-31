@@ -92,7 +92,13 @@ impl Mob {
         }
         self.roll = hash(self.roll.wrapping_add(1));
         self.think = 0.55 + (self.roll % 64) as f32 * 0.012;
-        let home = ((self.home * SITE + SITE / 2) * TILE).as_dvec2();
+        // Keep the recruitment site stable even after the animal is led home.
+        let home = if self.care.id == 0 {
+            (self.home * SITE + SITE / 2) * TILE
+        } else {
+            self.care.anchor
+        }
+        .as_dvec2();
         self.direction = if self.wet && self.kind.passive() {
             (self.shore.as_dvec2() - self.pos).normalize_or_zero()
         } else if !self.kind.passive() && distance < ACTIVE && self.roll.is_multiple_of(5) {
@@ -175,6 +181,7 @@ impl Game {
         dt: f32,
     ) {
         use Kind::*;
+        let held = self.bag.held().map(|s| s.item);
         for index in (0..self.wild.mobs.len()).rev() {
             let mob = &self.wild.mobs[index];
             let delta = player.feet - mob.pos;
@@ -223,7 +230,22 @@ impl Game {
                     || (ready && (mob.kind == Skeleton || distance < 18.))
                     || mob.fuse > 0.)
                 && clear(stream, mob.pos, player.feet);
-            if deciding || threat.is_some() {
+            if check_threat
+                && mob.kind.likes(held)
+                && distance < 108.
+                && threat.is_none()
+                && mob.pursuit <= 0.
+                && !mob.wet
+            {
+                mob.direction = if distance < 17. {
+                    DVec2::ZERO
+                } else if clear(stream, mob.pos, player.feet) {
+                    delta.normalize_or_zero()
+                } else {
+                    detour(stream, mob, player.feet).unwrap_or_default()
+                };
+                mob.think = 0.2;
+            } else if deciding || threat.is_some() {
                 mob.decide(stream, player.feet, threat, visible);
             }
             let damage = 2 + mob.rank + u8::from(mob.kind == Knight);

@@ -34,6 +34,10 @@ pub(in crate::player::gameplay) fn view(
 
 impl Wildlife {
     pub(super) fn sleep(&mut self, layer: Layer, mut mob: Mob) {
+        if mob.care.id != 0 {
+            self.herd.push((layer, mob));
+            return;
+        }
         #[cfg(feature = "debug-tools")]
         if mob.test || self.staged {
             return;
@@ -67,6 +71,30 @@ impl Wildlife {
         if layer == Layer::Surface && self.budgets[1] == 0 {
             self.sleeping
                 .retain(|(l, m)| *l != Layer::Surface || m.kind.passive());
+        }
+        // Restore livestock first. A full wildlife roster cannot displace
+        // a managed animal, even in a heavily explored area.
+        for i in (0..self.herd.len()).rev() {
+            let (home_layer, mob) = &self.herd[i];
+            if *home_layer != layer
+                || (mob.pos.distance(feet.as_dvec2()) > radius && !self.view.excludes(mob.pixel()))
+                || fits_where(stream, mob.pos, |t| mob.kind.walks(t)) != Some(true)
+            {
+                continue;
+            }
+            if self.mobs.len() == LIMIT {
+                let index = self
+                    .mobs
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, m)| m.care.id == 0)
+                    .max_by_key(|(_, m)| m.pos.distance_squared(feet.as_dvec2()) as u64)
+                    .unwrap()
+                    .0;
+                let other = self.mobs.swap_remove(index);
+                self.sleep(layer, other);
+            }
+            self.mobs.push(self.herd.swap_remove(i).1);
         }
         for i in (0..self.sleeping.len()).rev() {
             let (home_layer, mob) = &self.sleeping[i];
@@ -154,6 +182,7 @@ impl Wildlife {
                 };
                 if kind.passive() != passive
                     || self.mobs.iter().any(|m| m.home == home)
+                    || self.herd.iter().any(|(l, m)| *l == layer && m.home == home)
                     || self
                         .sleeping
                         .iter()

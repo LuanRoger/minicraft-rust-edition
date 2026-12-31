@@ -53,6 +53,169 @@ fn press(game: &mut Game, stream: &mut Stream, player: &Player) {
 }
 
 #[test]
+fn managed_pair_crosses_zero_breeds_once_and_survives_cache_pressure() {
+    let (mut stream, mut player) = field();
+    let mut game = encounter(Cow, 24);
+    game.wild
+        .mobs
+        .push(Mob::new(Cow, 0, IVec2::NEG_X, IVec2::new(-8, 168), 5));
+    game.bag.slots[0] = Some(Stack::new(Item::Wheat, 5));
+    assert!(game.feed(&player, &stream, true));
+    assert!(game.feed(&player, &stream, true));
+    assert_eq!(game.bag.count(Item::Wheat), 4);
+    player.facing = IVec2::NEG_X;
+    assert!(game.feed(&player, &stream, true));
+    assert_eq!(game.bag.count(Item::Wheat), 3);
+    assert_eq!(game.wild.mobs.len(), 3);
+    assert_eq!(game.wild.mobs[2].care.adult, 240.);
+    assert!(game.feed(&player, &stream, true));
+    assert_eq!(game.bag.count(Item::Wheat), 3);
+    game.wild.mobs[0].hp = 2;
+    game.wild.mobs[0].shift(&stream, DVec2::new(-36., 16.));
+    let expected = game.wild.mobs[0].pixel();
+    assert!(expected.x < 0);
+    game.enter(Layer::Iron);
+    for i in 0..256 {
+        game.wild.sleep(
+            Layer::Iron,
+            Mob::new(Slime, 0, IVec2::splat(i), expected, 1),
+        );
+    }
+    assert_eq!(game.wild.herd.len(), 3);
+    assert_eq!(game.wild.sleeping.len(), 96);
+    game.farm.advance(600., false);
+    game.enter(Layer::Surface);
+    for _ in 0..LIMIT {
+        game.wild
+            .mobs
+            .push(Mob::new(Pig, 0, IVec2::ZERO, IVec2::new(96, 168), 3));
+    }
+    for _ in 0..3 {
+        game.wild.populate(&stream, IVec2::new(8, 168), 42, 0.);
+    }
+    assert!(game.wild.herd.is_empty());
+    assert_eq!(game.wild.mobs.len(), LIMIT);
+    for id in 1..=3 {
+        let mut found = game.wild.mobs.iter().filter(|m| m.care.id == id);
+        let m = found.next().unwrap();
+        assert!(found.next().is_none());
+        if id == 1 {
+            assert_eq!((m.pixel(), m.hp), (expected, 2));
+        }
+        assert!(m.care.adult <= game.farm.now && m.care.ready <= game.farm.now);
+    }
+    stream.loaded.clear();
+    game.wild.populate(&stream, IVec2::ZERO, 42, 0.);
+    assert_eq!(game.wild.herd.len(), 3);
+}
+
+#[test]
+fn gates_block_feeding_and_fleece_regrows_without_killing_sheep() {
+    let (mut stream, mut player) = field();
+    let mut game = encounter(Sheep, 34);
+    game.bag.slots[0] = Some(Stack::new(Item::Carrot, 2));
+    assert!(!game.feed(&player, &stream, true));
+    game.bag.slots[0] = Some(Stack::new(Item::Wheat, 2));
+    for kind in [Structure::Fence, Structure::Door] {
+        stream.build(IVec2::new(1, 10), Some(kind));
+        assert!(!game.feed(&player, &stream, true));
+    }
+    stream.build(IVec2::new(1, 10), Some(Structure::OpenDoor));
+    assert!(game.feed(&player, &stream, true));
+    game.bag.slots[0] = Some(Stack::new(Item::Shears, 1));
+    press(&mut game, &mut stream, &player);
+    press(&mut game, &mut stream, &player);
+    assert_eq!(game.bag.count(Item::Cloth), 2);
+    assert_eq!(game.bag.held().unwrap().uses, 31);
+    game.farm.advance(180., false);
+    press(&mut game, &mut stream, &player);
+    assert_eq!(game.bag.count(Item::Cloth), 4);
+    game.bag.slots[0] = Some(Stack::new(Item::Wheat, 2));
+    player.feet.x = -48.;
+    advance(&mut game, &mut stream, &mut player, 60);
+    assert!(game.wild.mobs[0].pos.x < 34.);
+}
+
+#[test]
+fn piglets_need_a_free_cell_and_cannot_be_bred_across_a_fence() {
+    let (mut stream, mut p) = field();
+    let mut game = encounter(Pig, 24);
+    game.wild
+        .mobs
+        .push(Mob::new(Pig, 0, IVec2::ZERO, IVec2::new(56, 168), 9));
+    game.bag.slots[0] = Some(Stack::new(Item::Potato, 4));
+    stream.build(IVec2::new(2, 10), Some(Structure::Fence));
+    assert!(game.feed(&p, &stream, true));
+    p.feet.x = 72.;
+    p.facing = IVec2::NEG_X;
+    assert!(game.feed(&p, &stream, true));
+    assert_eq!(game.wild.mobs.len(), 2);
+    game.farm.advance(61., false);
+    stream.build(IVec2::new(2, 10), Some(Structure::Floor));
+    game.feed(&p, &stream, true);
+    p.feet.x = 8.;
+    p.facing = IVec2::X;
+    for d in [IVec2::X, IVec2::Y, IVec2::NEG_Y] {
+        stream.build(IVec2::new(1, 10) + d, Some(Structure::Fence));
+    }
+    game.wild.mobs[1].pos.x = 31.;
+    game.feed(&p, &stream, true);
+    assert_eq!(game.notice, "NEED ROOM FOR YOUNG");
+    assert_eq!(game.bag.count(Item::Potato), 1);
+    stream.build(IVec2::new(1, 11), None);
+    game.feed(&p, &stream, true);
+    assert_eq!(game.wild.mobs.len(), 3);
+    assert_eq!(game.bag.count(Item::Potato), 0);
+}
+
+#[test]
+#[ignore = "release simulation benchmark"]
+fn pasture_cpu() {
+    let (mut stream, mut player) = field();
+    let mut game = Game::default();
+    for side in [-1, 1] {
+        for y in 6..=14 {
+            for x in 2..=7 {
+                let cell = IVec2::new(side * x, y);
+                if x == 2 || x == 7 || y == 6 || y == 14 {
+                    stream.build(cell, Some(Structure::Fence));
+                } else if y % 2 == 0 {
+                    let mut cow = Mob::new(Cow, 0, cell, cell * TILE + 8, y as u32);
+                    cow.care.id = game.wild.mobs.len() as u64 + 1;
+                    cow.care.anchor = cow.pixel();
+                    game.wild.mobs.push(cow);
+                }
+            }
+        }
+    }
+    assert_eq!(game.wild.mobs.len(), 24);
+    game.wild.scan = 1000.;
+    for food in [Item::Axe, Item::Wheat] {
+        game.bag.slots[0] = Some(Stack::new(food, 1));
+        let mut samples = [0.; 31];
+        for t in &mut samples {
+            let start = std::time::Instant::now();
+            advance(&mut game, &mut stream, &mut player, 180);
+            *t = start.elapsed().as_secs_f64() * 1e6 / 180.;
+            for m in &game.wild.mobs {
+                let cell = m.pixel().div_euclid(IVec2::splat(TILE));
+                assert!(
+                    (3..=6).contains(&cell.x.abs()) && (7..=13).contains(&cell.y),
+                    "{cell:?}"
+                );
+            }
+        }
+        samples.sort_by(f64::total_cmp);
+        println!(
+            "pasture_cpu,{food:?},{:.3},{:.3},mob_bytes={}",
+            samples[15],
+            samples[29],
+            size_of::<Mob>()
+        );
+    }
+}
+
+#[test]
 fn wandering_flight_pursuit_and_contact_across_signed_border() {
     let (mut stream, mut player) = field();
     let mut game = encounter(Cow, 24);

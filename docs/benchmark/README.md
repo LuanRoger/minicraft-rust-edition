@@ -1,5 +1,7 @@
 # Benchmarks
 
+- [Farming and renewable resources](farming/README.md): growth, animal ownership, native captures and performance.
+
 - [Player motion](motion/README.md): equipped tools, footsteps, animated shadow masks and native timings.
 
 - [Construction rendering and inventory](refinement/README.md): joins, terrain, shadows, larger bags, storage and native comparisons.

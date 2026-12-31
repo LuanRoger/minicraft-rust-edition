@@ -75,9 +75,9 @@ fn fragment(input: VertexOutput) -> @location(0) vec4<f32> {
     let overlay = tile.r >> 9u;
     var albedo = vec4(0.);
     if overlay != 0u {
-        albedo = textureLoad(atlas, pixel + vec2(0u,8u), overlay, 0);
+        albedo = textureLoad(atlas, pixel + vec2(0u,8u), overlay + 40u, 0);
         if albedo.a > 0. {
-            layer = 256u + overlay;
+            layer = 296u + overlay;
             flags &= ~14u;
         }
     }

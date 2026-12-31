@@ -158,6 +158,7 @@ pub enum Structure {
     BlueBed,
     Torch,
     Lantern,
+    Composter,
 }
 
 impl Structure {
@@ -166,8 +167,30 @@ impl Structure {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    Empty,
+    WheatSprout,
+    WheatLeaf,
+    WheatEar,
+    Wheat,
+    CarrotSprout,
+    CarrotLeaf,
+    Carrot,
+    PotatoSprout,
+    PotatoLeaf,
+    Potato,
+    TomatoSprout,
+    TomatoLeaf,
+    Tomato,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Feature {
+    Dry(Field),
+    Wet(Field),
+    Sapling,
+    CactusBud,
     Built(Structure),
     OnFloor(Structure),
     Plant(Plant),
@@ -235,6 +258,25 @@ pub struct Chunk {
 }
 
 impl Chunk {
+    /// Apply a cultivated feature to the owner or its one-cell margin.
+    pub fn cultivate(&mut self, x: i32, y: i32, feature: Option<Feature>) {
+        let slot = &mut self.rows[(y + 1) as usize].features[(x + 1) as usize];
+        let valid = |f| {
+            matches!(
+                f,
+                None | Some(
+                    Feature::Dry(_)
+                        | Feature::Wet(_)
+                        | Feature::Sapling
+                        | Feature::CactusBud
+                        | Feature::Plant(_)
+                )
+            )
+        };
+        assert!(valid(*slot) && valid(feature));
+        *slot = feature;
+    }
+
     /// Global tile coordinates. Neither kind of staircase can be mined.
     pub fn stair(&self, feature: Feature) -> Option<(i32, i32)> {
         match feature {
