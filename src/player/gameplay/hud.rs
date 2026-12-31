@@ -8,6 +8,7 @@ use bevy::{
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
 use image::{Rgba, RgbaImage, imageops};
+use input::Device;
 
 const INK: Rgba<u8> = Rgba([14, 21, 35, 240]);
 const EDGE: Rgba<u8> = Rgba([89, 114, 142, 255]);
@@ -24,6 +25,8 @@ pub(super) struct Art {
     hud: RgbaImage,
     digits: RgbaImage,
     keys: RgbaImage,
+    pad: RgbaImage,
+    device: Device,
     icons: Vec<RgbaImage>,
     sprites: Vec<Handle<Image>>,
 }
@@ -74,8 +77,8 @@ impl Art {
                 self.grid(out, view.bag, 23, storing, "PACK");
                 self.grid(out, chest, 193, !storing, "CHEST");
                 fill(out, 171, 8, 1, 147, EDGE);
-                self.text(out, 23, 119, "TAB SIDE", DIM);
-                self.text(out, 23, 133, "ESC CLOSE", DIM);
+                self.text(out, 23, 118, "[Switch] SIDE", DIM);
+                self.text(out, 23, 134, "[Cancel] CLOSE", DIM);
                 self.text(out, 23, 147, view.message, feedback);
                 fill(out, 12, 161, 320, 1, EDGE);
                 let held = if storing {
@@ -83,9 +86,21 @@ impl Art {
                 } else {
                     chest.held()
                 };
-                self.text(out, 12, 168, &description(held), GOLD);
-                self.text(out, 12, 184, "ENTER STACK  SPACE ONE  H HALF  T SORT", TEXT);
-                self.text(out, 12, 198, "G DEPOSIT MATCHING   V DEPOSIT ALL", DIM);
+                self.text(out, 12, 168, &description(held, self.device), GOLD);
+                self.text(
+                    out,
+                    12,
+                    184,
+                    "[Confirm] STACK  [Single] ONE  [Half] HALF  [Sort] SORT",
+                    TEXT,
+                );
+                self.text(
+                    out,
+                    12,
+                    200,
+                    "[Matching] DEPOSIT MATCHING   [Deposit] DEPOSIT ALL",
+                    DIM,
+                );
                 self.text(out, 12, 212, "DEPOSITS KEEP HOTBAR AND TOOLS", DIM);
             }
             Menu::Craft(book) => {
@@ -100,7 +115,7 @@ impl Art {
                 let category = book
                     .category
                     .map_or_else(|| "ALL".to_owned(), |c| format!("{c:?}").to_uppercase());
-                self.text(out, 129, 9, &format!("TAB  {category}"), DIM);
+                self.text(out, 129, 9, &format!("[Switch]  {category}"), DIM);
                 self.text(
                     out,
                     288,
@@ -155,12 +170,12 @@ impl Art {
                     Item::Plank => "FLOOR OR PARTS".into(),
                     Item::Torch | Item::Lantern => "LOCAL LIGHT".into(),
                     Item::Chest => "36 SLOTS".into(),
-                    Item::Hoe | Item::IronHoe => format!("SPACE TILL   {} USES", item.durability()),
-                    Item::Can => "SPACE WATER / REFILL".into(),
-                    Item::Shears => "SPACE SHEAR SHEEP".into(),
-                    Item::Rod | Item::IronRod => "SPACE CAST / REEL".into(),
-                    Item::Composter => "R MAKE FERTILIZER".into(),
-                    Item::Fertilizer => "R SPEED UP GROWTH".into(),
+                    Item::Hoe | Item::IronHoe => format!("[Use] TILL {} USES", item.durability()),
+                    Item::Can => "[Use] WATER/REFILL".into(),
+                    Item::Shears => "[Use] SHEAR SHEEP".into(),
+                    Item::Rod | Item::IronRod => "[Use] CAST / REEL".into(),
+                    Item::Composter => "[Interact] MAKE FERTILIZER".into(),
+                    Item::Fertilizer => "[Interact] SPEED UP GROWTH".into(),
                     Item::Bed | Item::BlueBed => "REST AT NIGHT".into(),
                     _ if item.food() > 0 => format!("+{} FOOD", item.food()),
                     _ if item.station() => "CRAFT STATION".into(),
@@ -176,7 +191,7 @@ impl Art {
                     _ if item.structure().is_some() => "BUILD".into(),
                     _ => "MATERIAL".into(),
                 };
-                self.text(out, 187, 45, &label, DIM);
+                self.text(out, 187, 45, world_hint(&label, self.device), DIM);
                 for (i, &(part, n)) in recipe.inputs.iter().enumerate() {
                     let y = 67 + i as u32 * 14;
                     let have = view.bag.count(part);
@@ -214,8 +229,15 @@ impl Art {
                 } else {
                     self.text(out, 156, 129, "READY", GREEN);
                 }
-                self.text(out, 12, 153, "W S RECIPE   A D QUANTITY   M MAX", DIM);
-                self.text(out, 12, 167, "ENTER CRAFT                 ESC CLOSE", TEXT);
+                self.text(
+                    out,
+                    12,
+                    153,
+                    "[Up] [Down] RECIPE   [Left] [Right] QUANTITY   [Maximum] MAX",
+                    DIM,
+                );
+                self.text(out, 12, 169, "[Confirm] CRAFT", TEXT);
+                self.text(out, 236, 169, "[Cancel] CLOSE", TEXT);
             }
         }
     }
@@ -234,7 +256,44 @@ impl Art {
         ivec2(bits as i32, (bits >> 32) as i32)
     }
 
+    // Measurement and drawing use the same advances. Only changed panels run this.
+    fn layout(&self, mut text: &str, mut emit: impl FnMut(u32, &str, Option<u32>)) -> u32 {
+        let mut x = 0;
+        while let Some((before, rest)) = text.split_once('[') {
+            emit(x, before, None);
+            x += before.len() as u32 * 8;
+            let (tag, after) = rest.split_once(']').unwrap();
+            let (label, column) = input::prompt(tag);
+            if self.device == Device::Keyboard {
+                emit(x, label, None);
+                x += label.len() as u32 * 8;
+            } else {
+                emit(x, "", Some(column));
+                x += 16;
+            }
+            text = after;
+        }
+        emit(x, text, None);
+        x + text.len() as u32 * 8
+    }
+
     fn text(&self, out: &mut RgbaImage, x: u32, y: u32, text: &str, tint: Rgba<u8>) {
+        self.layout(text, |offset, letters, glyph| {
+            if let Some(column) = glyph {
+                let row = u32::from(self.device == Device::PlayStation);
+                blit(
+                    out,
+                    &self.pad,
+                    (x + offset, y - 4),
+                    (column * 16, row * 16, 16, 16),
+                );
+            } else {
+                self.letters(out, x + offset, y, letters, tint);
+            }
+        });
+    }
+
+    fn letters(&self, out: &mut RgbaImage, x: u32, y: u32, text: &str, tint: Rgba<u8>) {
         const CHARS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,!?'\"-+=/\\%()<>:";
         for (i, c) in text.chars().enumerate() {
             if c == ' ' {
@@ -355,7 +414,18 @@ impl Art {
     }
 }
 
-fn description(held: Option<Stack>) -> String {
+// In menus the face buttons perform transactions, so describe the item's world use.
+fn world_hint(label: &str, device: Device) -> &str {
+    if device == Device::Keyboard {
+        return label;
+    }
+    label
+        .strip_prefix("[Use] ")
+        .or_else(|| label.strip_prefix("[Interact] "))
+        .unwrap_or(label)
+}
+
+fn description(held: Option<Stack>, device: Device) -> String {
     let Some(s) = held else { return "EMPTY".into() };
     let item = s.item;
     let name = item.name();
@@ -387,10 +457,13 @@ fn description(held: Option<Stack>) -> String {
         );
     }
     let hint = match item {
-        Item::Seeds | Item::Acorn | Item::Cactus | Item::Flower => "R PLANT".into(),
-        Item::Fertilizer => "R FERTILIZE".into(),
-        Item::Wheat => "R FEED".into(),
-        Item::Carrot | Item::Potato | Item::Tomato => "R PLANT / SPACE EAT".into(),
+        Item::Carrot | Item::Potato | Item::Tomato if device != Device::Keyboard => {
+            "PLANT OR EAT".into()
+        }
+        Item::Seeds | Item::Acorn | Item::Cactus | Item::Flower => "[Interact] PLANT".into(),
+        Item::Fertilizer => "[Interact] FERTILIZE".into(),
+        Item::Wheat => "[Interact] FEED".into(),
+        Item::Carrot | Item::Potato | Item::Tomato => "[Interact] PLANT/[Use] EAT".into(),
         _ if item.food() > 0 => format!("EAT +{} FOOD", item.food()),
         Item::Bed | Item::BlueBed => "BED / REST".into(),
         Item::Chest => "36 SLOTS".into(),
@@ -400,7 +473,12 @@ fn description(held: Option<Stack>) -> String {
         _ if item.structure().is_some() => "BUILD".into(),
         _ => "MATERIAL".into(),
     };
-    format!("{name} {}/{}  {hint}", s.count, item.limit())
+    format!(
+        "{name} {}/{}  {}",
+        s.count,
+        item.limit(),
+        world_hint(&hint, device)
+    )
 }
 
 fn fill(out: &mut RgbaImage, x: u32, y: u32, w: u32, h: u32, color: Rgba<u8>) {
@@ -429,6 +507,59 @@ fn panel(out: &mut RgbaImage, x: u32, y: u32, w: u32, h: u32) {
     fill(out, x + 2, y, w - 4, h, INK);
     fill(out, x, y + 2, w, h - 4, INK);
     fill(out, x + 2, y, w - 4, 1, EDGE);
+}
+
+#[test]
+fn device_prompts_select_the_supplied_sprite_and_advance_one_cell() {
+    let mut art = Art {
+        font: art!("gui/font"),
+        pad: art!("gui/gamepad/atlas"),
+        device: Device::Keyboard,
+        hud: default(),
+        digits: default(),
+        keys: default(),
+        icons: default(),
+        sprites: default(),
+    };
+    assert_eq!(art.pad.dimensions(), (304, 32));
+    assert_eq!(
+        art.layout(Game::INTRO, |_, _, _| {}),
+        8 * "WASD MOVE  SPACE USE  C CRAFT".len() as u32
+    );
+    for (device, tag, icon) in [
+        (Device::Xbox, "[Interact]", art!("gui/gamepad/xbox/south")),
+        (
+            Device::PlayStation,
+            "[Use]",
+            art!("gui/gamepad/playstation/right_trigger"),
+        ),
+        (
+            Device::PlayStation,
+            "[Single]",
+            art!("gui/gamepad/playstation/west"),
+        ),
+        (
+            Device::Xbox,
+            "[Switch]",
+            art!("gui/gamepad/xbox/right_bumper"),
+        ),
+        (Device::Xbox, "[Maximum]", art!("gui/gamepad/xbox/north")),
+        (
+            Device::PlayStation,
+            "[Cancel]",
+            art!("gui/gamepad/playstation/east"),
+        ),
+    ] {
+        art.device = device;
+        let mut out = RgbaImage::new(16, 16);
+        assert_eq!(art.layout(tag, |_, _, _| {}), 16);
+        art.text(&mut out, 0, 4, tag, DIM);
+        assert!(
+            out.pixels()
+                .zip(icon.pixels())
+                .all(|(a, b)| a == b || a[3] == 0 && b[3] == 0)
+        );
+    }
 }
 
 #[test]
@@ -501,6 +632,8 @@ pub(super) fn setup(
         hud: art!("gui/hud"),
         digits: art!("gui/inventory_counter"),
         keys: art!("gui/osk"),
+        pad: art!("gui/gamepad/atlas"),
+        device: default(),
         icons,
         sprites,
     });
@@ -527,6 +660,7 @@ pub(super) fn setup(
 
 pub(super) fn pointer(
     mut game: ResMut<Game>,
+    controls: Res<Controls>,
     mouse: Res<ButtonInput<MouseButton>>,
     nodes: Query<(&Panel, &RelativeCursorPosition)>,
     #[cfg(feature = "debug-tools")] input: Res<bevy_egui::input::EguiWantsInput>,
@@ -535,7 +669,11 @@ pub(super) fn pointer(
     if input.wants_any_pointer_input() {
         return;
     }
-    if !game.enabled || game.dead() || game.menu.is_some() || !mouse.just_pressed(MouseButton::Left)
+    if controls.paused
+        || !game.enabled
+        || game.dead()
+        || game.menu.is_some()
+        || !mouse.just_pressed(MouseButton::Left)
     {
         return;
     }
@@ -570,6 +708,8 @@ pub(super) fn pointer(
 
 #[derive(PartialEq)]
 pub(super) struct View {
+    device: Device,
+    paused: bool,
     armor: Option<Stack>,
     menu: Option<Menu>,
     chest: Option<items::Chest>,
@@ -603,13 +743,15 @@ fn bearing(offset: IVec2) -> &'static str {
 pub(super) fn draw(
     game: Res<Game>,
     (player, stream): (Single<&Player>, Res<Stream>),
-    art: Res<Art>,
+    (mut art, controls): (ResMut<Art>, Res<Controls>),
     grid: crate::rendering::presentation::Grid,
     mut last: Local<Option<View>>,
     mut images: ResMut<Assets<Image>>,
     mut nodes: Query<(&Panel, &mut Node, &ImageNode)>,
 ) {
-    let message = if game.menu.is_some() || game.dead() {
+    let message = if controls.paused {
+        "PAUSED   [Pause] RESUME"
+    } else if game.menu.is_some() || game.dead() || game.bag.open {
         game.notice
     } else if game.stats.exhausted {
         "EXHAUSTED"
@@ -618,16 +760,16 @@ pub(super) fn draw(
         .held()
         .is_some_and(|s| s.item == Item::Can && s.uses == 0)
     {
-        "SPACE REFILL AT WATER"
+        "[Use] REFILL AT WATER"
     } else if !game.notice.is_empty() {
         game.notice
     } else if game.bag.held().is_some_and(|s| s.item.armor()) {
-        "SPACE WEAR  U REMOVE"
+        "[Use] WEAR  [Unequip] REMOVE"
     } else if let Some(stairs) = game.stairs {
         if stairs == Feature::StairsUp {
-            "F  CLIMB UP"
+            "[Travel]  CLIMB UP"
         } else {
-            "F  DESCEND"
+            "[Travel]  DESCEND"
         }
     } else if game.stats.hunger < 10. {
         "HUNGRY"
@@ -636,12 +778,14 @@ pub(super) fn draw(
         .held()
         .is_some_and(|s| s.item.tool() && s.uses == 0)
     {
-        "SPACE TO REPAIR"
+        "[Use] TO REPAIR"
     } else {
         game.hint
     };
     let (size, scale) = grid.screen();
     let view = View {
+        device: controls.device,
+        paused: controls.paused,
         armor: game.armor,
         menu: game.menu,
         seen: game.seen,
@@ -661,6 +805,9 @@ pub(super) fn draw(
     if last.as_ref() == Some(&view) {
         return;
     }
+    if art.device != view.device {
+        art.device = view.device;
+    }
     let scale = (view.size.x / 480).min(view.size.y / 270).max(1);
     let logical = view.size / scale;
     let unit = |v: u32| px((v * scale) as f32 / view.scale);
@@ -668,6 +815,8 @@ pub(super) fn draw(
     for (kind, mut node, image) in &mut nodes {
         if last.as_ref().is_some_and(|old| {
             old.enabled == view.enabled
+                && old.device == view.device
+                && old.paused == view.paused
                 && old.menu == view.menu
                 && old.size == view.size
                 && old.scale == view.scale
@@ -693,14 +842,20 @@ pub(super) fn draw(
             continue;
         }
         let (w, h) = kind.size();
-        let visible = match kind {
-            Panel::Pack => bag.open,
-            Panel::Menu => view.menu.is_some(),
-            Panel::Belt => !bag.open && game.menu.is_none(),
-            Panel::Message => {
-                game.menu.is_none() && !message.is_empty() && (!bag.open || message != Game::INTRO)
+        let visible = if controls.paused {
+            matches!(kind, Panel::Message)
+        } else {
+            match kind {
+                Panel::Pack => bag.open,
+                Panel::Menu => view.menu.is_some(),
+                Panel::Belt => !bag.open && game.menu.is_none(),
+                Panel::Message => {
+                    game.menu.is_none()
+                        && !message.is_empty()
+                        && (!bag.open || message != Game::INTRO)
+                }
+                Panel::Status => view.menu.is_none() && !bag.open,
             }
-            Panel::Status => view.menu.is_none() && !bag.open,
         };
         if !view.enabled || !visible {
             node.display = Display::None;
@@ -713,6 +868,7 @@ pub(super) fn draw(
             Panel::Status => (7, 7),
             Panel::Belt => (center, bottom),
             Panel::Pack | Panel::Menu => (center, logical.y.saturating_sub(h) / 2),
+            Panel::Message if view.paused => (center, logical.y.saturating_sub(h) / 2),
             Panel::Message => (
                 center,
                 if bag.open {
@@ -778,11 +934,11 @@ pub(super) fn draw(
                     };
                     art.text(&mut out, 134, 15, &detail, DIM);
                 } else {
-                    art.text(&mut out, 134, 15, "E BAG", DIM);
+                    art.text(&mut out, 134, 15, "[Bag] BAG", DIM);
                 }
             }
             Panel::Message => {
-                let start = (w - message.len() as u32 * 8) / 2;
+                let start = (w - art.layout(message, |_, _, _| {})) / 2;
                 panel(&mut out, start - 6, 0, w - 2 * start + 12, h);
                 art.text(&mut out, start, 5, message, GOLD);
             }
@@ -790,7 +946,11 @@ pub(super) fn draw(
                 panel(&mut out, 0, 0, w, h);
                 fill(&mut out, 2, 1, w - 4, h - 2, Rgba([14, 21, 35, 252]));
                 art.text(&mut out, 12, 9, "INVENTORY", TEXT);
-                art.text(&mut out, 96, 9, "E EXIT", DIM);
+                if view.device == Device::Keyboard {
+                    art.text(&mut out, 96, 9, "[Bag] EXIT", DIM);
+                } else if bag.moving.is_none() {
+                    art.text(&mut out, 90, 9, "[Confirm] PICK [Cancel] EXIT", DIM);
+                }
                 let used = bag.slots.iter().flatten().count();
                 art.text(&mut out, 214, 9, &format!("{used:2}/24"), DIM);
                 let feet = player.feet.round().as_ivec2();
@@ -806,19 +966,48 @@ pub(super) fn draw(
                 for i in 0..items::SLOTS {
                     art.slot(&mut out, kind.slot(i), bag, i);
                 }
-                art.text(&mut out, 12, 145, &description(bag.held()), GOLD);
+                art.text(
+                    &mut out,
+                    12,
+                    145,
+                    &description(bag.held(), view.device),
+                    GOLD,
+                );
                 fill(&mut out, 12, 158, 244, 1, EDGE);
                 if bag.moving.is_some() {
-                    art.text(&mut out, 12, 166, "M PLACE    ESC CANCEL", GOLD);
+                    art.text(
+                        &mut out,
+                        12,
+                        166,
+                        "[MoveItem] PLACE    [Cancel] CANCEL",
+                        GOLD,
+                    );
                 } else {
-                    art.text(&mut out, 12, 166, "M MOVE  Q DROP  H HALF  T SORT", DIM);
-                    blit(&mut out, &art.keys, (12, 183), (10, 22, 28, 4));
+                    if view.device == Device::Keyboard {
+                        art.text(
+                            &mut out,
+                            12,
+                            166,
+                            "[MoveItem] MOVE  [DropItem] DROP  [Half] HALF  [Sort] SORT",
+                            DIM,
+                        );
+                        blit(&mut out, &art.keys, (12, 183), (10, 22, 28, 4));
+                    } else {
+                        art.text(
+                            &mut out,
+                            12,
+                            166,
+                            "[MoveItem] MOVE [DropItem] DROP [Half] HALF [Sort] SORT",
+                            DIM,
+                        );
+                        art.text(&mut out, 12, 182, "[Use]", DIM);
+                    }
                     if let Some(s) = view.armor {
                         art.text(
                             &mut out,
                             46,
                             181,
-                            &format!("USE  U {} {}", s.item.name(), s.uses),
+                            &format!("USE  [Unequip] {} {}", s.item.name(), s.uses),
                             GOLD,
                         );
                     } else {

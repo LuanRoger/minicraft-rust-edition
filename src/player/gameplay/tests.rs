@@ -91,18 +91,24 @@ fn batches_use_post_consumption_capacity_and_never_partially_commit() {
 }
 
 #[test]
-fn keyboard_max_crafts_a_batch_that_frees_its_own_slot() {
-    use KeyCode::*;
+fn max_crafts_a_batch_that_frees_its_own_slot() {
     let (mut stream, player) = fixture();
     let mut game = Game::default();
     game.bag.slots.fill(Some(Stack::new(Item::Stone, 9)));
     game.bag.slots[0] = Some(Stack::new(Item::Wood, 2));
     let before = game.bag;
-    for key in [KeyC, ArrowRight, ArrowLeft, Enter, KeyM, Enter] {
+    for key in [
+        Action::Craft,
+        Action::Right,
+        Action::Left,
+        Action::Confirm,
+        Action::Maximum,
+        Action::Confirm,
+    ] {
         let mut keys = ButtonInput::default();
         keys.press(key);
         assert!(game.interact(&keys, &player, &mut stream, &mut default(), &mut default()));
-        if key == KeyM {
+        if key == Action::Maximum {
             assert_eq!(game.bag, before);
             let Some(Menu::Craft(book)) = game.menu else {
                 panic!("expected recipe list")
@@ -172,24 +178,24 @@ fn developer_input_blocks_menu_and_menu_consumes_harvest_and_drop() {
             blocked: true,
             ..default()
         })
-        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<Buttons>()
         .init_resource::<Weather>()
         .init_resource::<WorldClock>()
         .insert_resource(time)
         .add_systems(Update, play);
     app.world_mut()
-        .resource_mut::<ButtonInput<KeyCode>>()
-        .press(KeyCode::KeyC);
+        .resource_mut::<Buttons>()
+        .press(Action::Craft);
     app.update();
     assert!(app.world().resource::<Game>().menu.is_none());
     app.world_mut().resource_mut::<Game>().blocked = false;
     app.update();
     assert!(app.world().resource::<Game>().menu.is_some());
-    let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+    let mut keys = app.world_mut().resource_mut::<Buttons>();
     keys.reset_all();
-    keys.press(KeyCode::Space);
-    keys.press(KeyCode::KeyQ);
-    keys.press(KeyCode::Tab);
+    keys.press(Action::Use);
+    keys.press(Action::Drop);
+    keys.press(Action::Switch);
     app.update();
     let game = app.world().resource::<Game>();
     assert_eq!(game.bag, Bag::default());
@@ -237,7 +243,7 @@ fn sleeping_at_night_advances_front_and_vitals_once() {
     player.facing = IVec2::NEG_Y;
     player.feet = ((cell + IVec2::Y) * 16 + 8).as_dvec2();
     let mut keys = ButtonInput::default();
-    keys.press(KeyCode::KeyR);
+    keys.press(Action::Interact);
     let mut weather = Weather::default();
     let mut clock = WorldClock::default();
     clock.seek(12.);
@@ -286,8 +292,8 @@ fn maximum_matches_exhaustive_transactions_with_fragmented_stacks() {
 
 #[test]
 fn large_batches_and_protected_deposits_conserve_stacks() {
+    use Action::{Deposit, Half, Matching, Sort};
     use Item::*;
-    use KeyCode::*;
     let mut game = Game::default();
     game.bag.slots.fill(Some(Stack::new(Wood, 99)));
     assert_eq!(game.bag.count(Wood), 2376);
@@ -310,18 +316,18 @@ fn large_batches_and_protected_deposits_conserve_stacks() {
     game.bag.slots[7] = Some(Stack::new(Stone, 30));
     game.bag.slots[8] = Some(Stack::new(Axe, 1));
     game.bag.selected = 6;
-    for key in [KeyH, KeyT, KeyG, KeyV] {
+    for key in [Half, Sort, Matching, Deposit] {
         let mut keys = ButtonInput::default();
         keys.press(key);
         game.interact(&keys, &player, &mut stream, &mut default(), &mut default());
         let chest = game.storage().unwrap();
         assert_eq!(game.bag.count(Wood) + chest.count(Wood), 791);
         assert_eq!(game.bag.count(Axe), 1);
-        assert_eq!(game.bag.count(Stone), if key == KeyV { 0 } else { 30 });
-        if key == KeyH {
+        assert_eq!(game.bag.count(Stone), if key == Deposit { 0 } else { 30 });
+        if key == Half {
             assert_eq!(game.bag.held().unwrap().count, 50);
         }
-        if key == KeyG {
+        if key == Matching {
             assert_eq!(chest.slots[35].unwrap().count, 99);
         }
     }
@@ -376,7 +382,7 @@ fn fence_requires_clear_ground_and_recovery_space() {
     assert!(!passable(stream.tile(ground).unwrap()));
     game.bag.slots.fill(Some(Stack::new(Item::Stone, 9)));
     let mut keys = ButtonInput::default();
-    keys.press(KeyCode::KeyX);
+    keys.press(Action::Remove);
     game.interact(&keys, &player, &mut stream, &mut default(), &mut default());
     assert_eq!(game.notice, "BAG FULL");
     assert_eq!(
@@ -387,7 +393,7 @@ fn fence_requires_clear_ground_and_recovery_space() {
 
 #[test]
 fn village_chests_store_items_but_cannot_be_recovered() {
-    use KeyCode::*;
+    use Action::{Cancel, Confirm, Interact, Remove};
     let mut stream = Stream::default();
     let cell = (-2..=2)
         .flat_map(|y| (-2..=2).map(move |x| IVec2::new(x, y)))
@@ -406,7 +412,7 @@ fn village_chests_store_items_but_cannot_be_recovered() {
         ..default()
     };
     let mut game = Game::default();
-    for key in [KeyX, KeyR, Enter, Escape, KeyR] {
+    for key in [Remove, Interact, Confirm, Cancel, Interact] {
         let mut keys = ButtonInput::default();
         keys.press(key);
         game.interact(&keys, &player, &mut stream, &mut default(), &mut default());
@@ -418,7 +424,7 @@ fn village_chests_store_items_but_cannot_be_recovered() {
 
 #[test]
 fn build_open_store_travel_and_recover_floor() {
-    use KeyCode::*;
+    use Action::{Cancel, Confirm, Interact, Remove, Switch};
     let (mut stream, mut player) = fixture();
     let cell = (1..60)
         .map(|x| IVec2::new(x, 2))
@@ -443,13 +449,13 @@ fn build_open_store_travel_and_recover_floor() {
     game.bag.selected = 3;
     for item in [Item::Plank, Item::Door] {
         game.bag.slots[3] = Some(Stack::new(item, 1));
-        press(&mut game, &mut stream, Space);
+        press(&mut game, &mut stream, Action::Use);
         assert!(game.bag.held().is_none());
     }
     assert!(!passable(stream.tile(cell).unwrap()));
-    press(&mut game, &mut stream, KeyR);
+    press(&mut game, &mut stream, Interact);
     assert!(passable(stream.tile(cell).unwrap()));
-    press(&mut game, &mut stream, KeyX);
+    press(&mut game, &mut stream, Remove);
     assert_eq!(game.bag.count(Item::Door), 1);
     assert_eq!(
         stream.tile(cell).unwrap().feature,
@@ -457,19 +463,19 @@ fn build_open_store_travel_and_recover_floor() {
     );
     game.bag.selected = 4;
     game.bag.slots[4] = Some(Stack::new(Item::Chest, 2));
-    press(&mut game, &mut stream, Space);
-    press(&mut game, &mut stream, Space);
+    press(&mut game, &mut stream, Action::Use);
+    press(&mut game, &mut stream, Action::Use);
     assert_eq!(game.bag.count(Item::Chest), 1);
-    press(&mut game, &mut stream, KeyR);
+    press(&mut game, &mut stream, Interact);
     game.bag.selected = 0;
-    press(&mut game, &mut stream, Enter);
+    press(&mut game, &mut stream, Confirm);
     assert_eq!(game.storage().unwrap().count(Item::Axe), 1);
     game.enter(Layer::Iron);
     assert!(game.menu.is_none());
     game.enter(Layer::Surface);
-    press(&mut game, &mut stream, KeyX);
+    press(&mut game, &mut stream, Remove);
     assert_eq!(game.notice, "EMPTY CHEST FIRST");
-    for key in [KeyR, Tab, Enter, Escape, KeyX, KeyX, KeyX] {
+    for key in [Interact, Switch, Confirm, Cancel, Remove, Remove, Remove] {
         press(&mut game, &mut stream, key);
     }
     assert_eq!(game.bag.count(Item::Axe), 1);
@@ -558,7 +564,7 @@ fn cooldown_wrong_tool_and_full_drop_budget_cannot_duplicate_a_harvest() {
         ..default()
     };
     let mut keys = ButtonInput::default();
-    keys.press(KeyCode::Space);
+    keys.press(Action::Use);
     game.bag.selected = 1;
     game.act(&keys, &mut stream, &player);
     assert_eq!(game.notice, "NEED AXE");
@@ -606,19 +612,19 @@ fn worn_tools_need_a_deliberate_repair_and_drop_with_remaining_uses() {
     };
     game.bag.slots[0].as_mut().unwrap().uses = 1;
     let mut keys = ButtonInput::default();
-    keys.press(KeyCode::Space);
+    keys.press(Action::Use);
     game.act(&keys, &mut stream, &player);
     keys.clear();
     game.cooldown = 0.;
     game.act(&keys, &mut stream, &player);
     assert_eq!(game.bag.held().unwrap().uses, 0);
     keys.reset_all();
-    keys.press(KeyCode::Space);
+    keys.press(Action::Use);
     game.act(&keys, &mut stream, &player);
     assert_eq!(game.bag.held().unwrap().uses, DURABILITY);
     assert_eq!(game.stats.stamina, 58.);
     keys.reset_all();
-    keys.press(KeyCode::KeyQ);
+    keys.press(Action::Drop);
     game.act(&keys, &mut stream, &player);
     assert!(game.bag.held().is_none());
     let pos = game.drops[0].pos;
@@ -712,7 +718,7 @@ fn lava_hurts_on_contact_then_respects_injury_cooldown() {
     app.world_mut().spawn(player);
     app.insert_resource(stream)
         .insert_resource(time)
-        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<Buttons>()
         .init_resource::<Game>()
         .init_resource::<Weather>()
         .init_resource::<WorldClock>()
@@ -735,15 +741,13 @@ fn interrupted_work_and_death_reset_progress_and_keep_the_bag() {
     time.advance_by(Duration::from_secs_f32(0.1));
     app.insert_resource(stream)
         .insert_resource(time)
-        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<Buttons>()
         .init_resource::<WorldConfig>()
         .init_resource::<Weather>()
         .init_resource::<WorldClock>()
         .init_resource::<Game>()
         .add_systems(Update, play);
-    app.world_mut()
-        .resource_mut::<ButtonInput<KeyCode>>()
-        .press(KeyCode::Space);
+    app.world_mut().resource_mut::<Buttons>().press(Action::Use);
     app.update();
     assert_eq!(app.world().resource::<Game>().hits, 1);
     app.world_mut().get_mut::<Player>(entity).unwrap().facing = IVec2::Y;

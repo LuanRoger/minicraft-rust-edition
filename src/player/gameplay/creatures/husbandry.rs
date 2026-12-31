@@ -114,7 +114,7 @@ impl Game {
         } else {
             None
         };
-        self.hint = unavailable.unwrap_or("R FEED");
+        self.hint = unavailable.unwrap_or("[Interact] FEED");
         if !pressed || unavailable.is_some() {
             return true;
         }

@@ -263,11 +263,11 @@ impl<const N: usize> Inventory<N> {
         self.slots[self.selected]
     }
 
-    pub(super) fn organize(&mut self, keys: &ButtonInput<KeyCode>, start: usize) {
+    pub(super) fn organize(&mut self, keys: &Buttons, start: usize) {
         if self.moving.is_some() {
             return;
         }
-        if keys.just_pressed(KeyCode::KeyH) {
+        if keys.just_pressed(Action::Half) {
             if let Some(mut stack) = self.held().filter(|s| s.count > 1)
                 && let Some(i) = self.slots.iter().position(Option::is_none)
             {
@@ -275,7 +275,7 @@ impl<const N: usize> Inventory<N> {
                 self.slots[self.selected].as_mut().unwrap().count -= stack.count;
                 self.slots[i] = Some(stack);
             }
-        } else if keys.just_pressed(KeyCode::KeyT) {
+        } else if keys.just_pressed(Action::Sort) {
             let slots = &mut self.slots[start..];
             slots.sort_by_key(|s| s.map_or(u8::MAX, |s| s.item as u8));
             let mut used = 0;
@@ -349,44 +349,53 @@ impl<const N: usize> Inventory<N> {
         Some(stack)
     }
 
-    pub(in crate::player) fn navigate(&mut self, keys: &ButtonInput<KeyCode>) {
-        use KeyCode::*;
-        let pressed = |a, b| keys.just_pressed(a) || keys.just_pressed(b);
-        if self.moving.is_some() && keys.just_pressed(Escape) {
+    pub(in crate::player) fn navigate(&mut self, keys: &Buttons) {
+        if self.moving.is_some() && keys.just_pressed(Action::Cancel) {
             self.moving = None;
             return;
         }
-        if pressed(KeyE, Tab) || (self.open && keys.just_pressed(Escape)) {
+        if keys.just_pressed(Action::Bag) || (self.open && keys.just_pressed(Action::Cancel)) {
             self.open = !self.open;
             self.moving = None;
             return;
         }
-        for (i, key) in [Digit1, Digit2, Digit3, Digit4, Digit5, Digit6]
-            .iter()
-            .enumerate()
-        {
-            if keys.just_pressed(*key) {
+        for i in 0..6 {
+            if keys.just_pressed(Action::Slot(i)) {
                 self.selected = i;
             }
         }
         if !self.open {
+            if keys.just_pressed(Action::Next) {
+                self.selected = if self.selected >= 5 {
+                    0
+                } else {
+                    self.selected + 1
+                };
+            } else if keys.just_pressed(Action::Previous) {
+                self.selected = if (1..6).contains(&self.selected) {
+                    self.selected - 1
+                } else {
+                    5
+                };
+            }
             return;
         }
         self.select(keys);
         self.organize(keys, 6);
-        if keys.just_pressed(KeyM) || (self.moving.is_some() && keys.just_pressed(Enter)) {
+        if keys.just_pressed(Action::MoveItem)
+            || (self.moving.is_some() && keys.just_pressed(Action::Confirm))
+        {
             self.move_item();
-        } else if keys.just_pressed(Enter) {
+        } else if keys.just_pressed(Action::Confirm) {
             self.open = false;
         }
     }
 
-    pub(super) fn select(&mut self, keys: &ButtonInput<KeyCode>) {
-        use KeyCode::*;
-        let dx = i32::from(keys.any_just_pressed([KeyD, ArrowRight]))
-            - i32::from(keys.any_just_pressed([KeyA, ArrowLeft]));
-        let dy = i32::from(keys.any_just_pressed([KeyS, ArrowDown]))
-            - i32::from(keys.any_just_pressed([KeyW, ArrowUp]));
+    pub(super) fn select(&mut self, keys: &Buttons) {
+        let dx = i32::from(keys.just_pressed(Action::Right))
+            - i32::from(keys.just_pressed(Action::Left));
+        let dy =
+            i32::from(keys.just_pressed(Action::Down)) - i32::from(keys.just_pressed(Action::Up));
         let col = (self.selected as i32 % 6 + dx).rem_euclid(6);
         let row = (self.selected as i32 / 6 + dy).rem_euclid(N as i32 / 6);
         self.selected = (row * 6 + col) as usize;
@@ -399,7 +408,6 @@ mod tests {
 
     #[test]
     fn cancelling_a_move_never_removes_the_source_and_swaps_are_atomic() {
-        use KeyCode::*;
         let mut bag = Bag::default();
         let original = bag.slots;
         let press = |bag: &mut Bag, key| {
@@ -407,12 +415,18 @@ mod tests {
             keys.press(key);
             bag.navigate(&keys);
         };
-        for key in [KeyE, KeyM, ArrowLeft, Escape] {
+        for key in [Action::Bag, Action::MoveItem, Action::Left, Action::Cancel] {
             press(&mut bag, key);
         }
         assert!(bag.open && bag.moving.is_none());
         assert_eq!(bag.slots, original);
-        for key in [Digit1, KeyM, ArrowRight, Enter, Enter] {
+        for key in [
+            Action::Slot(0),
+            Action::MoveItem,
+            Action::Right,
+            Action::Confirm,
+            Action::Confirm,
+        ] {
             press(&mut bag, key);
         }
         assert!(!bag.open && bag.moving.is_none());

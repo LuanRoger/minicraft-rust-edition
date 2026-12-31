@@ -69,9 +69,9 @@ impl Game {
                     Structure::Chest | Structure::Bed | Structure::BlueBed | Structure::Door
                 )
             {
-                "PLACED  R USE  X REMOVE"
+                "PLACED  [Interact] USE  [Remove] REMOVE"
             } else {
-                "PLACED  X REMOVE"
+                "PLACED  [Remove] REMOVE"
             },
         );
     }
@@ -126,9 +126,8 @@ impl Game {
         }
     }
 
-    fn navigate(&mut self, menu: Menu, keys: &ButtonInput<KeyCode>, cell: IVec2) {
-        use KeyCode::*;
-        if keys.any_just_pressed([Escape, KeyC, KeyE, KeyR]) {
+    fn navigate(&mut self, menu: Menu, keys: &Buttons, cell: IVec2) {
+        if keys.any_just_pressed([Action::Cancel, Action::Bag]) {
             self.menu = None;
             self.notice = "";
             return;
@@ -140,7 +139,7 @@ impl Game {
                 if before != book {
                     self.notice = "";
                 }
-                if keys.just_pressed(Enter) {
+                if keys.just_pressed(Action::Confirm) {
                     match book.current().craft(self.bag, book.times, self.seen) {
                         Ok(next) => {
                             self.bag = next;
@@ -160,7 +159,7 @@ impl Game {
                 self.menu = Some(Menu::Craft(book));
             }
             Menu::Storage { cell, mut storing } => {
-                if keys.just_pressed(Tab) {
+                if keys.just_pressed(Action::Switch) {
                     storing = !storing;
                     self.menu = Some(Menu::Storage { cell, storing });
                 }
@@ -172,12 +171,12 @@ impl Game {
                     chest.select(keys);
                     chest.organize(keys, 0);
                 }
-                if keys.any_just_pressed([KeyG, KeyV]) {
+                if keys.any_just_pressed([Action::Matching, Action::Deposit]) {
                     let mut moved = false;
                     for slot in &mut self.bag.slots[6..] {
                         let Some(stack) = slot else { continue };
                         if stack.item.tool()
-                            || (keys.just_pressed(KeyG) && chest.count(stack.item) == 0)
+                            || (keys.just_pressed(Action::Matching) && chest.count(stack.item) == 0)
                         {
                             continue;
                         }
@@ -189,8 +188,8 @@ impl Game {
                         }
                     }
                     self.say(if moved { "MOVED" } else { "NOTHING MOVED" });
-                } else if keys.any_just_pressed([Enter, Space]) {
-                    let single = keys.just_pressed(Space);
+                } else if keys.any_just_pressed([Action::Confirm, Action::Single]) {
+                    let single = keys.just_pressed(Action::Single);
                     let result = if storing {
                         self.bag.transfer(chest, single)
                     } else {
@@ -210,13 +209,12 @@ impl Game {
 
     pub(super) fn interact(
         &mut self,
-        keys: &ButtonInput<KeyCode>,
+        keys: &Buttons,
         player: &Player,
         stream: &mut Stream,
         clock: &mut WorldClock,
         weather: &mut Weather,
     ) -> bool {
-        use KeyCode::*;
         self.discover();
         let cell = Self::facing(player);
         if let Some(menu) = self.menu {
@@ -227,11 +225,11 @@ impl Game {
             return false;
         }
         let tile = stream.tile(cell);
-        if !keys.just_pressed(KeyC) && self.farm_interact(keys, player, stream) {
+        if !keys.just_pressed(Action::Craft) && self.farm_interact(keys, player, stream) {
             return true;
         }
         let ruin_chest = tile.is_some_and(|t| t.feature == Some(Feature::Chest));
-        let station = if keys.just_pressed(KeyC) {
+        let station = if keys.just_pressed(Action::Craft) {
             None
         } else if let Some(kind) = tile
             .and_then(Tile::structure)
@@ -245,20 +243,20 @@ impl Game {
                         .held()
                         .is_some_and(|s| s.item.structure().is_some()) =>
                 {
-                    "SPACE PLACE   X LIFT FLOOR"
+                    "[Use] PLACE   [Remove] LIFT FLOOR"
                 }
-                Structure::Door | Structure::OpenDoor => "R DOOR   X REMOVE",
-                Structure::Bed | Structure::BlueBed => "R REST   X REMOVE",
-                Structure::Chest if ruin_chest => "R OPEN CHEST",
-                Structure::Chest => "R OPEN CHEST   X REMOVE",
-                _ if item.station() => "R CRAFT   X REMOVE",
-                _ => "X REMOVE",
+                Structure::Door | Structure::OpenDoor => "[Interact] DOOR   [Remove] REMOVE",
+                Structure::Bed | Structure::BlueBed => "[Interact] REST   [Remove] REMOVE",
+                Structure::Chest if ruin_chest => "[Interact] OPEN CHEST",
+                Structure::Chest => "[Interact] OPEN CHEST   [Remove] REMOVE",
+                _ if item.station() => "[Interact] CRAFT   [Remove] REMOVE",
+                _ => "[Remove] REMOVE",
             };
-            if !ruin_chest && keys.just_pressed(KeyX) {
+            if !ruin_chest && keys.just_pressed(Action::Remove) {
                 self.remove(stream, cell, kind);
                 return true;
             }
-            if !keys.just_pressed(KeyR) {
+            if !keys.just_pressed(Action::Interact) {
                 return false;
             }
             match kind {
@@ -299,7 +297,7 @@ impl Game {
                 .held()
                 .is_some_and(|s| s.item.structure().is_some())
             {
-                self.hint = "ARROWS AIM   SPACE PLACE";
+                self.hint = "[Aim] AIM   [Use] PLACE";
             }
             return false;
         };

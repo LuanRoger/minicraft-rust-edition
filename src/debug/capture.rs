@@ -39,9 +39,9 @@ impl Capture {
         let size = std::env::var("MINICRAFT_PLAY")
             .ok()
             .map(|mode| match mode.as_str() {
-                "inventory-native" => UVec2::new(480, 270),
+                "inventory-native" | "gamepad-native" => UVec2::new(480, 270),
                 "inventory-small" => UVec2::new(640, 360),
-                "inventory-large" => UVec2::new(1920, 1080),
+                "inventory-large" | "gamepad-large" => UVec2::new(1920, 1080),
                 "small" | "build-small" => UVec2::new(640, 360),
                 "large" | "build-large" => UVec2::new(1920, 1080),
                 _ => UVec2::new(1280, 720),
@@ -74,6 +74,9 @@ pub(super) fn install(app: &mut App) {
             16_666_667,
         )));
         match std::env::var("MINICRAFT_PLAY").as_deref() {
+            Ok("gamepad" | "gamepad-native" | "gamepad-large") => {
+                app.add_systems(PreUpdate, gamepad::drive.after(bevy::input::InputSystems));
+            }
             Ok("farm") => {
                 app.init_resource::<farm::Run>()
                     .add_systems(PreUpdate, farm::drive.after(bevy::input::InputSystems))
@@ -141,6 +144,7 @@ mod combat;
 mod construction;
 mod farm;
 mod field;
+mod gamepad;
 mod layers;
 mod materials;
 mod motion;

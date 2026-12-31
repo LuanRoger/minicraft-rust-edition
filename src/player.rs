@@ -11,6 +11,8 @@ use bevy::{
 
 pub(crate) mod art;
 pub(crate) mod gameplay;
+mod input;
+use input::{Action, Buttons, Controls};
 
 const TILE: i32 = TILE_SIZE as i32;
 
@@ -233,17 +235,13 @@ impl Player {
         if direction == DVec2::ZERO || dt == 0. {
             return;
         }
-        self.facing = if direction.x != 0. {
-            IVec2::X * direction.x as i32
-        } else {
-            direction.as_ivec2()
-        };
+        self.facing = input::cardinal(direction.as_vec2(), IVec2::ZERO);
         let speed = if self.swimming || tile.terrain == Terrain::Lava {
             36.
         } else {
             64.
         };
-        let delta = direction.normalize() * speed * dt;
+        let delta = direction.clamp_length_max(1.) * speed * dt;
         let start = self.feet;
         slide(&mut self.feet, delta, |next| {
             fits(stream, next) == Some(true)
@@ -255,7 +253,7 @@ impl Player {
 }
 
 pub(crate) fn control(
-    keys: Res<ButtonInput<KeyCode>>,
+    (keys, controls): (Res<Buttons>, Res<Controls>),
     (mut config, stream): (ResMut<crate::WorldConfig>, Res<Stream>),
     (mut game, time): (ResMut<gameplay::Game>, Res<Time>),
     mut player: Single<&mut Player>,
@@ -274,17 +272,26 @@ pub(crate) fn control(
     if player.scouting() {
         game.blocked = true;
     }
+    if controls.paused {
+        game.blocked = true;
+        player.walking = false;
+        return;
+    }
     if game.enabled && !game.blocked {
         if !game.dead() && game.menu.is_none() {
             game.bag.navigate(&keys);
+        }
+        if controls.context != game.context() {
+            game.blocked = true;
+            player.walking = false;
+            return;
         }
         if game.bag.open || game.dead() || game.menu.is_some() {
             player.walking = false;
             return;
         }
     }
-    use KeyCode::*;
-    if keys.just_pressed(KeyF)
+    if keys.just_pressed(Action::Travel)
         && game.enabled
         && !game.blocked
         && !config.elevation_view
@@ -310,15 +317,14 @@ pub(crate) fn control(
             .extend(0.);
         return;
     }
-    if keys.just_pressed(Minus) {
+    if keys.just_pressed(Action::ZoomOut) {
         zoom.0 = (zoom.0 - 1).max(-1);
-    } else if keys.just_pressed(Equal) {
+    } else if keys.just_pressed(Action::ZoomIn) {
         zoom.0 = (zoom.0 + 1).min(2);
-    } else if keys.just_pressed(Digit0) {
+    } else if keys.just_pressed(Action::ZoomReset) {
         zoom.0 = 0;
     }
-    let held = |key| f64::from(keys.pressed(key));
-    let direction = DVec2::new(held(KeyD) - held(KeyA), held(KeyW) - held(KeyS));
+    let direction = controls.movement.as_dvec2();
     #[cfg(feature = "debug-tools")]
     let scout_focus = player.scout.as_mut().map(|pos| {
         let limit = DVec2::splat(f64::from(CAMERA_LIMIT));
@@ -329,17 +335,8 @@ pub(crate) fn control(
     let follow_player = || {
         let speed = game.speed(player.swimming, &keys);
         player.advance(&stream, direction, time.delta_secs_f64() * speed);
-        if game.enabled && player.facing != IVec2::ZERO {
-            for (key, facing) in [
-                (ArrowUp, IVec2::Y),
-                (ArrowDown, IVec2::NEG_Y),
-                (ArrowLeft, IVec2::NEG_X),
-                (ArrowRight, IVec2::X),
-            ] {
-                if keys.pressed(key) {
-                    player.facing = facing;
-                }
-            }
+        if game.enabled && player.facing != IVec2::ZERO && controls.aim != IVec2::ZERO {
+            player.facing = controls.aim;
         }
         player.feet
     };

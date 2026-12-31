@@ -317,7 +317,7 @@ impl Game {
         self.wear_farm_tool(cost);
         self.fx.swing(cell, Some(item), player.facing);
         self.fx.burst(cell * TILE + 8, [178, 124, 68], 7);
-        self.say("TILLED - R PLANT");
+        self.say("TILLED - [Interact] PLANT");
     }
 
     pub(super) fn water_plot(&mut self, stream: &mut Stream, cell: IVec2) {
@@ -377,19 +377,19 @@ impl Game {
 
     pub(super) fn farm_interact(
         &mut self,
-        keys: &ButtonInput<KeyCode>,
+        keys: &Buttons,
         player: &Player,
         stream: &mut Stream,
     ) -> bool {
         let cell = Self::facing(player);
         let held = self.bag.held().map(|s| s.item);
-        let use_key = keys.just_pressed(KeyCode::KeyR);
+        let use_key = keys.just_pressed(Action::Interact);
         if let Some((at, rod, bite)) = self.farm.cast {
             if at != cell || held != Some(rod) || self.farm.now >= bite + 6. {
                 self.farm.cast = None;
             } else {
                 self.hint = if self.farm.now >= bite {
-                    "BITE! SPACE REEL"
+                    "BITE! [Use] REEL"
                 } else {
                     "FISHING..."
                 };
@@ -411,9 +411,9 @@ impl Game {
         if let Some(growing) = plot.crop {
             let ready = plot.progress(&self.farm) >= 1.;
             self.hint = if ready && !growing.stages.is_empty() {
-                "R HARVEST"
+                "[Interact] HARVEST"
             } else if held == Some(Item::Fertilizer) && !plot.fertilized {
-                "R FERTILIZE"
+                "[Interact] FERTILIZE"
             } else if plot.wet(&self.farm) {
                 "GROWING - WET"
             } else {
@@ -443,11 +443,11 @@ impl Game {
             return true;
         } else if existing.is_some() {
             self.hint = if plot.wet(&self.farm) {
-                "WET R PLANT X RESTORE"
+                "WET [Interact] PLANT [Remove] RESTORE"
             } else {
-                "DRY R PLANT X RESTORE"
+                "DRY [Interact] PLANT [Remove] RESTORE"
             };
-            if keys.just_pressed(KeyCode::KeyX) {
+            if keys.just_pressed(Action::Remove) {
                 self.farm.remove(stream, cell);
                 self.say("SOIL RESTORED");
                 return true;
@@ -465,7 +465,7 @@ impl Game {
                 return false;
             }
             if held == Some(Item::Flower) && tile.terrain == Terrain::Grass {
-                self.hint = "R PLANT FLOWER";
+                self.hint = "[Interact] PLANT FLOWER";
                 if !use_key {
                     return false;
                 }
@@ -479,7 +479,7 @@ impl Game {
                 self.hint = "HOE TO TILL";
                 return false;
             }
-            self.hint = "R PLANT";
+            self.hint = "[Interact] PLANT";
             if !use_key {
                 return false;
             }

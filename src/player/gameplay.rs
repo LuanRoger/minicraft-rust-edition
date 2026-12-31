@@ -31,9 +31,14 @@ const REACH: i32 = 19;
 pub(crate) fn install(app: &mut App) {
     std::sync::LazyLock::force(&crafting::RECIPES);
     app.init_resource::<Game>()
+        .init_resource::<Buttons>()
+        .init_resource::<Controls>()
         .init_resource::<ToolShadow>()
         .add_systems(PostStartup, (hud::setup, effects::setup))
-        .add_systems(Update, hud::pointer.before(super::control))
+        .add_systems(
+            Update,
+            (input::sample, hud::pointer).chain().before(super::control),
+        )
         .add_systems(
             Update,
             (
@@ -268,13 +273,22 @@ impl Game {
         });
     }
 
-    const INTRO: &'static str = "WASD MOVE  SPACE USE  C CRAFT";
-    pub(super) fn speed(&self, swimming: bool, keys: &ButtonInput<KeyCode>) -> f64 {
+    pub(super) fn context(&self) -> input::Context {
+        match self.menu {
+            Some(Menu::Craft(_)) => input::Context::Craft,
+            Some(Menu::Storage { .. }) => input::Context::Storage,
+            None if self.bag.open => input::Context::Inventory,
+            None => input::Context::World,
+        }
+    }
+
+    const INTRO: &'static str = "[Move] MOVE  [Use] USE  [Craft] CRAFT";
+    pub(super) fn speed(&self, swimming: bool, keys: &Buttons) -> f64 {
         if !self.enabled {
             1.
         } else if self.stats.exhausted {
             0.6
-        } else if !swimming && keys.pressed(KeyCode::ShiftLeft) {
+        } else if !swimming && keys.pressed(Action::Sprint) {
             1.55
         } else {
             1.
@@ -382,18 +396,18 @@ impl Game {
         }
     }
 
-    fn act(&mut self, keys: &ButtonInput<KeyCode>, stream: &mut Stream, player: &Player) {
+    fn act(&mut self, keys: &Buttons, stream: &mut Stream, player: &Player) {
         if self.bag.moving.is_some() {
             return;
         }
-        if keys.just_pressed(KeyCode::KeyU) && self.armor.is_some() {
+        if keys.just_pressed(Action::Unequip) && self.armor.is_some() {
             if let Some(slot) = self.bag.slots.iter_mut().find(|s| s.is_none()) {
                 *slot = self.armor.take();
                 return self.say("ARMOR REMOVED");
             }
             return self.say("BAG FULL");
         }
-        if keys.just_pressed(KeyCode::KeyQ) {
+        if keys.any_just_pressed([Action::Drop, Action::DropItem]) {
             if self.drops.len() >= MAX_DROPS {
                 return self.say("COLLECT DROPS FIRST");
             }
@@ -415,8 +429,8 @@ impl Game {
             }
             return;
         }
-        let pressed = keys.just_pressed(KeyCode::Space);
-        if !pressed && (self.bag.open || !keys.pressed(KeyCode::Space) || self.cooldown > 0.) {
+        let pressed = keys.just_pressed(Action::Use);
+        if !pressed && (self.bag.open || !keys.pressed(Action::Use) || self.cooldown > 0.) {
             return;
         }
         match self.bag.held() {
@@ -438,7 +452,7 @@ impl Game {
                     return self.say("REST TO REPAIR");
                 }
                 if !pressed {
-                    return self.say("SPACE TO REPAIR");
+                    return self.say("[Use] TO REPAIR");
                 }
                 let stack = self.bag.slots[self.bag.selected].as_mut().unwrap();
                 stack.uses = stack.item.durability();
@@ -543,7 +557,7 @@ fn play(
     mut player: Single<&mut Player>,
     mut stream: ResMut<Stream>,
     config: Res<WorldConfig>,
-    keys: Res<ButtonInput<KeyCode>>,
+    keys: Res<Buttons>,
     time: Res<Time>,
     (mut weather, mut clock): (ResMut<Weather>, ResMut<WorldClock>),
 ) {
@@ -641,7 +655,7 @@ fn play(
     }
     if !game.bag.open && game.menu.is_none() {
         game.grace -= dt;
-        let running = player.walking && keys.pressed(KeyCode::ShiftLeft);
+        let running = player.walking && keys.pressed(Action::Sprint);
         game.stats.update(dt, player.swimming, running);
         if tile.terrain == Terrain::Lava && dt > 0. {
             if game.stats.injury <= 0. {

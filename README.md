@@ -8,6 +8,12 @@ An independent Rust and Bevy experiment in top-down procedural terrain. Explore 
 cargo run --locked --release
 ```
 
+On a controller, move and aim with the two sticks. Use **RT/R2** for tools
+and attacks, **A/Cross** to interact, **Y/Triangle** to craft, and **View/Share**
+for inventory. **Menu/Options** pauses and resumes; **Esc** pauses from the
+keyboard outside menus. See [controls, captures and input notes](docs/gamepad/README.md).
+Linux game builds require `pkg-config` and the development files for `libudev`.
+
 Move with **WASD**, sprint with **Left Shift**, select **1–6**, and hold **Space**
 to use a tool. **2** selects the starter pickaxe. Use **E** to open the bag:
 the bottom row gives compass bearings to nearby stairs. Walk onto the tile

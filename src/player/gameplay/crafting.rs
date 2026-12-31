@@ -172,11 +172,10 @@ impl Book {
         self.recipes().nth(self.selected).unwrap()
     }
 
-    pub(super) fn navigate(&mut self, keys: &ButtonInput<KeyCode>, bag: Bag, seen: u128) {
-        use KeyCode::*;
-        let pressed = |a, b| keys.just_pressed(a) || keys.just_pressed(b);
-        let dy = i32::from(pressed(KeyS, ArrowDown)) - i32::from(pressed(KeyW, ArrowUp));
-        if keys.just_pressed(Tab) {
+    pub(super) fn navigate(&mut self, keys: &Buttons, bag: Bag, seen: u128) {
+        let dy =
+            i32::from(keys.just_pressed(Action::Down)) - i32::from(keys.just_pressed(Action::Up));
+        if keys.just_pressed(Action::Switch) {
             use Category::*;
             let mut list = [Supplies, Build, Home, Workshop, Tools]
                 .into_iter()
@@ -193,11 +192,11 @@ impl Book {
             self.selected =
                 (self.selected as i32 + dy).rem_euclid(self.recipes().count() as i32) as usize;
             self.times = 1;
-        } else if keys.just_pressed(KeyM) {
+        } else if keys.just_pressed(Action::Maximum) {
             self.times = self.current().max(bag, seen).max(1);
-        } else if pressed(KeyD, ArrowRight) {
+        } else if keys.just_pressed(Action::Right) {
             self.times = (self.times + 1).min(self.current().max(bag, seen).max(1));
-        } else if pressed(KeyA, ArrowLeft) {
+        } else if keys.just_pressed(Action::Left) {
             self.times = self.times.saturating_sub(1).max(1);
         }
     }

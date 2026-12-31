@@ -48,7 +48,7 @@ fn advance(game: &mut Game, stream: &mut Stream, player: &mut Player, ticks: u32
 
 fn press(game: &mut Game, stream: &mut Stream, player: &Player) {
     let mut keys = ButtonInput::default();
-    keys.press(KeyCode::Space);
+    keys.press(Action::Use);
     game.act(&keys, stream, player);
 }
 
@@ -290,7 +290,7 @@ fn closed_doors_block_aggro_impulses_projectiles_and_building_on_occupants() {
     assert!(game.wild.mobs[0].pos.x < 32.);
     assert!(!game.valid(&player, &stream, Structure::Wall));
     let mut keys = ButtonInput::default();
-    keys.press(KeyCode::KeyR);
+    keys.press(Action::Interact);
     game.interact(&keys, &player, &mut stream, &mut default(), &mut default());
     assert_eq!(
         stream.tile(door).unwrap().structure(),
@@ -467,7 +467,7 @@ fn usable_rewards_and_armor_swap_conserve_items() {
     assert_eq!(game.armor, Some(mail));
     assert_eq!(game.bag.held(), Some(worn));
     let mut keys = ButtonInput::default();
-    keys.press(KeyCode::KeyU);
+    keys.press(Action::Unequip);
     game.act(&keys, &mut stream, &player);
     assert_eq!(game.armor, Some(mail));
     game.bag.slots[2] = None;

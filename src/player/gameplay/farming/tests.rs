@@ -1,6 +1,6 @@
 use super::*;
 use crate::world;
-use KeyCode::*;
+use Action::{Interact, Remove, Use};
 
 fn field() -> (Game, Stream, Player) {
     let settings = world::Settings {
@@ -27,7 +27,7 @@ fn field() -> (Game, Stream, Player) {
     (Game::default(), stream, player)
 }
 
-fn press(game: &mut Game, stream: &mut Stream, player: &Player, key: KeyCode) {
+fn press(game: &mut Game, stream: &mut Stream, player: &Player, key: Action) {
     let mut keys = ButtonInput::default();
     keys.press(key);
     if !game.interact(&keys, player, stream, &mut default(), &mut default()) {
@@ -87,7 +87,7 @@ fn first_garden_uses_starter_gear_generated_ferns_and_normal_survival_ticks() {
         select(&mut g, if item == Stone { Pick } else { Axe });
         g.target = Target::find(&p, &s);
         for _ in 0..g.target.unwrap().hits {
-            press(&mut g, &mut s, &p, Space);
+            press(&mut g, &mut s, &p, Use);
             tick(&mut g, 1);
         }
         g.collect(p.feet.as_ivec2(), 1.);
@@ -110,13 +110,13 @@ fn first_garden_uses_starter_gear_generated_ferns_and_normal_survival_ticks() {
     for x in 0..2 {
         p.feet = face(x);
         select(&mut g, Hoe);
-        press(&mut g, &mut s, &p, Space);
+        press(&mut g, &mut s, &p, Use);
         select(&mut g, Seeds);
-        press(&mut g, &mut s, &p, KeyR);
+        press(&mut g, &mut s, &p, Interact);
     }
     p.feet = face(2);
     select(&mut g, Bench);
-    press(&mut g, &mut s, &p, Space);
+    press(&mut g, &mut s, &p, Use);
     assert_eq!(
         s.tile(Game::facing(&p)).unwrap().structure(),
         Some(Structure::Bench)
@@ -124,7 +124,7 @@ fn first_garden_uses_starter_gear_generated_ferns_and_normal_survival_ticks() {
     craft(&mut g, "oven");
     p.feet = face(3);
     select(&mut g, Oven);
-    press(&mut g, &mut s, &p, Space);
+    press(&mut g, &mut s, &p, Use);
     assert_eq!(
         s.tile(Game::facing(&p)).unwrap().structure(),
         Some(Structure::Oven)
@@ -133,16 +133,16 @@ fn first_garden_uses_starter_gear_generated_ferns_and_normal_survival_ticks() {
     g.farm.refresh(&mut s);
     for x in 0..2 {
         p.feet = face(x);
-        press(&mut g, &mut s, &p, KeyR);
+        press(&mut g, &mut s, &p, Interact);
         select(&mut g, Seeds);
-        press(&mut g, &mut s, &p, KeyR);
+        press(&mut g, &mut s, &p, Interact);
     }
     assert_eq!(g.bag.count(Wheat), 4);
     assert_eq!(g.bag.count(Seeds), 2);
     craft(&mut g, "bread");
     select(&mut g, Bread);
     let before = g.stats.hunger;
-    press(&mut g, &mut s, &p, Space);
+    press(&mut g, &mut s, &p, Use);
     assert!(before < 80. && g.stats.hunger > before);
     assert_eq!(g.stats.health, 10);
 }
@@ -154,10 +154,10 @@ fn signed_plot_respects_builds_water_stages_overflow_replant_and_restoration() {
     assert_eq!(cell, IVec2::new(-1, 10));
     g.bag.slots[0] = Some(Stack::new(Item::Hoe, 1));
     s.build(cell, Some(Structure::Floor));
-    press(&mut g, &mut s, &p, Space);
+    press(&mut g, &mut s, &p, Use);
     assert_eq!(g.bag.held().unwrap().uses, 18);
     s.build(cell, None);
-    press(&mut g, &mut s, &p, Space);
+    press(&mut g, &mut s, &p, Use);
     assert_eq!(g.bag.held().unwrap().uses, 17);
     assert_eq!(
         s.tile(cell).unwrap().feature,
@@ -166,15 +166,15 @@ fn signed_plot_respects_builds_water_stages_overflow_replant_and_restoration() {
     assert!(!g.valid(&p, &s, Structure::Fence));
     assert!(passable(s.tile(cell).unwrap()));
     g.bag.slots[0] = Some(Stack::new(Item::Seeds, 2));
-    press(&mut g, &mut s, &p, KeyR);
-    press(&mut g, &mut s, &p, KeyX);
+    press(&mut g, &mut s, &p, Interact);
+    press(&mut g, &mut s, &p, Remove);
     assert_eq!(g.bag.count(Item::Seeds), 1);
     let sprout = Some(Feature::Dry(Field::WheatSprout));
     assert_eq!(s.loaded[&IVec2::ZERO].1.tile(-1, 10).feature, sprout);
     g.farm.advance(40., false);
     g.bag.slots[0] = Some(Stack::new(Item::Can, 1));
-    press(&mut g, &mut s, &p, Space);
-    press(&mut g, &mut s, &p, Space);
+    press(&mut g, &mut s, &p, Use);
+    press(&mut g, &mut s, &p, Use);
     assert_eq!(g.bag.held().unwrap().uses, 11);
     g.farm.advance(20., false);
     g.farm.refresh(&mut s);
@@ -197,24 +197,24 @@ fn signed_plot_respects_builds_water_stages_overflow_replant_and_restoration() {
         stack: Stack::new(Item::Wood, 1),
     });
     let before = g.bag;
-    press(&mut g, &mut s, &p, KeyR);
+    press(&mut g, &mut s, &p, Interact);
     assert_eq!(g.bag, before);
     assert_eq!(g.drops.len(), MAX_DROPS - 1);
     g.drops.pop();
-    press(&mut g, &mut s, &p, KeyR);
+    press(&mut g, &mut s, &p, Interact);
     assert_eq!(g.bag.count(Item::Wheat), 99);
     assert_eq!(g.drops.len(), MAX_DROPS);
     assert_eq!(g.drops.last().unwrap().stack, Stack::new(Item::Seeds, 2));
     g.bag.slots[0] = Some(Stack::new(Item::Seeds, 1));
-    press(&mut g, &mut s, &p, KeyR);
+    press(&mut g, &mut s, &p, Interact);
     assert_eq!(
         s.tile(cell).unwrap().feature,
         Some(Feature::Wet(Field::WheatSprout))
     );
     g.farm.advance(500., false);
     g.drops.clear();
-    press(&mut g, &mut s, &p, KeyR);
-    press(&mut g, &mut s, &p, KeyX);
+    press(&mut g, &mut s, &p, Interact);
+    press(&mut g, &mut s, &p, Remove);
     assert!(s.tile(cell).unwrap().feature.is_none());
     assert!(g.farm.chunks.is_empty());
 }
@@ -223,7 +223,7 @@ fn signed_plot_respects_builds_water_stages_overflow_replant_and_restoration() {
 fn rain_compost_sleep_and_blast_never_resurrect_a_crop() {
     let (mut g, mut s, mut p) = field();
     let cell = Game::facing(&p);
-    for (item, key) in [(Item::Hoe, Space), (Item::Potato, KeyR)] {
+    for (item, key) in [(Item::Hoe, Use), (Item::Potato, Interact)] {
         g.bag.slots[0] = Some(Stack::new(item, 1));
         press(&mut g, &mut s, &p, key);
     }
@@ -235,7 +235,7 @@ fn rain_compost_sleep_and_blast_never_resurrect_a_crop() {
     assert_eq!(recipe.craft(g.bag, 3, 0), Err("NEED ITEMS"));
     g.bag = recipe.craft(g.bag, 2, 0).unwrap();
     for _ in 0..2 {
-        press(&mut g, &mut s, &p, KeyR);
+        press(&mut g, &mut s, &p, Interact);
     }
     assert_eq!(g.bag.count(Item::Fertilizer), 1);
     g.farm.advance(5., true);
@@ -250,7 +250,7 @@ fn rain_compost_sleep_and_blast_never_resurrect_a_crop() {
     let mut clock = WorldClock::default();
     clock.seek(22.);
     let mut keys = ButtonInput::default();
-    keys.press(KeyR);
+    keys.press(Interact);
     assert!(g.interact(&keys, &p, &mut s, &mut clock, &mut default()));
     g.farm.refresh(&mut s);
     assert_eq!(
@@ -293,24 +293,24 @@ fn irrigation_and_rod_use_generated_water() {
     };
     let mut g = Game::default();
     g.bag.slots[0] = Some(Stack::new(Item::Hoe, 1));
-    press(&mut g, &mut s, &p, Space);
+    press(&mut g, &mut s, &p, Use);
     assert!(g.farm.plot(cell).unwrap().irrigated);
     while !s.tile(Game::facing(&p)).is_some_and(water) {
         p.feet.x += 16.;
     }
     g.bag.slots[0] = Some(Stack::new(Item::Rod, 1));
-    press(&mut g, &mut s, &p, Space);
-    press(&mut g, &mut s, &p, Space);
+    press(&mut g, &mut s, &p, Use);
+    press(&mut g, &mut s, &p, Use);
     assert_eq!(g.bag.held().unwrap().uses, 16);
     g.farm.advance(5., false);
-    press(&mut g, &mut s, &p, Space);
+    press(&mut g, &mut s, &p, Use);
     assert_eq!(g.bag.count(Item::Fish), 1);
     assert_eq!(g.bag.held().unwrap().uses, 15);
     g.bag.slots[0] = Some(Stack {
         uses: 0,
         ..Stack::new(Item::Can, 1)
     });
-    press(&mut g, &mut s, &p, Space);
+    press(&mut g, &mut s, &p, Use);
     assert_eq!(g.bag.held().unwrap().uses, 12);
 }
 
@@ -320,10 +320,10 @@ fn dormant_sapling_matures_once_and_becomes_a_normal_tree() {
     let cell = Game::facing(&p);
     g.bag.slots[0] = Some(Stack::new(Item::Acorn, 1));
     s.build(cell - IVec2::X, Some(Structure::Fence));
-    press(&mut g, &mut s, &p, KeyR);
+    press(&mut g, &mut s, &p, Interact);
     assert_eq!(g.bag.count(Item::Acorn), 1);
     s.build(cell - IVec2::X, None);
-    press(&mut g, &mut s, &p, KeyR);
+    press(&mut g, &mut s, &p, Interact);
     assert!(!passable(s.tile(cell).unwrap()));
     let chunk = s.loaded.remove(&owner(cell)).unwrap();
     g.farm.advance(1e6, false);
@@ -346,15 +346,15 @@ fn cactus_and_flower_replanting_respect_terrain_and_layers() {
     let (mut g, mut s, p) = field();
     let cell = Game::facing(&p);
     g.bag.slots[0] = Some(Stack::new(Item::Cactus, 1));
-    press(&mut g, &mut s, &p, KeyR);
+    press(&mut g, &mut s, &p, Interact);
     assert_eq!(g.bag.count(Item::Cactus), 1);
     g.bag.slots[1] = Some(Stack::new(Item::Flower, 1));
     g.bag.selected = 1;
     s.layer = Layer::Iron;
-    press(&mut g, &mut s, &p, KeyR);
+    press(&mut g, &mut s, &p, Interact);
     assert_eq!(g.bag.count(Item::Flower), 1);
     s.layer = Layer::Surface;
-    press(&mut g, &mut s, &p, KeyR);
+    press(&mut g, &mut s, &p, Interact);
     assert_eq!(s.tile(cell).unwrap().plant(), Some(Plant::Daisy));
     assert!(s.harvest(cell));
     let sand = world::Settings {
@@ -367,7 +367,7 @@ fn cactus_and_flower_replanting_respect_terrain_and_layers() {
         *chunk = world::generate(&sand, k.x, k.y).unwrap();
     }
     g.bag.selected = 0;
-    press(&mut g, &mut s, &p, KeyR);
+    press(&mut g, &mut s, &p, Interact);
     assert_eq!(s.tile(cell).unwrap().feature, Some(Feature::CactusBud));
     g.farm.advance(240., false);
     g.farm.refresh(&mut s);
@@ -463,9 +463,9 @@ fn paused_clock_respawn_and_layer_change_preserve_livestock_and_farm_timers() {
     let cell = Game::facing(&p);
     g.settings = Some(default());
     g.bag.slots[0] = Some(Stack::new(Item::Hoe, 1));
-    press(&mut g, &mut s, &p, Space);
+    press(&mut g, &mut s, &p, Use);
     g.bag.slots[0] = Some(Stack::new(Item::Tomato, 1));
-    press(&mut g, &mut s, &p, KeyR);
+    press(&mut g, &mut s, &p, Interact);
     g.wild.mobs.push(creatures::Mob::new(
         creatures::Kind::Cow,
         0,
@@ -490,7 +490,7 @@ fn paused_clock_respawn_and_layer_change_preserve_livestock_and_farm_timers() {
         })
         .init_resource::<Weather>()
         .init_resource::<WorldConfig>()
-        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<Buttons>()
         .add_systems(Update, play);
     app.update();
     assert!(app.world().resource::<Game>().dead());
