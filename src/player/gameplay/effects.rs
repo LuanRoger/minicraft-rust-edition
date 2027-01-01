@@ -2,10 +2,111 @@ use super::*;
 
 // Between terrain (0) and opaque player pixels (2), regardless of arc height.
 const STEP_Z: f32 = 1.;
+const DAMAGE_TICKS: u32 = 60;
+const TICK_RATE: f64 = 60.;
+// Keep the reference text-to-sprite offset: reference sprites sit 3 px above
+// their entity point, while this game's normal mob quads sit 6 px above theirs.
+const DAMAGE_ANCHOR_Y: i32 = 3;
+
+struct DamageNumber {
+    origin: IVec2,
+    amount: u8,
+    xx: f64,
+    yy: f64,
+    zz: f64,
+    xa: f64,
+    ya: f64,
+    za: f64,
+    elapsed: f64,
+    ticks: u32,
+}
+
+impl DamageNumber {
+    fn new(pos: IVec2, amount: u8, rng: &mut Random) -> Self {
+        let mut number = Self {
+            origin: pos + IVec2::Y * DAMAGE_ANCHOR_Y,
+            amount,
+            xx: 0.,
+            yy: 0.,
+            zz: 2.,
+            xa: rng.gaussian() * 0.3,
+            ya: rng.gaussian() * 0.2,
+            za: rng.uniform() * 0.7 + 2.,
+            elapsed: 0.,
+            ticks: 0,
+        };
+        // Reference levels tick a particle spawned during player input before rendering it.
+        number.tick();
+        number
+    }
+
+    fn advance(&mut self, dt: f32) {
+        self.elapsed += f64::from(dt);
+        let target = (1 + (self.elapsed * TICK_RATE + 1e-4).floor() as u32).min(DAMAGE_TICKS + 1);
+        while self.ticks < target {
+            self.tick();
+        }
+    }
+
+    fn tick(&mut self) {
+        self.ticks += 1;
+        self.xx += self.xa;
+        self.yy += self.ya;
+        self.zz += self.za;
+        if self.zz < 0. {
+            self.zz = 0.;
+            self.za *= -0.5;
+            self.xa *= 0.6;
+            self.ya *= 0.6;
+        }
+        self.za -= 0.15;
+    }
+
+    fn expired(&self) -> bool {
+        self.ticks > DAMAGE_TICKS
+    }
+
+    fn center(&self) -> IVec2 {
+        // Java's (int) cast truncates toward zero for negative drift.
+        let x = self.xx as i32;
+        let y = self.yy as i32;
+        let z = self.zz as i32;
+        self.origin + IVec2::new(x, z - y - 4)
+    }
+}
+
+struct Random(u64);
+
+impl Default for Random {
+    fn default() -> Self {
+        Self(0x9e37_79b9_7f4a_7c15)
+    }
+}
+
+impl Random {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+
+    fn uniform(&mut self) -> f64 {
+        (self.next() >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    fn gaussian(&mut self) -> f64 {
+        let u1 = self.uniform().max(f64::MIN_POSITIVE);
+        let u2 = self.uniform();
+        (-2. * u1.ln()).sqrt() * (std::f64::consts::TAU * u2).cos()
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Effects {
-    numbers: Vec<(IVec2, u8, f32)>,
+    numbers: Vec<DamageNumber>,
+    rng: Random,
     pub(super) blast: Option<(IVec2, f32)>,
     previous: Option<(IVec2, bool, bool)>,
     swing: Option<Swing>,
@@ -32,14 +133,15 @@ struct Chip {
 impl Effects {
     pub(super) fn damage(&mut self, pos: IVec2, amount: u8) {
         if self.numbers.len() < 12 {
-            self.numbers.push((pos, amount, 0.));
+            self.numbers
+                .push(DamageNumber::new(pos, amount, &mut self.rng));
         }
     }
 
     pub(super) fn age(&mut self, dt: f32) {
-        self.numbers.retain_mut(|(_, _, age)| {
-            *age += dt;
-            *age < 0.55
+        self.numbers.retain_mut(|number| {
+            number.advance(dt);
+            !number.expired()
         });
         if let Some((_, life)) = &mut self.blast {
             *life -= dt;
@@ -292,8 +394,9 @@ pub(super) fn draw(
     };
     if game.enabled {
         let feet = player.feet.round().as_ivec2();
-        for &(pos, n, age) in &game.fx.numbers {
-            let p = pos + IVec2::Y * (24 + (age * 26.).round() as i32);
+        for number in &game.fx.numbers {
+            let p = number.center();
+            let n = number.amount;
             if n >= 100 {
                 paint(art.number(n / 100), p - IVec2::X * 8, 9.);
                 paint(art.number(n / 10 % 10), p, 9.);
@@ -513,5 +616,97 @@ fn steps_follow_the_walkable_surface_on_each_contact() {
         fx.step(&player, tile, &weather);
         assert_eq!(fx.chips.len(), count, "{tile:?}");
         fx.age(0.4);
+    }
+}
+
+#[test]
+fn damage_numbers_follow_reference_ticks_and_bounce() {
+    let mut number = DamageNumber {
+        origin: IVec2::new(10, 23),
+        amount: 12,
+        xx: 0.,
+        yy: 0.,
+        zz: 2.,
+        xa: 0.5,
+        ya: -0.25,
+        za: -3.,
+        elapsed: 0.,
+        ticks: 0,
+    };
+    // One reference tick: move, clamp/bounce at z=0, then apply gravity.
+    number.tick();
+    assert!((number.xx - 0.5).abs() < 1e-12);
+    assert!((number.yy + 0.25).abs() < 1e-12);
+    assert_eq!(number.zz, 0.);
+    assert!((number.xa - 0.3).abs() < 1e-12);
+    assert!((number.ya + 0.15).abs() < 1e-12);
+    assert!((number.za - 1.35).abs() < 1e-12);
+    // Java casts truncate toward zero; z rises upward in this game.
+    assert_eq!(number.center(), IVec2::new(10, 19));
+    number.tick();
+    assert!(number.zz > 0.);
+    assert_eq!(number.zz, 1.35);
+}
+
+#[test]
+fn damage_numbers_share_reference_lifetime_and_spread_when_stacked() {
+    let mut fx = Effects::default();
+    let pos = IVec2::new(40, 60);
+    for amount in 1..=3 {
+        fx.damage(pos, amount);
+    }
+    assert_eq!(fx.numbers.len(), 3);
+    // First rendered state is tick 1, as in the reference, with the text top
+    // 1 px above the normal mob quad's centre.
+    let first = &fx.numbers[0];
+    assert_eq!(first.origin, pos + IVec2::Y * DAMAGE_ANCHOR_Y);
+    assert_eq!(first.ticks, 1);
+    assert_eq!(first.center() + IVec2::Y * 4, pos + IVec2::Y * 7);
+    let first_velocity = (first.xa, first.ya, first.za);
+    assert!(
+        fx.numbers
+            .iter()
+            .skip(1)
+            .any(|n| (n.xa, n.ya, n.za) != first_velocity)
+    );
+    assert!(fx.numbers.iter().all(|n| (1.85..2.55).contains(&n.za)));
+    for _ in 0..59 {
+        fx.age(1. / 60.);
+    }
+    assert_eq!(fx.numbers.len(), 3);
+    assert!(fx.numbers.iter().all(|n| n.ticks == DAMAGE_TICKS));
+    fx.age(1. / 60.);
+    assert!(fx.numbers.is_empty());
+
+    for amount in 1..=20 {
+        fx.damage(pos, amount);
+    }
+    assert_eq!(fx.numbers.len(), 12);
+}
+
+#[test]
+fn damage_numbers_age_at_fixed_ticks_across_frame_rates() {
+    let pos = IVec2::new(-12, 40);
+    let mut reference = None;
+    for fps in [30, 60, 120] {
+        let mut fx = Effects::default();
+        fx.damage(pos, 7);
+        let dt = 1. / fps as f32;
+        for _ in 0..fps / 2 {
+            fx.age(dt);
+        }
+        assert_eq!(fx.numbers.len(), 1);
+        let n = &fx.numbers[0];
+        assert_eq!(n.ticks, 31);
+        let state = (n.center(), n.xx, n.yy, n.zz);
+        if let Some(expected) = reference {
+            assert_eq!(state, expected, "{fps} fps");
+        } else {
+            reference = Some(state);
+        }
+        for _ in 0..fps / 2 {
+            fx.age(dt);
+        }
+        assert!(fx.numbers.is_empty(), "{fps} fps");
     }
 }
