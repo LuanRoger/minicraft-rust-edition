@@ -858,7 +858,7 @@ pub(super) fn draw(
         stats: [
             game.stats.health,
             (game.stats.stamina * 20. / STAMINA).ceil() as u8,
-            (game.stats.hunger / 10.).ceil() as u8,
+            (game.stats.hunger / 5.).ceil() as u8,
         ],
         guard: game.grace.ceil() as u8,
         broken: game.broken.map(|(item, _)| item),
@@ -956,9 +956,10 @@ pub(super) fn draw(
         match kind {
             Panel::Menu => art.menu(&mut out, &view),
             Panel::Status => {
-                panel(&mut out, 0, 0, w, if view.armor.is_some() { h } else { 34 });
+                let details = view.guard > 0 || view.armor.is_some();
+                panel(&mut out, 0, 0, w, if details { h } else { 34 });
                 if view.guard > 0 {
-                    art.text(&mut out, 89, 22, &format!("GUARD {}", view.guard), GOLD);
+                    art.text(&mut out, 89, 34, &format!("GUARD {}", view.guard), GOLD);
                 }
                 if let Some(stack) = view.armor {
                     imageops::overlay(&mut out, &art.icons[stack.item as usize], 5, 34);
@@ -974,7 +975,7 @@ pub(super) fn draw(
                     );
                 }
                 for (row, n) in view.stats.iter().enumerate() {
-                    for i in 0..if row == 2 { 10 } else { 20 } {
+                    for i in 0..20 {
                         blit(
                             &mut out,
                             &art.hud,

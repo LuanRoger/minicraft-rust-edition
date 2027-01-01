@@ -8,8 +8,8 @@ Ruin chests contain bread, torches and a local find, once per chest.
 
 Each of the 20 hearts represents one hit point. The 20 energy marks
 represent 120 stamina. After 0.32 seconds of rest, recover 38 stamina per
-second, or 18 when starving. Hunger still holds 100. Eat to restore
-stamina and health immediately; allow 0.8 seconds between bites. At or above
+second, or 18 when starving. The 20 hunger marks represent 100 hunger.
+Eat to restore stamina and health immediately; allow 0.8 seconds between bites. At or above
 65 hunger, recover one heart per six seconds out of danger.
 
 The belt shows the broken item's name for 1.6 seconds. During a duel,

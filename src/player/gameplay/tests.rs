@@ -861,28 +861,31 @@ fn effects_app(stream: Stream, player: Player, game: Game) -> App {
 
 #[test]
 fn misses_draw_the_committed_slash_without_impacts_or_wear() {
-    let (mut stream, mut player) = fixture();
-    let mut game = Game::default();
-    player.facing = IVec2::NEG_X;
-    game.bag.slots[0] = Some(Stack::new(Item::Sword, 1));
-    let held = game.bag.held();
-    game.attack(&player, &mut stream, true);
-    assert_eq!(game.bag.held(), held);
-    assert!(game.cooldown > 0.);
-    game.bag.selected = 1;
-    player.facing = IVec2::X;
-    let mut app = effects_app(stream, player, game);
-    app.update();
-    let world = app.world_mut();
-    assert!(world.resource::<ToolShadow>().0.x < 0);
-    let effects = world
-        .query::<(&Transform, &Visibility)>()
-        .iter(world)
-        .filter(|(_, v)| **v != Visibility::Hidden)
-        .map(|(t, _)| t.translation.z)
-        .collect::<Vec<_>>();
-    assert_eq!(effects.iter().filter(|z| **z == 6.5).count(), 9);
-    assert!(!effects.contains(&8.));
+    for held in [None, Some(Stack::new(Item::Sword, 1))] {
+        let (mut stream, mut player) = fixture();
+        let mut game = Game::default();
+        player.facing = IVec2::NEG_X;
+        game.bag.slots[0] = held;
+        game.attack(&player, &mut stream, true);
+        assert_eq!(game.bag.held(), held);
+        assert!(game.cooldown > 0.);
+        game.bag.selected = 1;
+        player.facing = IVec2::X;
+        let x = player.feet.x as f32;
+        let mut app = effects_app(stream, player, game);
+        app.update();
+        let world = app.world_mut();
+        assert_eq!(world.resource::<ToolShadow>().0.x < 0, held.is_some());
+        let effects = world
+            .query::<(&Transform, &Visibility)>()
+            .iter(world)
+            .filter(|(_, v)| **v != Visibility::Hidden)
+            .map(|(t, _)| t.translation)
+            .collect::<Vec<_>>();
+        assert_eq!(effects.iter().filter(|p| p.z == 6.5 && p.x < x).count(), 9);
+        assert_eq!(effects.iter().any(|p| p.z == 7.), held.is_some());
+        assert!(!effects.iter().any(|p| p.z == 8.));
+    }
 }
 
 #[test]

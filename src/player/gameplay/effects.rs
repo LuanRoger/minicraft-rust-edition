@@ -416,24 +416,9 @@ pub(super) fn draw(
         }
         if !game.dead()
             && let Some(Swing {
-                dir,
-                tool: None,
-                age,
-                ..
-            }) = game.fx.swing
-        {
-            let reach = 10 - (age * 25.) as i32;
-            paint(
-                Sprite::from_color(Color::srgb_u8(255, 216, 168), Vec2::splat(3.)),
-                feet + dir * reach + IVec2::Y * 5,
-                7.,
-            );
-        }
-        if !game.dead()
-            && let Some(Swing {
                 cell,
                 dir,
-                tool: Some(tool),
+                tool,
                 age,
             }) = game.fx.swing
         {
@@ -445,23 +430,24 @@ pub(super) fn draw(
             } else {
                 IVec2::Y * delta.y.signum()
             };
-            let mut sprite = art.sprite(tool);
-            sprite.flip_x = dir.x < 0;
-            let lift = ((1. - age / 0.23) * 6.).round() as i32;
-            let side = if dir.x == 0 {
-                IVec2::X * 7
-            } else {
-                IVec2::ZERO
-            };
-            let offset = dir * 9 + side + IVec2::Y * (3 + lift);
-            shadow.0 = (offset, art.icon_mask(tool, sprite.flip_x)).into();
-            paint(sprite, feet + offset, 7.);
-            if !tool.bow() && age < 0.18 {
-                let radius = if tool.sword() { 18 } else { 14 };
-                let color = if tool.sword() {
-                    Color::srgb_u8(218, 250, 255)
+            if let Some(tool) = tool {
+                let mut sprite = art.sprite(tool);
+                sprite.flip_x = dir.x < 0;
+                let lift = ((1. - age / 0.23) * 6.).round() as i32;
+                let side = if dir.x == 0 {
+                    IVec2::X * 7
                 } else {
-                    Color::srgb_u8(255, 222, 154)
+                    IVec2::ZERO
+                };
+                let offset = dir * 9 + side + IVec2::Y * (3 + lift);
+                shadow.0 = (offset, art.icon_mask(tool, sprite.flip_x)).into();
+                paint(sprite, feet + offset, 7.);
+            }
+            if !tool.is_some_and(Item::bow) && age < 0.18 {
+                let (radius, color) = if tool.is_some_and(Item::sword) {
+                    (18, Color::srgb_u8(218, 250, 255))
+                } else {
+                    (14, Color::srgb_u8(255, 222, 154))
                 };
                 let phase = (age * 60.).round() as i32 - 5;
                 for i in -4_i32..=4 {
