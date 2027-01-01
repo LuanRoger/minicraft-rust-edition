@@ -71,7 +71,7 @@ impl Default for WorldClock {
         Self {
             fraction: 0.5,
             day: 0,
-            day_seconds: 600.0,
+            day_seconds: 840.0,
             speed: 1.0,
             paused: false,
             orbit_azimuth: 52.0,
@@ -212,6 +212,7 @@ fn smoothstep(low: f32, high: f32, value: f32) -> f32 {
 
 pub(crate) fn update_sky(
     time: Res<Time<Virtual>>,
+    game: Option<Res<crate::player::gameplay::Game>>,
     stream: Option<Res<crate::Stream>>,
     mut clock: ResMut<WorldClock>,
     mut sky: ResMut<Sky>,
@@ -219,11 +220,18 @@ pub(crate) fn update_sky(
     mut weather: ResMut<Weather>,
 ) {
     let mut next = *clock;
-    next.advance(time.delta_secs_f64());
+    let modal = game.is_some_and(|game| game.modal());
+    if !modal {
+        next.advance(time.delta_secs_f64());
+    }
     clock.set_if_neq(next);
     let mut atmosphere = Sky::evaluate(&next);
     let mut next_clouds = *clouds;
-    weather.advance(time.delta(), &mut next_clouds, atmosphere.sun.direction.z);
+    if !modal {
+        weather.advance(time.delta(), &mut next_clouds, atmosphere.sun.direction.z);
+    } else {
+        weather.steps = 0;
+    }
     weather.apply(&mut atmosphere);
     use crate::world::Layer;
     atmosphere.layer = stream.map_or(Layer::Surface, |s| s.layer);
@@ -240,7 +248,7 @@ pub(crate) fn update_sky(
         };
         atmosphere.horizon = atmosphere.ambient * 0.23;
         atmosphere.zenith = atmosphere.ambient * 0.06;
-        atmosphere.ambient *= 0.53;
+        atmosphere.ambient *= 0.12;
         atmosphere.stops = 0.22;
         atmosphere.saturation = 1.02;
     }
@@ -724,7 +732,7 @@ mod tests {
         world.resource_mut::<WorldClock>().seek(18.0);
         world
             .resource_mut::<Time<Virtual>>()
-            .advance_by(Duration::from_secs(150));
+            .advance_by(Duration::from_secs(210));
         app.update();
         let world = app.world_mut();
         let mut clock = world.resource_mut::<WorldClock>();

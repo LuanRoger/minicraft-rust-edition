@@ -36,7 +36,7 @@ fn press(game: &mut Game, stream: &mut Stream, player: &Player, key: Action) {
 }
 
 #[test]
-fn first_garden_uses_starter_gear_generated_ferns_and_normal_survival_ticks() {
+fn first_garden_from_empty_bag_generated_ferns_and_normal_survival_ticks() {
     use Item::*;
     let mut s = Stream::default();
     for y in -1..=1 {
@@ -84,7 +84,7 @@ fn first_garden_uses_starter_gear_generated_ferns_and_normal_survival_ticks() {
             })
             .unwrap();
         p.feet = ((cell + IVec2::Y) * TILE + 8).as_dvec2();
-        select(&mut g, if item == Stone { Pick } else { Axe });
+        g.bag.selected = items::SLOTS - 1;
         g.target = Target::find(&p, &s);
         for _ in 0..g.target.unwrap().hits {
             press(&mut g, &mut s, &p, Use);
@@ -144,7 +144,7 @@ fn first_garden_uses_starter_gear_generated_ferns_and_normal_survival_ticks() {
     let before = g.stats.hunger;
     press(&mut g, &mut s, &p, Use);
     assert!(before < 80. && g.stats.hunger > before);
-    assert_eq!(g.stats.health, 10);
+    assert_eq!(g.stats.health, HEARTS);
 }
 
 #[test]
@@ -527,7 +527,7 @@ fn paused_clock_respawn_and_layer_change_preserve_livestock_and_farm_timers() {
         app.update();
     }
     let mut g = app.world_mut().resource_mut::<Game>();
-    assert_eq!(g.stats.health, 10);
+    assert_eq!(g.stats.health, HEARTS);
     assert_eq!(g.farm.now, 0.);
     g.enter(Layer::Iron);
     assert_eq!(g.wild.herd.len(), 1);

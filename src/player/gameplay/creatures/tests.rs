@@ -279,10 +279,10 @@ fn wandering_flight_pursuit_and_contact_across_signed_border() {
     let mut game = encounter(Zombie, -44);
     advance(&mut game, &mut stream, &mut player, 110);
     assert!(game.wild.mobs[0].pos.x > -10.);
-    assert_eq!(game.stats.health, 8);
+    assert_eq!(game.stats.health, HEARTS - 2);
     assert!(player.feet.x > 8.);
     advance(&mut game, &mut stream, &mut player, 10);
-    assert_eq!(game.stats.health, 8);
+    assert_eq!(game.stats.health, HEARTS - 2);
     player.feet.x = 266.;
     advance(&mut game, &mut stream, &mut player, 160);
     assert!(game.wild.mobs[0].pursuit <= 0.);
@@ -355,7 +355,7 @@ fn alerted_enemy_rounds_a_new_wall_but_cannot_enter_sealed_room() {
     assert!(game.wild.mobs[0].pursuit > 0.);
     stream.build(IVec2::new(1, 10), Some(Structure::Wall));
     advance(&mut game, &mut stream, &mut player, 200);
-    assert!(game.stats.health < 10);
+    assert!(game.stats.health < HEARTS);
     let mut game = encounter(Snake, 48);
     player.feet = DVec2::new(8., 168.);
     for y in 9..=11 {
@@ -367,7 +367,7 @@ fn alerted_enemy_rounds_a_new_wall_but_cannot_enter_sealed_room() {
     }
     game.wild.mobs[0].pursuit = 2.;
     advance(&mut game, &mut stream, &mut player, 240);
-    assert_eq!(game.stats.health, 10);
+    assert_eq!(game.stats.health, HEARTS);
     assert!(game.wild.mobs[0].pos.distance(player.feet) > 15.);
 }
 
@@ -403,7 +403,7 @@ fn enemy_arrows_fuse_escape_and_blast() {
     advance(&mut game, &mut stream, &mut player, 54);
     assert_eq!(game.wild.shots.len(), 1);
     advance(&mut game, &mut stream, &mut player, 47);
-    assert_eq!(game.stats.health, 8);
+    assert_eq!(game.stats.health, HEARTS - 2);
     let mut game = encounter(Creeper, 26);
     advance(&mut game, &mut stream, &mut player, 50);
     assert!(game.wild.mobs[0].fuse > 0.);
@@ -414,14 +414,14 @@ fn enemy_arrows_fuse_escape_and_blast() {
     player.feet = before;
     advance(&mut game, &mut stream, &mut player, 135);
     assert!(game.wild.mobs.is_empty() && game.drops.is_empty());
-    assert_eq!(game.stats.health, 6);
+    assert_eq!(game.stats.health, HEARTS - 4);
 }
 
 #[test]
 fn direction_stamina_wear_cooldown_and_loot_are_atomic() {
     let (mut stream, mut player) = field();
     let mut game = encounter(Cow, 24);
-    game.bag.slots[0] = Some(Stack::new(Item::IronSword, 1));
+    game.bag.slots[0] = Some(Stack::new(Item::GemSword, 1));
     let fresh = game.bag.held().unwrap();
     player.facing = IVec2::NEG_X;
     press(&mut game, &mut stream, &player);
@@ -436,11 +436,11 @@ fn direction_stamina_wear_cooldown_and_loot_are_atomic() {
         manual: false,
     });
     press(&mut game, &mut stream, &player);
-    assert_eq!(game.wild.mobs[0].hp, 6);
+    assert_eq!(game.wild.mobs[0].hp, 8);
     assert_eq!(game.bag.held(), Some(fresh));
     game.drops.clear();
     press(&mut game, &mut stream, &player);
-    assert_eq!(game.stats.stamina, 84.);
+    assert_eq!(game.stats.stamina, STAMINA - 16.);
     assert!(game.wild.mobs.is_empty());
     assert_eq!(game.bag.held().unwrap().uses, fresh.uses - 1);
     assert_eq!(game.drops.len(), 2);
@@ -463,10 +463,10 @@ fn direction_stamina_wear_cooldown_and_loot_are_atomic() {
 fn bows_consume_exactly_one_arrow_and_armor_wears_only_on_damage() {
     let (mut stream, mut player) = field();
     let mut game = encounter(Sheep, 92);
-    game.bag.slots[0] = Some(Stack::new(Item::IronBow, 1));
+    game.bag.slots[0] = Some(Stack::new(Item::GemBow, 1));
     press(&mut game, &mut stream, &player);
     assert_eq!(game.notice, "NEED ARROWS");
-    assert_eq!(game.stats.stamina, 100.);
+    assert_eq!(game.stats.stamina, STAMINA);
     game.bag.slots[6] = Some(Stack::new(Item::Arrow, 1));
     press(&mut game, &mut stream, &player);
     assert!(game.bag.slots[6].is_none());
@@ -480,12 +480,13 @@ fn bows_consume_exactly_one_arrow_and_armor_wears_only_on_damage() {
     for _ in 0..2 {
         game.incoming(&mut player, &stream, 5, DVec2::X);
     }
-    assert_eq!(game.stats.health, 7);
+    assert_eq!(game.stats.health, HEARTS - 3);
     assert_eq!(game.armor.unwrap().uses, Item::IronArmor.durability() - 1);
     game.stats.injury = 0.;
     game.armor.as_mut().unwrap().uses = 1;
-    game.incoming(&mut player, &stream, 12, DVec2::X);
+    game.incoming(&mut player, &stream, HEARTS + 2, DVec2::X);
     assert!(game.armor.is_none());
+    assert_eq!(game.broken.unwrap().0, Item::IronArmor);
     assert_eq!(game.stats.health, 0);
 }
 
@@ -558,7 +559,7 @@ fn habitats_water_construction_day_night_and_reload() {
     );
     for layer in Layer::ALL {
         let (kind, rank) = Kind::habitat(layer, 0, true).unwrap();
-        if layer.underground() {
+        if layer != Layer::Surface {
             assert!(!kind.passive());
         }
         assert!(rank <= 3);
@@ -866,7 +867,7 @@ fn blast_respects_cover_salvage_floors_storage_and_signed_margins() {
     let pos = center * TILE + 8;
     player.feet = (pos - IVec2::X * 16).as_dvec2();
     game.explode(&mut player, &mut stream, pos, 4);
-    assert_eq!(game.stats.health, 6);
+    assert_eq!(game.stats.health, HEARTS - 4);
     assert_eq!(game.wild.mobs[0].hp, 9);
     assert_eq!(
         stream.tile(wall).unwrap().structure(),

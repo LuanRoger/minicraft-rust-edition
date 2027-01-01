@@ -67,7 +67,7 @@ pub(super) fn record(
     assert_eq!(stream.layer, layer);
     if layer == Layer::Lava && tick == 210 {
         assert_eq!(game.notice, "LAVA");
-        assert!(game.stats.health < 10);
+        assert!(game.stats.health < crate::player::gameplay::HEARTS);
     }
     if matches!(tick, 360..=392) {
         assert_eq!(stream.origin_pixels().x != 0, tick >= 376);

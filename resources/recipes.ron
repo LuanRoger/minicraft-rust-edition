@@ -24,6 +24,8 @@
     (id:"iron_pick", station:Anvil, category:Tools, inputs:[(Ingot,2),(Wood,1)], output:(IronPick,1)),
     (id:"iron_axe", station:Anvil, category:Tools, inputs:[(Ingot,2),(Wood,1)], output:(IronAxe,1)),
     (id:"gem_pick", station:Anvil, category:Tools, discover:Gem, inputs:[(Gem,2),(Bullion,1),(Ingot,1)], output:(GemPick,1)),
+    (id:"ember", station:Anvil, category:Tools, discover:Obsidian, inputs:[(Obsidian,3),(Lapis,2),(Bullion,1)], output:(Ember,1)),
+    (id:"prism", station:Anvil, category:Tools, discover:Cloud, inputs:[(Cloud,4),(Gem,2),(Lapis,2)], output:(Prism,1)),
     (id:"lantern", station:Anvil, category:Home, discover:Cloud, inputs:[(Bullion,1),(Cloud,1),(Torch,1)], output:(Lantern,1)),
     (id:"dark_forge", station:Anvil, category:Tools, discover:Obsidian, inputs:[(Obsidian,1),(Wood,1)], output:(GemPick,1)),
     (id:"bread", station:Oven, category:Supplies, inputs:[(Wheat,3)], output:(Bread,1)),

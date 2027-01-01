@@ -41,6 +41,7 @@ pub(super) fn drive(
 ) {
     // Keep the benchmark's stationary camera and full-health travel assertions.
     game.grace = 2.;
+    game.progress = crate::player::gameplay::Progress::SkyOpen;
     keys.reset_all();
     run.wait += 1;
     assert!(run.wait < 1800, "layer replay stalled");
@@ -195,7 +196,7 @@ pub(super) fn record(
     if stream.layer.underground() {
         assert_eq!(sky.sun.intensity + sky.moon.intensity, 0.);
     }
-    assert_eq!(game.stats.health, 10);
+    assert_eq!(game.stats.health, crate::player::gameplay::HEARTS);
     println!("population,{:?},{:?}", stream.layer, game.population());
     let name = format!(
         "{:02}-{:?}-{}",

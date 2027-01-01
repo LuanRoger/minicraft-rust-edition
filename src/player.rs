@@ -310,6 +310,9 @@ pub(crate) fn control(
             tile_at(&stream, player.feet.round().as_ivec2()).and_then(|tile| tile.feature)
         && let Some(layer) = stream.layer.travel(stairs)
     {
+        if !game.can_travel(layer) {
+            return;
+        }
         config.layer = layer;
         let cell = player
             .feet

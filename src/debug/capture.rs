@@ -74,6 +74,12 @@ pub(super) fn install(app: &mut App) {
             16_666_667,
         )));
         match std::env::var("MINICRAFT_PLAY").as_deref() {
+            Ok("progression") => {
+                app.add_systems(
+                    PreUpdate,
+                    progression::drive.after(bevy::input::InputSystems),
+                );
+            }
             Ok("gamepad" | "gamepad-native" | "gamepad-large") => {
                 app.add_systems(PreUpdate, gamepad::drive.after(bevy::input::InputSystems));
             }
@@ -149,6 +155,7 @@ mod layers;
 mod materials;
 mod motion;
 mod play;
+mod progression;
 
 fn save_screen(commands: &mut Commands, screen: &RenderTarget, path: PathBuf, end: bool) {
     commands.spawn(Screenshot(screen.clone())).observe(

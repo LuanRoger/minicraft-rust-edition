@@ -162,8 +162,8 @@ impl Game {
             amount = damage.saturating_sub(armor.item.power()).max(1);
             armor.uses -= 1;
             if armor.uses == 0 {
+                self.broken = Some((armor.item, 1.6));
                 self.armor = None;
-                self.say("ARMOR BROKE");
             }
         }
         self.stats.health = self.stats.health.saturating_sub(amount);
@@ -180,6 +180,7 @@ impl Game {
     fn hit(&mut self, index: usize, stream: &Stream, damage: u8, direction: DVec2) -> bool {
         let mob = &mut self.wild.mobs[index];
         let pos = mob.pixel();
+        let dealt = damage.min(mob.hp);
         if mob.hurt > 0. {
             return false;
         }
@@ -213,6 +214,7 @@ impl Game {
             }
             self.fx.burst(pos, [247, 112, 92], 5);
         }
+        self.fx.damage(pos, dealt);
         true
     }
 
@@ -245,7 +247,23 @@ impl Game {
         } else {
             self.aimed(stream, player, if sword { 25. } else { 19. })
         };
-        if !sword && !ranged && target.is_none() {
+        let boss = self.encounter.filter(|boss| {
+            let delta = boss.pos - player.feet;
+            let distance = delta.length();
+            distance
+                <= (if ranged {
+                    160.
+                } else if sword {
+                    26.
+                } else {
+                    20.
+                })
+                && (distance < 8.
+                    || delta.dot(player.facing.as_dvec2())
+                        >= distance * if ranged { 0.72 } else { 0.35 })
+                && clear(stream, player.feet, boss.pos)
+        });
+        if !sword && !ranged && target.is_none() && boss.is_none() {
             if self.target.is_some() {
                 return self.strike(stream);
             }
@@ -259,6 +277,13 @@ impl Game {
         }
         let mut direction = player.facing.as_dvec2();
         let mut wear = false;
+        let damage = held.map_or(1, |item| {
+            if sword || ranged {
+                item.power()
+            } else {
+                item.power() + 1
+            }
+        });
         if ranged {
             if self.wild.shots.len() >= MAX_SHOTS {
                 return;
@@ -276,33 +301,28 @@ impl Game {
             if stack.count == 0 {
                 *slot = None;
             }
-            if let Some(index) =
-                self.aimed(stream, player, Arrow::speed(held.unwrap().power(), true))
-            {
+            if let Some(boss) = boss {
+                direction = (boss.pos - player.feet)
+                    .try_normalize()
+                    .unwrap_or(direction);
+            } else if let Some(index) = self.aimed(stream, player, Arrow::speed(damage, true)) {
                 direction = self.wild.mobs[index].pos - player.feet;
             }
-            self.wild.shots.push(Arrow::new(
-                player.feet,
-                direction,
-                held.unwrap().power(),
-                true,
-            ));
+            self.wild
+                .shots
+                .push(Arrow::new(player.feet, direction, damage, true));
             wear = true;
+        } else if boss.is_some() {
+            self.hit_boss(damage);
+            wear = held.is_some();
         } else if let Some(index) = target {
-            let damage = held.map_or(1, |item| {
-                if sword {
-                    item.power()
-                } else {
-                    item.power() + 1
-                }
-            });
             if !self.hit(index, stream, damage, direction) {
                 return;
             }
             wear = held.is_some();
         }
         if wear {
-            self.bag.slots[self.bag.selected].as_mut().unwrap().uses -= 1;
+            self.wear();
         }
         self.stats.spend(cost);
         self.cooldown = if ranged {
@@ -335,6 +355,17 @@ impl Game {
                 }
                 shot.pos = next;
                 if shot.friendly {
+                    if self.encounter.is_some_and(|b| {
+                        b.pos.distance_squared(next) <= 81. && clear(stream, next, b.pos)
+                    }) {
+                        let damage = shot.damage;
+                        self.wild.shots.swap_remove(i);
+                        self.hit_boss(damage);
+                        if self.encounter.is_none() {
+                            return;
+                        }
+                        continue 'flight;
+                    }
                     if let Some(target) = self.wild.mobs.iter().position(|m| {
                         m.pos.distance_squared(next) <= 36. && clear(stream, next, m.pos)
                     }) {
@@ -349,6 +380,9 @@ impl Game {
                     let (damage, dir) = (shot.damage, shot.direction);
                     self.wild.shots.swap_remove(i);
                     self.incoming(player, stream, damage, dir);
+                    if self.stats.health == 0 {
+                        return;
+                    }
                     continue 'flight;
                 }
             }

@@ -27,7 +27,18 @@ pub(crate) fn panel(
     let kinds = [
         Cow, Pig, Sheep, Zombie, Slime, Creeper, Skeleton, Snake, Knight,
     ];
-    let Game { wild: w, farm, .. } = &mut *game;
+    let objective = game.objective();
+    let Game {
+        wild: w,
+        farm,
+        encounter,
+        progress,
+        celebration,
+        bag,
+        stats,
+        armor,
+        ..
+    } = &mut *game;
     let p = player.position();
     let active = w
         .mobs
@@ -39,6 +50,49 @@ pub(crate) fn panel(
     egui::Window::new("Entities & AI (F9)")
         .vscroll(true)
         .show(contexts.ctx_mut().unwrap(), |ui| {
+            ui.collapsing("Bosses & Progression", |ui| {
+                ui.label(format!("{progress:?} • {objective}"));
+                ui.label(format!(
+                    "HP {}/{} • Energy {:.0}/{} • Hunger {:.0}/100",
+                    stats.health, HEARTS, stats.stamina, STAMINA, stats.hunger
+                ));
+                if let Some(piece) = armor {
+                    ui.label(format!("{} • {} hits left", piece.item.name(), piece.uses));
+                }
+                if let Some(boss) = encounter {
+                    ui.label(format!(
+                        "{:?} {}/{} • {}",
+                        boss.kind, boss.hp, boss.kind.health(), boss.hint()
+                    ));
+                    if ui.button("Start second phase").clicked() {
+                        boss.hp = boss.hp.min(boss.kind.health() / 2);
+                    }
+                    if ui.button("End duel").clicked() {
+                        *encounter = None;
+                        w.shots.clear();
+                    }
+                } else {
+                    ui.horizontal(|ui| {
+                        if ui.button("Reset seals").clicked() {
+                            *progress = bosses::Progress::Bound;
+                            *celebration = 0.;
+                        }
+                        if ui.button("Open Sky").clicked() {
+                            *progress = bosses::Progress::SkyOpen;
+                            *celebration = 0.;
+                        }
+                    });
+                    if ui.button("Add duel kit to free slots").clicked() {
+                        for (item, n) in [
+                            (Item::Ember, 1), (Item::Prism, 1), (Item::GemSword, 1),
+                            (Item::GemBow, 1), (Item::Arrow, 60), (Item::GemArmor, 1),
+                            (Item::Bread, 6),
+                        ] {
+                            bag.take(&mut Stack::new(item, n));
+                        }
+                    }
+                }
+            });
             ui.collapsing("Farm", |ui| {
                 ui.label(farm.inspect(Game::facing(&player)));
                 ui.label(format!(
@@ -102,7 +156,10 @@ pub(crate) fn panel(
                         .prefix("Rank "),
                 );
                 if ui
-                    .add_enabled(w.mobs.len() < LIMIT, egui::Button::new("Spawn"))
+                    .add_enabled(
+                        encounter.is_none() && w.mobs.len() < LIMIT,
+                        egui::Button::new("Spawn"),
+                    )
                     .clicked()
                 {
                     let kind = kinds[c.kind];

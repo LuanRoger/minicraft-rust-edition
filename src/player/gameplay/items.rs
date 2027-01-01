@@ -52,6 +52,8 @@ items! {
     Lapis: "LAPIS", "lapis";
     Cloud: "SKY ORE", "cloud_ore";
     Obsidian: "OBSIDIAN", "obsidian";
+    Ember: "EMBER CORE", "obsidian_heart";
+    Prism: "DAWN PRISM", "shard";
     Plank: "PLANK", "plank" => Floor;
     Wall: "WALL", "plank_wall" => Wall;
     StoneWall: "MASONRY", "stone_wall" => StoneWall;
@@ -163,7 +165,7 @@ impl Item {
 
     pub(super) fn food(self) -> u8 {
         match self {
-            Self::Apple => 28,
+            Self::Apple => 18,
             Self::Bread => 55,
             Self::Carrot | Self::Tomato => 10,
             Self::Potato => 5,
@@ -202,25 +204,10 @@ pub(crate) struct Inventory<const N: usize> {
     pub(super) moving: Option<usize>,
 }
 
-impl Default for Bag {
-    fn default() -> Self {
-        let mut slots = [None; SLOTS];
-        slots[0] = Some(Stack::new(Item::Axe, 1));
-        slots[1] = Some(Stack::new(Item::Pick, 1));
-        slots[2] = Some(Stack::new(Item::Apple, 2));
-        Self {
-            slots,
-            selected: 0,
-            open: false,
-            moving: None,
-        }
-    }
-}
-
-impl Default for Chest {
+impl<const N: usize> Default for Inventory<N> {
     fn default() -> Self {
         Self {
-            slots: [None; 36],
+            slots: [None; N],
             selected: 0,
             open: false,
             moving: None,
@@ -409,6 +396,8 @@ mod tests {
     #[test]
     fn cancelling_a_move_never_removes_the_source_and_swaps_are_atomic() {
         let mut bag = Bag::default();
+        bag.slots[0] = Some(Stack::new(Item::Wood, 3));
+        bag.slots[1] = Some(Stack::new(Item::Stone, 2));
         let original = bag.slots;
         let press = |bag: &mut Bag, key| {
             let mut keys = ButtonInput::default();

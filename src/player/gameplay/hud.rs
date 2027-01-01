@@ -24,6 +24,7 @@ pub(super) struct Art {
     font: RgbaImage,
     hud: RgbaImage,
     digits: RgbaImage,
+    floating: Handle<Image>,
     keys: RgbaImage,
     pad: RgbaImage,
     device: Device,
@@ -64,6 +65,19 @@ macro_rules! art {
 }
 
 impl Art {
+    pub(super) fn number(&self, digit: u8) -> Sprite {
+        Sprite {
+            image: self.floating.clone(),
+            rect: Some(Rect::new(
+                f32::from(digit) * 5.,
+                5.,
+                f32::from(digit + 1) * 5.,
+                12.,
+            )),
+            ..default()
+        }
+    }
+
     fn menu(&self, out: &mut RgbaImage, view: &View) {
         let feedback = match view.message {
             "MOVED" | "CRAFTED" => GREEN,
@@ -110,7 +124,7 @@ impl Art {
                 fill(out, 10, 145, 324, 1, EDGE);
                 let recipe = book.current();
                 let count = book.recipes().count();
-                let title = book.station.map_or("HAND CRAFT", Item::name);
+                let title = book.station.map_or("CRAFTING", Item::name);
                 self.text(out, 12, 9, title, GOLD);
                 let category = book
                     .category
@@ -128,7 +142,9 @@ impl Art {
                 for (i, r) in book.recipes().enumerate().skip(start).take(7) {
                     let y = 32 + (i - start) as u32 * 16;
                     let item = r.output.0;
-                    let (status, color) = if !r.unlocked(view.seen) {
+                    let (status, color) = if !book.available(r) {
+                        ("-", DIM)
+                    } else if !r.unlocked(view.seen) {
                         ("?", EDGE)
                     } else if r.max(view.bag, view.seen) == 0 {
                         ("-", RED)
@@ -185,6 +201,11 @@ impl Art {
                     _ if item.sword() || item.bow() => {
                         format!("DMG {}   {} USES", item.power(), item.durability())
                     }
+                    Item::Ember => "CALL IN DUNGEON".into(),
+                    Item::Prism => "CALL IN SKY".into(),
+                    Item::Pick => "STONE AND IRON".into(),
+                    Item::IronPick => "GOLD LAPIS GEM".into(),
+                    Item::GemPick => "OBSIDIAN SKY ORE".into(),
                     _ if item.tool() => {
                         format!("{} USES  X{} POWER", item.durability(), item.power())
                     }
@@ -206,7 +227,11 @@ impl Art {
                         if u32::from(have) >= need { GREEN } else { RED },
                     );
                 }
-                let max = recipe.max(view.bag, view.seen);
+                let max = if book.available(recipe) {
+                    recipe.max(view.bag, view.seen)
+                } else {
+                    0
+                };
                 self.text(
                     out,
                     156,
@@ -214,7 +239,15 @@ impl Art {
                     &format!("< {} >     MAX {max}", book.times),
                     GOLD,
                 );
-                if !view.message.is_empty() {
+                if !book.available(recipe) {
+                    self.text(
+                        out,
+                        156,
+                        129,
+                        &format!("NEAR {}", recipe.station.unwrap().name()),
+                        GOLD,
+                    );
+                } else if !view.message.is_empty() {
                     self.text(out, 156, 129, view.message, feedback);
                 } else if !recipe.unlocked(view.seen) {
                     self.text(
@@ -457,6 +490,8 @@ fn description(held: Option<Stack>, device: Device) -> String {
         );
     }
     let hint = match item {
+        Item::Ember => "DUNGEON [Interact]".into(),
+        Item::Prism => "SKY [Interact]".into(),
         Item::Carrot | Item::Potato | Item::Tomato if device != Device::Keyboard => {
             "PLANT OR EAT".into()
         }
@@ -517,6 +552,7 @@ fn device_prompts_select_the_supplied_sprite_and_advance_one_cell() {
         device: Device::Keyboard,
         hud: default(),
         digits: default(),
+        floating: default(),
         keys: default(),
         icons: default(),
         sprites: default(),
@@ -524,7 +560,7 @@ fn device_prompts_select_the_supplied_sprite_and_advance_one_cell() {
     assert_eq!(art.pad.dimensions(), (304, 32));
     assert_eq!(
         art.layout(Game::INTRO, |_, _, _| {}),
-        8 * "WASD MOVE  SPACE USE  C CRAFT".len() as u32
+        8 * "SPACE HOLD TO GATHER  C CRAFT".len() as u32
     );
     for (device, tag, icon) in [
         (Device::Xbox, "[Interact]", art!("gui/gamepad/xbox/south")),
@@ -610,10 +646,10 @@ impl Panel {
 
     fn size(self) -> (u32, u32) {
         match self {
-            Self::Status => (90, 46),
+            Self::Status => (170, 46),
             Self::Belt => (220, 27),
             Self::Pack => (268, 216),
-            Self::Message => (256, 17),
+            Self::Message => (352, 17),
             Self::Menu => (344, 228),
         }
     }
@@ -634,10 +670,12 @@ pub(super) fn setup(
         .iter()
         .map(|icon| images.add(texture(icon.clone())))
         .collect();
+    let digits = art!("gui/inventory_counter");
     commands.insert_resource(Art {
         font: art!("gui/font"),
         hud: art!("gui/hud"),
-        digits: art!("gui/inventory_counter"),
+        floating: images.add(texture(digits.clone())),
+        digits,
         keys: art!("gui/osk"),
         pad: art!("gui/gamepad/atlas"),
         device: default(),
@@ -723,8 +761,12 @@ pub(super) struct View {
     seen: u128,
     region: (u32, usize),
     stats: [u8; 3],
+    guard: u8,
+    broken: Option<Item>,
     bag: Bag,
     message: &'static str,
+    objective: &'static str,
+    boss: Option<(bosses::Boss, u8)>,
     size: UVec2,
     scale: f32,
     enabled: bool,
@@ -760,6 +802,16 @@ pub(super) fn draw(
         "PAUSED   [Pause] RESUME"
     } else if game.menu.is_some() || game.dead() || game.bag.open {
         game.notice
+    } else if let Some(boss) = game.encounter {
+        boss.hint()
+    } else if game.celebration > 0. {
+        if game.progress.won() {
+            "VICTORY  DAYKITE FELL  SWIFT SPRINT"
+        } else {
+            "KILNBACK FELL  SKY STAIRS OPEN"
+        }
+    } else if game.broken.is_some() {
+        "[Craft] CRAFT A REPLACEMENT"
     } else if game.stats.exhausted {
         "EXHAUSTED"
     } else if game
@@ -772,6 +824,17 @@ pub(super) fn draw(
         game.notice
     } else if game.bag.held().is_some_and(|s| s.item.armor()) {
         "[Use] WEAR  [Unequip] REMOVE"
+    } else if game.stairs.is_some()
+        && matches!(game.layer, Layer::Dungeon | Layer::Sky)
+        && !game.progress.won()
+    {
+        match game.layer {
+            Layer::Dungeon if game.progress == bosses::Progress::Bound => {
+                "[Travel] UP  [Interact] CALL WITH EMBER CORE"
+            }
+            Layer::Sky => "[Travel] DOWN  [Interact] CALL WITH DAWN PRISM",
+            _ => "[Travel] TRAVEL UP",
+        }
     } else if let Some(stairs) = game.stairs {
         if stairs == Feature::StairsUp {
             "[Travel]  CLIMB UP"
@@ -780,12 +843,6 @@ pub(super) fn draw(
         }
     } else if game.stats.hunger < 10. {
         "HUNGRY"
-    } else if game
-        .bag
-        .held()
-        .is_some_and(|s| s.item.tool() && s.uses == 0)
-    {
-        "[Use] TO REPAIR"
     } else {
         game.hint
     };
@@ -800,11 +857,15 @@ pub(super) fn draw(
         region: (stream.revision, stream.loaded.len()),
         stats: [
             game.stats.health,
-            (game.stats.stamina / 10.).ceil() as u8,
+            (game.stats.stamina * 20. / STAMINA).ceil() as u8,
             (game.stats.hunger / 10.).ceil() as u8,
         ],
+        guard: game.grace.ceil() as u8,
+        broken: game.broken.map(|(item, _)| item),
         bag: game.bag,
         message,
+        objective: game.objective(),
+        boss: game.encounter.map(|b| (b.kind, b.hp)),
         size,
         scale,
         enabled: game.enabled,
@@ -828,16 +889,22 @@ pub(super) fn draw(
                 && old.size == view.size
                 && old.scale == view.scale
                 && match kind {
-                    Panel::Message => old.message == message && old.bag.open == bag.open,
+                    Panel::Message => {
+                        old.message == message
+                            && old.bag.open == bag.open
+                            && old.boss == view.boss
+                            && old.objective == view.objective
+                    }
                     Panel::Status => {
                         old.stats == view.stats
+                            && old.guard == view.guard
                             && old.bag.open == bag.open
                             && old.armor == view.armor
                     }
                     Panel::Pack => {
                         old.bag == *bag && old.region == view.region && old.armor == view.armor
                     }
-                    Panel::Belt => old.bag == *bag,
+                    Panel::Belt => old.bag == *bag && old.broken == view.broken,
                     Panel::Menu => {
                         old.chest == view.chest
                             && old.bag == *bag
@@ -856,11 +923,7 @@ pub(super) fn draw(
                 Panel::Pack => bag.open,
                 Panel::Menu => view.menu.is_some(),
                 Panel::Belt => !bag.open && game.menu.is_none(),
-                Panel::Message => {
-                    game.menu.is_none()
-                        && !message.is_empty()
-                        && (!bag.open || message != Game::INTRO)
-                }
+                Panel::Message => game.menu.is_none() && (bag.open || !message.is_empty()),
                 Panel::Status => view.menu.is_none() && !bag.open,
             }
         };
@@ -894,6 +957,9 @@ pub(super) fn draw(
             Panel::Menu => art.menu(&mut out, &view),
             Panel::Status => {
                 panel(&mut out, 0, 0, w, if view.armor.is_some() { h } else { 34 });
+                if view.guard > 0 {
+                    art.text(&mut out, 89, 22, &format!("GUARD {}", view.guard), GOLD);
+                }
                 if let Some(stack) = view.armor {
                     imageops::overlay(&mut out, &art.icons[stack.item as usize], 5, 34);
                     let remaining = 68 * u32::from(stack.uses) / u32::from(stack.item.durability());
@@ -908,7 +974,7 @@ pub(super) fn draw(
                     );
                 }
                 for (row, n) in view.stats.iter().enumerate() {
-                    for i in 0..10 {
+                    for i in 0..if row == 2 { 10 } else { 20 } {
                         blit(
                             &mut out,
                             &art.hud,
@@ -923,9 +989,11 @@ pub(super) fn draw(
                 for i in 0..6 {
                     art.slot(&mut out, kind.slot(i), bag, i);
                 }
-                let name = bag.held().map_or("HAND", |s| s.item.name());
-                art.text(&mut out, 134, 5, name, GOLD);
-                if bag.held().is_some_and(|s| s.item.bow()) {
+                let item = view.broken.or_else(|| bag.held().map(|s| s.item));
+                art.text(&mut out, 134, 5, item.map_or("HAND", Item::name), GOLD);
+                if view.broken.is_some() {
+                    art.text(&mut out, 134, 15, "BROKE", RED);
+                } else if bag.held().is_some_and(|s| s.item.bow()) {
                     art.text(
                         &mut out,
                         134,
@@ -945,9 +1013,21 @@ pub(super) fn draw(
                 }
             }
             Panel::Message => {
-                let start = (w - art.layout(message, |_, _, _| {})) / 2;
-                panel(&mut out, start - 6, 0, w - 2 * start + 12, h);
-                art.text(&mut out, start, 5, message, GOLD);
+                let label =
+                    if bag.open && (message.is_empty() || message == Game::INTRO) && !view.paused {
+                        view.objective.to_owned()
+                    } else if !bag.open
+                        && !view.paused
+                        && let Some((kind, hp)) = view.boss
+                    {
+                        format!("{} {}/{}  {message}", kind.name(), hp, kind.health())
+                    } else {
+                        message.to_owned()
+                    };
+                let start = w.saturating_sub(art.layout(&label, |_, _, _| {})) / 2;
+                let margin = start.saturating_sub(6);
+                panel(&mut out, margin, 0, w - 2 * margin, h);
+                art.text(&mut out, start, 5, &label, GOLD);
             }
             Panel::Pack => {
                 panel(&mut out, 0, 0, w, h);

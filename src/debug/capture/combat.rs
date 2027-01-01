@@ -82,7 +82,7 @@ pub(super) fn drive(
         130 | 155 => keys.press(F9),
         145 => save(&mut commands, "inspector"),
         190 => {
-            assert!(game.stats.health < 10);
+            assert!(game.stats.health < crate::player::gameplay::HEARTS);
             game.stage(&[
                 (Creeper, p + IVec2::Y * 16),
                 (Sheep, p + IVec2::new(67, 12)),
@@ -106,7 +106,7 @@ pub(super) fn drive(
             save(&mut commands, "knockout");
         }
         420 => {
-            assert!(!game.dead() && game.stats.health == 10);
+            assert!(!game.dead() && game.stats.health == crate::player::gameplay::HEARTS);
             assert_eq!(game.population().0, 1);
             assert_eq!(game.bag.slots[3].unwrap().count, 7);
             save(&mut commands, "respawn");
@@ -119,6 +119,7 @@ pub(super) fn drive(
         432 => save(&mut commands, "miss"),
         453 => {
             clock.seek(10.);
+            game.bag.slots[0] = Some(Stack::new(Item::GemSword, 1));
             game.stage(&[(Cow, p + IVec2::X * 18)]);
             keys.press(Digit1);
             keys.press(ArrowRight);

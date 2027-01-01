@@ -5,6 +5,7 @@ const STEP_Z: f32 = 1.;
 
 #[derive(Default)]
 pub(crate) struct Effects {
+    numbers: Vec<(IVec2, u8, f32)>,
     pub(super) blast: Option<(IVec2, f32)>,
     previous: Option<(IVec2, bool, bool)>,
     swing: Option<Swing>,
@@ -29,7 +30,17 @@ struct Chip {
 }
 
 impl Effects {
+    pub(super) fn damage(&mut self, pos: IVec2, amount: u8) {
+        if self.numbers.len() < 12 {
+            self.numbers.push((pos, amount.min(99), 0.));
+        }
+    }
+
     pub(super) fn age(&mut self, dt: f32) {
+        self.numbers.retain_mut(|(_, _, age)| {
+            *age += dt;
+            *age < 0.55
+        });
         if let Some((_, life)) = &mut self.blast {
             *life -= dt;
             if *life <= 0. {
@@ -248,10 +259,19 @@ pub(super) fn flash(
     flash: Single<(&mut Transform, &mut LocalLight), With<Flash>>,
 ) {
     let (mut transform, mut light) = flash.into_inner();
-    light.enabled = game.enabled && game.fx.blast.is_some();
+    light.enabled = game.enabled && (game.fx.blast.is_some() || game.encounter.is_some());
+    light.color = LinearRgba::rgb(1., 0.42, 0.11);
+    light.radius = 80.;
     if let Some((p, life)) = game.fx.blast {
         transform.translation = (p - stream.origin_pixels()).as_vec2().extend(0.);
         light.intensity = life * 20.;
+    } else if let Some(boss) = game.encounter {
+        if boss.kind == bosses::Boss::Daykite {
+            light.color = LinearRgba::rgb(0.2, 0.85, 1.);
+        }
+        light.radius = if boss.warning() { 84. } else { 60. };
+        light.intensity = if boss.warning() { 3.2 } else { 1.8 };
+        transform.translation = (boss.pixel() - stream.origin_pixels()).as_vec2().extend(0.);
     }
 }
 
@@ -279,6 +299,16 @@ pub(super) fn draw(
     };
     if game.enabled {
         let feet = player.feet.round().as_ivec2();
+        if let Some(boss) = game.encounter {
+            boss.telegraph(&mut paint);
+        }
+        for &(pos, n, age) in &game.fx.numbers {
+            let p = pos + IVec2::Y * (21 + (age * 22.).round() as i32);
+            if n >= 10 {
+                paint(art.number(n / 10), p - IVec2::X * 5, 9.);
+            }
+            paint(art.number(n % 10), p, 9.);
+        }
         for shot in &game.wild.shots {
             let h = shot.height() as f32;
             let size = if shot.direction.x.abs() > shot.direction.y.abs() {

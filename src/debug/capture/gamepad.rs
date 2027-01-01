@@ -47,6 +47,8 @@ pub(super) fn drive(
             stream.build(cell, Some(Structure::Chest));
             player.preview_at((cell + IVec2::Y) * 16 + 8);
             *start = player.position();
+            game.bag.slots[0] = Some(Stack::new(Item::Axe, 1));
+            game.bag.slots[1] = Some(Stack::new(Item::Pick, 1));
             game.bag.slots[2] = Some(Stack::new(Item::Wood, 24));
             game.bag.slots[3] = Some(Stack::new(Item::Carrot, 8));
             game.bag.slots[6] = Some(Stack::new(Item::Stone, 12));

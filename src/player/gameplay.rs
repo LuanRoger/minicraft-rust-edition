@@ -1,5 +1,8 @@
 //! One local player. Simulation owns all transfers; rendering only reads the result.
+mod bosses;
 mod building;
+#[cfg(feature = "debug-tools")]
+pub(crate) use bosses::Progress;
 mod combat;
 pub(super) use combat::MAX_SHOTS;
 mod crafting;
@@ -27,6 +30,8 @@ use std::collections::HashMap;
 
 const MAX_DROPS: usize = 128;
 const REACH: i32 = 19;
+pub(crate) const HEARTS: u8 = 20;
+const STAMINA: f32 = 120.;
 
 pub(crate) fn install(app: &mut App) {
     #[cfg(target_os = "linux")]
@@ -62,18 +67,20 @@ pub(crate) struct Vitals {
     rest: f32,
     recovery: f32,
     injury: f32,
+    meal: f32,
 }
 
 impl Default for Vitals {
     fn default() -> Self {
         Self {
-            health: 10,
-            stamina: 100.,
+            health: HEARTS,
+            stamina: STAMINA,
             hunger: 100.,
             exhausted: false,
             rest: 0.,
             recovery: 0.,
             injury: 0.,
+            meal: 0.,
         }
     }
 }
@@ -82,8 +89,8 @@ impl Vitals {
     fn spend(&mut self, cost: f32) {
         self.stamina = (self.stamina - cost).max(0.);
         self.exhausted |= self.stamina == 0.;
-        self.rest = 0.65;
-        self.hunger = (self.hunger - cost * 0.10).max(0.);
+        self.rest = 0.32;
+        self.hunger = (self.hunger - cost * 0.05).max(0.);
     }
 
     fn damage(&mut self) {
@@ -100,22 +107,24 @@ impl Vitals {
         }
         self.injury -= dt;
         self.rest -= dt;
-        self.hunger = (self.hunger - dt * 0.15).max(0.);
+        self.meal = (self.meal - dt).max(0.);
+        self.hunger = (self.hunger - dt * 0.09).max(0.);
         if swimming || (sprinting && !self.exhausted) {
-            self.spend(dt * if swimming { 8. } else { 18. });
+            self.spend(dt * if swimming { 10. } else { 18. });
         } else if self.rest <= 0. {
-            self.stamina = (self.stamina + dt * if self.hunger > 0. { 22. } else { 9. }).min(100.);
-            if self.stamina >= 30. {
+            self.stamina =
+                (self.stamina + dt * if self.hunger > 0. { 38. } else { 18. }).min(STAMINA);
+            if self.stamina >= 12. {
                 self.exhausted = false;
             }
         }
         if (swimming && self.exhausted) || self.hunger == 0. {
             self.damage();
-        } else if self.health < 10 && self.hunger >= 65. && self.injury <= 0. {
+        } else if self.health < HEARTS && self.hunger >= 65. && self.injury <= 0. {
             self.recovery += dt;
             if self.recovery >= 6. {
                 self.health += 1;
-                self.hunger -= 4.;
+                self.hunger -= 3.;
                 self.recovery = 0.;
             }
         }
@@ -131,16 +140,22 @@ struct Target {
 }
 
 impl Target {
+    fn tool(self, bag: &Bag) -> Option<Item> {
+        use Item::*;
+        let held = bag.held()?.item;
+        match (self.tool?, held) {
+            (Axe, Axe | IronAxe) | (Pick, Pick | IronPick | GemPick) => Some(held),
+            _ => None,
+        }
+    }
+
     fn needs(self, bag: &Bag) -> Option<&'static str> {
         use Item::*;
-        let held = bag.held().map(|s| s.item);
-        match self.tool? {
-            Axe if !matches!(held, Some(Axe | IronAxe)) => Some("NEED AXE"),
-            Pick if self.loot == Obsidian && held != Some(GemPick) => Some("NEED GEM PICK"),
-            Pick if self.loot == Gem && !matches!(held, Some(IronPick | GemPick)) => {
-                Some("NEED IRON PICK")
-            }
-            Pick if !matches!(held, Some(Pick | IronPick | GemPick)) => Some("NEED PICKAXE"),
+        let tier = self.tool(bag).map_or(0, Item::power);
+        match self.loot {
+            Iron if tier < 1 => Some("NEED PICKAXE"),
+            Gold | Lapis | Gem if tier < 2 => Some("NEED IRON PICK"),
+            Obsidian | Cloud if tier < 3 => Some("NEED GEM PICK"),
             _ => None,
         }
     }
@@ -155,12 +170,12 @@ impl Target {
             Some(Feature::CloudOre) => (Item::Cloud, Some(Item::Pick), 2),
             Some(Feature::ObsidianOre) => (Item::Obsidian, Some(Item::Pick), 3),
             Some(Feature::Plant(Plant::Oak | Plant::Birch | Plant::Spruce)) => {
-                (Item::Wood, Some(Item::Axe), 3)
+                (Item::Wood, Some(Item::Axe), 6)
             }
-            Some(Feature::Plant(Plant::Cactus)) => (Item::Cactus, Some(Item::Axe), 2),
+            Some(Feature::Plant(Plant::Cactus)) => (Item::Cactus, Some(Item::Axe), 4),
             Some(Feature::Plant(Plant::Fern)) => (Item::Seeds, None, 1),
             Some(Feature::Plant(_)) => (Item::Flower, None, 1),
-            None if tile.terrain == Terrain::Rock => (Item::Stone, Some(Item::Pick), 3),
+            None if tile.terrain == Terrain::Rock => (Item::Stone, Some(Item::Pick), 6),
             _ => return None,
         };
         Some(Self {
@@ -195,6 +210,9 @@ pub(crate) struct Drop {
 #[derive(Resource)]
 pub(crate) struct Game {
     wild: creatures::Wildlife,
+    pub(crate) progress: bosses::Progress,
+    encounter: Option<bosses::Encounter>,
+    celebration: f32,
     armor: Option<Stack>,
     pub(crate) grace: f32,
     pub(crate) enabled: bool,
@@ -217,6 +235,7 @@ pub(crate) struct Game {
     respawn: f32,
     pub(crate) notice: &'static str,
     notice_time: f32,
+    broken: Option<(Item, f32)>,
     pub(crate) fx: Effects,
 }
 
@@ -224,6 +243,9 @@ impl Default for Game {
     fn default() -> Self {
         Self {
             wild: default(),
+            progress: default(),
+            encounter: None,
+            celebration: 0.,
             armor: None,
             grace: 0.,
             enabled: true,
@@ -246,6 +268,7 @@ impl Default for Game {
             respawn: 0.,
             notice: Self::INTRO,
             notice_time: 6.,
+            broken: None,
             fx: default(),
         }
     }
@@ -253,6 +276,7 @@ impl Default for Game {
 
 impl Game {
     fn enter(&mut self, layer: Layer) {
+        self.encounter = None;
         self.wild.leave(self.layer);
         self.farm.cancel_cast();
         self.grace = self.grace.max(1.);
@@ -284,14 +308,13 @@ impl Game {
         }
     }
 
-    const INTRO: &'static str = "[Move] MOVE  [Use] USE  [Craft] CRAFT";
+    const INTRO: &'static str = "[Use] HOLD TO GATHER  [Craft] CRAFT";
+    pub(crate) fn modal(&self) -> bool {
+        self.enabled && (self.bag.open || self.menu.is_some())
+    }
     pub(super) fn speed(&self, swimming: bool, keys: &Buttons) -> f64 {
-        if !self.enabled {
-            1.
-        } else if self.stats.exhausted {
-            0.6
-        } else if !swimming && keys.pressed(Action::Sprint) {
-            1.55
+        if self.enabled && !self.stats.exhausted && !swimming && keys.pressed(Action::Sprint) {
+            if self.progress.won() { 1.9 } else { 1.55 }
         } else {
             1.
         }
@@ -299,6 +322,7 @@ impl Game {
 
     pub(super) fn hurt(&self) -> bool {
         self.stats.injury > 1.05
+            || (self.stats.injury > 0. && (self.stats.injury * 10.) as u32 % 3 == 1)
     }
 
     pub(super) fn armor_tier(&self) -> u32 {
@@ -314,14 +338,21 @@ impl Game {
     }
 
     fn eat(&mut self) {
-        if self.stats.hunger > 99. && self.stats.health == 10 && self.stats.stamina > 99. {
+        if self.stats.meal > 0. {
+            return self.say("FINISH EATING FIRST");
+        }
+        if self.stats.hunger > 99.
+            && self.stats.health == HEARTS
+            && self.stats.stamina > STAMINA - 1.
+        {
             return self.say("ALREADY FULL");
         }
         let food = self.bag.remove_one().unwrap().item;
+        self.stats.meal = 0.8;
         self.stats.hunger = (self.stats.hunger + f32::from(food.food())).min(100.);
-        self.stats.stamina = (self.stats.stamina + 35.).min(100.);
+        self.stats.stamina = (self.stats.stamina + 35.).min(STAMINA);
         self.stats.exhausted = false;
-        self.stats.health = (self.stats.health + 1).min(10);
+        self.stats.health = (self.stats.health + 1 + food.food() / 20).min(HEARTS);
         self.say(match food {
             Item::Apple => "ATE APPLE",
             Item::Bread => "ATE BREAD",
@@ -338,21 +369,39 @@ impl Game {
         });
     }
 
+    fn wear(&mut self) {
+        let slot = &mut self.bag.slots[self.bag.selected];
+        let tool = slot.as_mut().unwrap();
+        tool.uses -= 1;
+        if tool.uses == 0 && tool.item != Item::Can {
+            self.broken = Some((tool.item, 1.6));
+            *slot = None;
+        }
+    }
+
     fn strike(&mut self, stream: &mut Stream) {
         let Some(target) = self.target else {
             return self.say("FACE A TREE ROCK OR PLANT");
         };
         if let Some(hint) = target.needs(&self.bag) {
-            if target.loot == Item::Cactus {
-                self.stats.damage();
-            }
             return self.say(hint);
         }
-        let cost = if target.tool.is_none() { 4. } else { 12. };
+        let tool = target.tool(&self.bag);
+        let cost = if target.tool.is_none() {
+            4.
+        } else if tool.is_some() {
+            8.
+        } else {
+            12.
+        };
         if self.stats.exhausted || self.stats.stamina < cost {
             return self.say("REST A MOMENT");
         }
-        let power = self.bag.held().map_or(1, |s| s.item.power());
+        if self.notice == "REST A MOMENT" {
+            self.notice = "";
+        }
+        let ordinary = matches!(target.loot, Item::Wood | Item::Stone | Item::Cactus);
+        let power = tool.map_or(1, |item| item.power() * if ordinary { 2 } else { 1 });
         let done = self.hits + power >= target.hits;
         let apple = target.loot == Item::Wood;
         if done && self.drops.len() + 1 + 2 * usize::from(apple) > MAX_DROPS {
@@ -362,19 +411,25 @@ impl Game {
             return;
         }
         self.stats.spend(cost);
-        let tool = target.tool.map(|_| {
-            let held = self.bag.slots[self.bag.selected].as_mut().unwrap();
-            held.uses -= 1;
-            held.item
-        });
+        if tool.is_some() {
+            self.wear();
+        } else if target.loot == Item::Cactus {
+            self.stats.damage();
+        }
         self.hits += power;
         self.cooldown = 0.28;
-        self.notice = "";
         self.fx.impact(target, tool, done);
         if done {
             let pos = target.cell * TILE + 8;
             self.drops.push(Drop {
-                stack: Stack::new(target.loot, target.hits),
+                stack: Stack::new(
+                    target.loot,
+                    if ordinary {
+                        target.hits / 2
+                    } else {
+                        target.hits
+                    },
+                ),
                 pos,
                 age: 0.,
                 manual: false,
@@ -449,18 +504,6 @@ impl Game {
                     self.eat();
                 }
             }
-            Some(s) if s.item.tool() && s.item != Item::Can && s.uses == 0 => {
-                if self.stats.stamina < 30. {
-                    return self.say("REST TO REPAIR");
-                }
-                if !pressed {
-                    return self.say("[Use] TO REPAIR");
-                }
-                let stack = self.bag.slots[self.bag.selected].as_mut().unwrap();
-                stack.uses = stack.item.durability();
-                self.stats.spend(30.);
-                self.say("REPAIRED");
-            }
             Some(s) if s.item.armor() => {
                 if pressed {
                     std::mem::swap(&mut self.armor, &mut self.bag.slots[self.bag.selected]);
@@ -495,14 +538,7 @@ impl Game {
         self.drops.retain_mut(|drop| {
             drop.age += dt;
             if drop.age > 180. {
-                if !drop.stack.item.tool() {
-                    return false;
-                }
-                // The starter tools have no other source. Keep them until a slot opens.
-                if !self.bag.has_space(drop.stack.item) {
-                    return true;
-                }
-                drop.pos = feet;
+                return false;
             }
             let range = if drop.manual { 10 } else { 23 };
             if drop.age < if drop.manual { 1. } else { 0.35 }
@@ -522,6 +558,7 @@ impl Game {
                     Item::Stone => "+ STONE",
                     Item::Apple if message == Some("+ WOOD") => "+ WOOD AND APPLE",
                     Item::Apple => "+ APPLE",
+                    Item::Acorn if message == Some("+ WOOD AND APPLE") => "+ WOOD  APPLE  ACORN",
                     Item::Acorn => "+ ACORN",
                     Item::Beef => "+ RAW BEEF",
                     Item::Pork => "+ RAW PORK",
@@ -538,7 +575,7 @@ impl Game {
                     Item::Gold => "+ GOLD ORE",
                     Item::Gem => "+ GEM",
                     Item::Lapis => "+ LAPIS",
-                    Item::Cloud => "+ CLOUD ORE",
+                    Item::Cloud => "+ SKY ORE",
                     Item::Obsidian => "+ OBSIDIAN",
                     _ => "PICKED UP",
                 });
@@ -558,7 +595,7 @@ fn play(
     mut game: ResMut<Game>,
     mut player: Single<&mut Player>,
     mut stream: ResMut<Stream>,
-    config: Res<WorldConfig>,
+    mut config: ResMut<WorldConfig>,
     keys: Res<Buttons>,
     time: Res<Time>,
     (mut weather, mut clock): (ResMut<Weather>, ResMut<WorldClock>),
@@ -579,15 +616,25 @@ fn play(
         game.enter(stream.layer);
     }
     let dt = time.delta_secs();
-    if !clock.paused && dt > 0. && clock.speed.is_finite() && clock.speed > 0. {
+    let world_dt = if game.modal() { 0. } else { dt };
+    if !clock.paused && world_dt > 0. && clock.speed.is_finite() && clock.speed > 0. {
         game.farm.advance(
             time.delta_secs_f64() * clock.speed,
             weather.current.rain >= 0.15,
         );
     }
-    game.refresh_farm(&mut stream, &player);
-    game.fx.age(dt);
-    game.cooldown -= dt;
+    if world_dt > 0. {
+        game.refresh_farm(&mut stream, &player);
+        game.fx.age(world_dt);
+        game.cooldown -= world_dt;
+        game.celebration = (game.celebration - world_dt).max(0.);
+        if let Some((_, remaining)) = &mut game.broken {
+            *remaining -= world_dt;
+            if *remaining <= 0. {
+                game.broken = None;
+            }
+        }
+    }
     game.notice_time -= dt;
     if game.notice_time <= 0. {
         game.notice = "";
@@ -596,6 +643,9 @@ fn play(
         game.respawn -= dt;
         if !game.dead() {
             game.stats = default();
+            if config.layer != Layer::Surface {
+                config.layer = Layer::Surface;
+            }
             **player = Player::default();
             game.wild.shots.clear();
             game.wild.scan = 0.;
@@ -624,6 +674,7 @@ fn play(
         return;
     };
     game.stairs = tile.feature.filter(|&f| stream.layer.travel(f).is_some());
+    game.check_retreat(&player);
     if !game.bag.open
         && dt > 0.
         && game.interact(&keys, &player, &mut stream, &mut clock, &mut weather)
@@ -632,9 +683,13 @@ fn play(
         game.hits = 0;
         return;
     }
-    let target = (!game.bag.open
-        && game.menu.is_none()
-        && !player.swimming
+    if game.modal() {
+        if game.bag.open && dt > 0. {
+            game.act(&keys, &mut stream, &player);
+        }
+        return;
+    }
+    let target = (!player.swimming
         && game.bag.held().is_none_or(|s| {
             s.item.food() == 0
                 && s.item.structure().is_none()
@@ -646,29 +701,27 @@ fn play(
     .flatten();
     if matches!(
         game.notice,
-        "NEED AXE" | "NEED PICKAXE" | "NEED IRON PICK" | "NEED GEM PICK"
+        "NEED PICKAXE" | "NEED IRON PICK" | "NEED GEM PICK"
     ) && target.and_then(|t| t.needs(&game.bag)) != Some(game.notice)
     {
         game.notice = "";
     }
-    if game.target != target || game.cooldown < -1.5 {
+    if game.target != target || game.cooldown < -8. {
         game.hits = 0;
         game.target = target;
     }
-    if !game.bag.open && game.menu.is_none() {
-        game.grace -= dt;
-        let running = player.walking && keys.pressed(Action::Sprint);
-        game.stats.update(dt, player.swimming, running);
-        if tile.terrain == Terrain::Lava && dt > 0. {
-            if game.stats.injury <= 0. {
-                game.fx.burst(feet, [255, 105, 30], 10);
-                game.say("LAVA");
-            }
-            game.stats.damage();
+    game.grace -= dt;
+    let running = player.walking && keys.pressed(Action::Sprint);
+    game.stats.update(dt, player.swimming, running);
+    if tile.terrain == Terrain::Lava && dt > 0. {
+        if game.stats.injury <= 0. {
+            game.fx.burst(feet, [255, 105, 30], 10);
+            game.say("LAVA");
         }
-        game.fx.step(&player, tile, &weather);
-        game.collect(feet, dt);
+        game.stats.damage();
     }
+    game.fx.step(&player, tile, &weather);
+    game.collect(feet, dt);
     let mut defeat = if game.stats.hunger == 0. {
         "STARVED  RESPAWNING"
     } else if player.swimming {
@@ -679,12 +732,13 @@ fn play(
     if game.stats.health > 0 && dt > 0. {
         game.act(&keys, &mut stream, &player);
         defeat = "CACTUS  RESPAWNING";
-        if !game.bag.open && game.menu.is_none() && game.stats.health > 0 {
+        if game.stats.health > 0 {
             defeat = "FELL IN COMBAT  RESPAWNING";
             game.simulate(&mut player, &mut stream, &clock, &weather, dt);
         }
     }
     if game.stats.health == 0 {
+        game.encounter = None;
         game.respawn = 1.6;
         game.target = None;
         game.hits = 0;
