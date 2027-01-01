@@ -14,7 +14,8 @@ mod tests;
 
 pub(crate) const LIMIT: usize = 48;
 const SITE: i32 = 6;
-const ACTIVE: f64 = 288.;
+pub(crate) const ACTOR_LIMIT: usize = LIMIT + 1; // One Sky boss alongside ordinary creatures.
+pub(super) const ACTIVE: f64 = 288.;
 const SITE_BUDGET: usize = 512;
 
 #[derive(Component)]
@@ -47,6 +48,16 @@ pub(super) fn draw(
             tag.value = mob.frame();
             transform.rotation = Quat::IDENTITY;
             *visible = Visibility::Inherited;
+        }
+        if let Some(boss) = game.encounter
+            && let Some((mut transform, mut tag, mut visible)) = poses.next()
+        {
+            *visible = Visibility::Inherited;
+            let p = boss.pixel() - stream.origin_pixels();
+            transform.translation = (p + IVec2::Y * (6 + boss.lift())).as_vec2().extend(3.);
+            transform.scale = Vec3::ONE;
+            transform.rotation = Quat::IDENTITY;
+            tag.value = boss.frame();
         }
         for shot in &game.wild.shots {
             let Some((mut transform, mut tag, mut visible)) = poses.next() else {
@@ -88,7 +99,7 @@ impl Kind {
     fn habitat(layer: Layer, roll: u32, night: bool) -> Option<(Self, u8)> {
         use Kind::*;
         let (kinds, rank): (&[Kind], _) = match layer {
-            Layer::Sky => (&[Sheep, Slime, Slime, Skeleton], 2),
+            Layer::Sky => (&[Slime, Slime, Skeleton], 3),
             Layer::Surface if roll % 5 < 3 => (&[Cow, Pig, Sheep], 0),
             Layer::Surface if night => (&[Zombie, Zombie, Slime, Creeper, Skeleton], 0),
             Layer::Surface => return None,
@@ -170,8 +181,9 @@ impl Mob {
     pub(super) fn new(kind: Kind, rank: u8, home: IVec2, pixel: IVec2, roll: u32) -> Self {
         use Kind::*;
         let health = match kind {
-            Pig | Sheep | Slime => 4,
-            Cow | Snake | Creeper => 6,
+            Pig | Sheep | Snake | Creeper => 6,
+            Cow => 8,
+            Slime => 4,
             Skeleton => 7,
             Zombie => 9,
             Knight => 13,
@@ -218,11 +230,11 @@ impl Mob {
             Pig => (Pork, 2, None),
             Sheep => (Cloth, 2, None),
             Slime => (Seeds, 2 + self.rank, None),
-            Zombie => (Cloth, 1, self.roll.is_multiple_of(5).then_some(Iron)),
+            Zombie => (Cloth, 1, self.roll.is_multiple_of(5).then_some(Arrow)),
             Skeleton => (Item::Arrow, 4 + self.rank, None),
             Creeper => (Torch, 2 + self.rank, None),
             Snake => (Scale, 1, None),
-            Knight => (Bullion, 1, self.roll.is_multiple_of(4).then_some(Gem)),
+            Knight => (Item::Arrow, 6, self.roll.is_multiple_of(4).then_some(Scale)),
         };
         [
             Some(Stack::new(item, count)),
@@ -406,8 +418,16 @@ impl Game {
         let steps = (dt * 30.).ceil() as u32;
         for _ in 0..steps {
             let step = dt / steps as f32;
+            if self.layer == Layer::Sky && !self.sky_defeated {
+                self.boss_step(player, stream, step);
+            }
+            if self.stats.health == 0 {
+                break;
+            }
             self.projectiles(player, stream, step);
-            self.behave(player, stream, weather, step);
+            if self.stats.health > 0 {
+                self.behave(player, stream, weather, step);
+            }
             if self.stats.health == 0 {
                 break;
             }
@@ -416,6 +436,11 @@ impl Game {
         {
             self.wild.controls.micros = start.elapsed().as_secs_f32() * 1e6;
         }
+    }
+
+    #[cfg(feature = "debug-tools")]
+    pub(crate) fn simulation_us(&self) -> f32 {
+        self.wild.controls.micros
     }
 
     #[cfg(feature = "debug-tools")]

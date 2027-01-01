@@ -13,7 +13,7 @@ The game starts with keyboard prompts. One player controls the game at a time.
 | Use, attack, shoot, place | Space | RT | R2 |
 | Interact | R | A | Cross |
 | Remove construction or restore bare soil | X | Right stick click | R3 |
-| Open hand crafting | C | X | Square |
+| Open crafting | C | X | Square |
 | Open inventory | E or Tab | Y | Triangle |
 | Hotbar | 1–6 | LB / RB | L1 / R1 |
 | Drop one | Q | D-pad down | D-pad down |
@@ -24,12 +24,13 @@ The game starts with keyboard prompts. One player controls the game at a time.
 | Pause / resume | Esc outside menus | Menu | Options |
 
 Face the target. **Use** swings the equipped tool, gathers resources, fires
-the bow, eats, wears armor, repairs worn tools, places structures, tills,
+the bow, eats, wears armor, places structures, tills,
 waters, refills, shears, casts and reels. Hold for repeatable attacks and
-gathering. Press again for deliberate actions such as repairs and reeling.
+gathering. Start with empty hands. Craft replacements when tools break.
 **Interact** opens doors, storage and stations, rests at a bed, plants,
-fertilizes, harvests and feeds animals. Use the hand crafting button for the
-portable recipe list even when facing furniture.
+fertilizes, harvests and feeds animals. Use **D-pad up** on a Surface up
+stair to reach the [Sky encounter](../progression.md).
+**Craft** shows hand and nearby recipes first, even when facing furniture.
 
 ## Menus
 

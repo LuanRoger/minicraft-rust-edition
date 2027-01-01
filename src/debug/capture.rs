@@ -39,9 +39,11 @@ impl Capture {
         let size = std::env::var("MINICRAFT_PLAY")
             .ok()
             .map(|mode| match mode.as_str() {
-                "inventory-native" | "gamepad-native" => UVec2::new(480, 270),
+                "inventory-native" | "gamepad-native" | "progression-native" => {
+                    UVec2::new(480, 270)
+                }
                 "inventory-small" => UVec2::new(640, 360),
-                "inventory-large" | "gamepad-large" => UVec2::new(1920, 1080),
+                "inventory-large" | "gamepad-large" | "progression-large" => UVec2::new(1920, 1080),
                 "small" | "build-small" => UVec2::new(640, 360),
                 "large" | "build-large" => UVec2::new(1920, 1080),
                 _ => UVec2::new(1280, 720),
@@ -74,6 +76,12 @@ pub(super) fn install(app: &mut App) {
             16_666_667,
         )));
         match std::env::var("MINICRAFT_PLAY").as_deref() {
+            Ok("progression" | "progression-native" | "progression-large") => {
+                app.add_systems(
+                    PreUpdate,
+                    progression::drive.after(bevy::input::InputSystems),
+                );
+            }
             Ok("gamepad" | "gamepad-native" | "gamepad-large") => {
                 app.add_systems(PreUpdate, gamepad::drive.after(bevy::input::InputSystems));
             }
@@ -149,6 +157,7 @@ mod layers;
 mod materials;
 mod motion;
 mod play;
+mod progression;
 
 fn save_screen(commands: &mut Commands, screen: &RenderTarget, path: PathBuf, end: bool) {
     commands.spawn(Screenshot(screen.clone())).observe(

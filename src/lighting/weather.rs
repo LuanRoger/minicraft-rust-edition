@@ -32,7 +32,7 @@ impl Conditions {
             coverage: Self::CLEAR.coverage + 0.75 * moisture,
             thickness: Self::CLEAR.thickness + 0.10 * moisture,
             wind: Self::CLEAR.wind + 16. * moisture * moisture,
-            rain: smoothstep(0.63, 0.98, moisture),
+            rain: smoothstep(0.79, 0.99, moisture),
             humidity: Self::CLEAR.humidity + 0.62 * moisture,
         }
     }
@@ -410,6 +410,25 @@ mod tests {
         let wet = replay[8].2[0];
         assert!(wet.x > 0.9 && wet.w > 0.3, "{wet:?}");
         assert!(replay[16].2[0].x > 0.6 && replay[16].2[0].w < replay[12].2[0].w);
+    }
+
+    #[test]
+    fn long_term_rain_is_intermittent() {
+        let mut wet = 0;
+        let mut storms = 0;
+        let seconds = 840 * 10;
+        for seed in 0..16 {
+            let mut front = Front::new(seed, 0, 0.);
+            for second in 0..seconds {
+                let rain = front.conditions(seed, second * u64::from(HZ)).rain;
+                wet += u64::from(rain >= 0.15);
+                storms += u64::from(rain >= 0.8);
+            }
+        }
+        let samples = seconds * 16;
+        println!("forecast seconds {samples}, wet {wet}, heavy {storms}");
+        assert!((5..=18).contains(&(100 * wet / samples)));
+        assert!(storms > 0 && storms < wet / 2);
     }
 
     #[test]

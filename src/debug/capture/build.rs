@@ -36,6 +36,8 @@ pub(super) fn inventory(
             let at = plot(&mut stream);
             stream.build(at, Some(Structure::Chest));
             player.preview_at((at + IVec2::Y) * 16 + 8);
+            game.bag.slots[0] = Some(Stack::new(Item::Axe, 1));
+            game.bag.slots[1] = Some(Stack::new(Item::Pick, 1));
             for (i, slot) in game.bag.slots.iter_mut().enumerate().skip(2) {
                 let (item, n) = [
                     (Item::Apple, 30),
@@ -173,6 +175,9 @@ pub(super) fn drive(
             run.plot = plot(&mut stream);
             player.preview_at((run.plot + IVec2::Y) * 16 + 8);
             println!("plot,{}", run.plot);
+            game.bag.slots[0] = Some(Stack::new(Item::Axe, 1));
+            game.bag.slots[1] = Some(Stack::new(Item::Pick, 1));
+            game.bag.slots[2] = Some(Stack::new(Item::Apple, 2));
             game.bag.slots[3] = Some(Stack::new(Item::Wood, 5));
             game.bag.slots[4] = Some(Stack::new(Item::Stone, 7));
         }

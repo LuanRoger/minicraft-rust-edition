@@ -245,7 +245,7 @@ impl Game {
 
     pub(super) fn wear_farm_tool(&mut self, cost: f32) {
         self.stats.spend(cost);
-        self.bag.slots[self.bag.selected].as_mut().unwrap().uses -= 1;
+        self.wear();
     }
 
     pub(super) fn farm_tool(&mut self, item: Item, player: &Player, stream: &mut Stream) {
@@ -481,7 +481,6 @@ impl Game {
             }
             let Some(crop) = crop else { return false };
             if !crop.stages.is_empty() {
-                self.hint = "HOE TO TILL";
                 return false;
             }
             self.hint = "[Interact] PLANT";

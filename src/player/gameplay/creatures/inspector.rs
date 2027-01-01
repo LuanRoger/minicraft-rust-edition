@@ -15,6 +15,7 @@ pub(super) struct Controls {
 pub(crate) fn panel(
     mut contexts: EguiContexts,
     mut open: Local<bool>,
+    mut config: ResMut<WorldConfig>,
     keys: Res<ButtonInput<KeyCode>>,
     mut game: ResMut<Game>,
     player: Single<&Player>,
@@ -27,7 +28,19 @@ pub(crate) fn panel(
     let kinds = [
         Cow, Pig, Sheep, Zombie, Slime, Creeper, Skeleton, Snake, Knight,
     ];
-    let Game { wild: w, farm, .. } = &mut *game;
+    let mut damage = 0;
+    let mut reset = false;
+    let Game {
+        wild: w,
+        farm,
+        encounter,
+        sky_defeated,
+        bag,
+        stats,
+        layer,
+        armor,
+        ..
+    } = &mut *game;
     let p = player.position();
     let active = w
         .mobs
@@ -39,6 +52,47 @@ pub(crate) fn panel(
     egui::Window::new("Entities & AI (F9)")
         .vscroll(true)
         .show(contexts.ctx_mut().unwrap(), |ui| {
+            egui::CollapsingHeader::new("Bosses & Progression").default_open(true).show(ui, |ui| {
+                ui.label(format!(
+                    "{layer:?}  |  HP {}/{}  |  energy {:.0}/{}  |  food {:.0}",
+                    stats.health, HEARTS, stats.stamina, STAMINA, stats.hunger
+                ));
+                let status = if *sky_defeated { "defeated" } else { "available" };
+                ui.label(format!("Sky: {status}  |  armor: {}  |  reward: none", armor.map_or(0, |s| s.uses)));
+                ui.horizontal(|ui| {
+                    for dest in [Layer::Surface, Layer::Sky, Layer::Dungeon] {
+                        if ui.button(format!("{dest:?}")).clicked() { config.layer = dest; }
+                    }
+                });
+                if let Some(boss) = encounter {
+                    let state = if !boss.engaged {
+                        "Idle"
+                    } else if boss.cooldown <= 0.35 {
+                        "Aiming"
+                    } else {
+                        "Flying"
+                    };
+                    let shots = w.shots.iter().filter(|s| s.boss).count();
+                    ui.label(format!(
+                        "{state}  |  {:.1}s  |  HP {}/{}  |  shots: {shots}",
+                        boss.cooldown, boss.hp, bosses::HEALTH
+                    ));
+                    ui.horizontal(|ui| {
+                        if ui.button("Engage").clicked() { boss.engaged = true; }
+                        if ui.button("Hit 10").clicked() { damage = 10; }
+                        if ui.button("Defeat").clicked() { damage = boss.hp; }
+                    });
+                }
+                ui.horizontal(|ui| {
+                    reset = ui.button("Reset / respawn").clicked();
+                    if ui.button("Kill player").clicked() { stats.health = 0; }
+                    if ui.button("Add gear").clicked() {
+                        for (item, n) in [(Item::GemSword, 1), (Item::GemBow, 1), (Item::Arrow, 80), (Item::GemArmor, 1)] {
+                            bag.take(&mut Stack::new(item, n));
+                        }
+                    }
+                });
+            });
             ui.collapsing("Farm", |ui| {
                 ui.label(farm.inspect(Game::facing(&player)));
                 ui.label(format!(
@@ -102,7 +156,10 @@ pub(crate) fn panel(
                         .prefix("Rank "),
                 );
                 if ui
-                    .add_enabled(w.mobs.len() < LIMIT, egui::Button::new("Spawn"))
+                    .add_enabled(
+                        w.mobs.len() < LIMIT,
+                        egui::Button::new("Spawn"),
+                    )
                     .clicked()
                 {
                     let kind = kinds[c.kind];
@@ -219,6 +276,12 @@ pub(crate) fn panel(
                 ));
             }
         });
+    if reset {
+        game.end_encounter();
+        game.sky_defeated = false;
+    } else if damage > 0 {
+        game.hit_boss(damage);
+    }
 }
 
 pub(crate) fn ranges(game: Res<Game>, stream: Res<Stream>, mut gizmos: Gizmos) {

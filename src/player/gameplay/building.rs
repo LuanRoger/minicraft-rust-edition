@@ -15,6 +15,7 @@ fn occupies(feet: IVec2, cell: IVec2) -> bool {
 impl Game {
     pub(super) fn occupied(&self, player: &Player, cell: IVec2) -> bool {
         occupies(player.feet.round().as_ivec2(), cell)
+            || self.encounter.is_some_and(|b| occupies(b.pixel(), cell))
             || self.wild.mobs.iter().any(|mob| occupies(mob.pixel(), cell))
             || self
                 .wild
@@ -105,6 +106,9 @@ impl Game {
             return self.say("EAT BEFORE SLEEP");
         }
         let skipped = (0.25 - clock.fraction).rem_euclid(1.) * clock.day_seconds;
+        if clock.fraction > 0.25 {
+            clock.day = clock.day.saturating_add(1);
+        }
         self.farm.advance(skipped, false);
         weather.sleep(skipped);
         clock.fraction = 0.25;
@@ -113,9 +117,9 @@ impl Game {
             self.wild.shots.clear();
         }
         self.stats.hunger -= 10.;
-        self.stats.stamina = 100.;
+        self.stats.stamina = STAMINA;
         self.stats.exhausted = false;
-        self.stats.health = (self.stats.health + 3).min(10);
+        self.stats.health = (self.stats.health + 5).min(HEARTS);
         self.say("RESTED UNTIL DAWN");
     }
 
@@ -140,12 +144,16 @@ impl Game {
                     self.notice = "";
                 }
                 if keys.just_pressed(Action::Confirm) {
+                    if !book.available(book.current()) {
+                        self.menu = Some(Menu::Craft(book));
+                        return self.say("STATION TOO FAR");
+                    }
                     match book.current().craft(self.bag, book.times, self.seen) {
                         Ok(next) => {
                             self.bag = next;
                             self.discover();
                             if matches!(
-                                book.station,
+                                book.current().station,
                                 Some(Item::Furnace | Item::Oven | Item::Anvil)
                             ) {
                                 self.fx.burst(cell * TILE + 8, [255, 154, 49], 9);
@@ -276,16 +284,37 @@ impl Game {
                     return true;
                 }
                 Structure::Chest => {
-                    self.chests.entry((self.layer, cell)).or_default();
+                    self.chests.entry((self.layer, cell)).or_insert_with(|| {
+                        let mut chest = items::Chest::default();
+                        if ruin_chest {
+                            let find =
+                                match (cell.x ^ cell.y ^ self.settings.unwrap_or_default().seed)
+                                    .rem_euclid(4)
+                                {
+                                    0 => (Item::Cloth, 3),
+                                    1 => (Item::Arrow, 12),
+                                    2 => (Item::Pick, 1),
+                                    _ => (Item::Hide, 2),
+                                };
+                            chest.slots[0] = Some(Stack::new(Item::Torch, 4));
+                            chest.slots[1] = Some(Stack::new(Item::Bread, 2));
+                            chest.slots[2] = Some(Stack::new(find.0, find.1));
+                        }
+                        chest
+                    });
                     self.menu = Some(Menu::Storage {
                         cell,
-                        storing: true,
+                        storing: !ruin_chest,
                     });
                     self.notice = "";
                     return true;
                 }
                 Structure::Bed | Structure::BlueBed => {
-                    self.rest(clock, weather);
+                    if self.encounter.is_some_and(|b| b.engaged) {
+                        self.say("CANNOT REST IN BATTLE");
+                    } else {
+                        self.rest(clock, weather);
+                    }
                     return true;
                 }
                 _ if item.station() => Some(item),
@@ -302,8 +331,21 @@ impl Game {
             return false;
         };
         self.notice = "";
+        let center = cell - player.facing;
+        let mut nearby = 0;
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                if let Some(kind) = stream
+                    .tile(center + IVec2::new(dx, dy))
+                    .and_then(Tile::structure)
+                {
+                    nearby |= 1 << Item::recovered(kind) as u8;
+                }
+            }
+        }
         self.menu = Some(Menu::Craft(Book {
             station,
+            nearby,
             category: None,
             selected: 0,
             times: 1,

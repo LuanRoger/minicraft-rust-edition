@@ -15,8 +15,10 @@ keyboard outside menus. See [controls, captures and input notes](docs/gamepad/RE
 Linux game builds require `pkg-config` and the development files for `libudev`.
 
 Move with **WASD**, sprint with **Left Shift**, select **1–6**, and hold **Space**
-to use a tool. **2** selects the starter pickaxe. Use **E** to open the bag:
-the bottom row gives compass bearings to nearby stairs. Walk onto the tile
+to gather. Start empty: face a tree for wood, an apple and an acorn. Break
+rock for stone. Craft a pickaxe from three stone and one wood, or an axe
+from two stone and one wood. Tools break on their last use. Use **E** to open
+the bag for bearings to nearby stairs. Walk onto a stair
 and press **F** to travel. **Q** drops one item. Keep clear of lava.
 Edits and uncollected items stay on their own layer. Nothing is saved to disk.
 
@@ -27,8 +29,8 @@ armor and press **Space** to wear or swap it; **U** returns it to your pack.
 Cook meat at an oven. Surface enemies arrive gradually at dusk. Break line
 of sight or back away from a flashing creeper. Stone protects your camp;
 wooden walls and fences can break and drop salvage. When knocked out, you
-return with your gear and five seconds of combat protection. Nearby creatures
-survive. See [combat and progression](docs/benchmark/creatures/README.md) and
+return to the Surface with your gear and five seconds of combat protection.
+See [combat and progression](docs/benchmark/creatures/README.md) and
 [wildlife, survival runs and combat captures](docs/benchmark/wildlife/README.md).
 
 The pack holds 24 slots including the six hotbar slots. Chests hold 36.
@@ -37,11 +39,18 @@ The pack holds 24 slots including the six hotbar slots. Chests hold 36.
 deposits all eligible stacks. Both protect tools and the hotbar.
 See [construction and inventory](docs/benchmark/refinement/README.md) for examples.
 
-**C** opens crafting. Turn one wood into planks, then make a bench with four
+**C** shows hand recipes and nearby stations first. Distant recipes show the
+station you need. Your bag, storage and crafting pause survival and combat.
+Turn one wood into planks, then make a bench with four
 planks and another wood. Select it, aim with the **arrow keys** and press
 **Space** to place it. Face it and press **R** to craft or **X** to recover it.
 See [Crafting & Building](docs/benchmark/building/README.md) for controls,
 progression, captures and measurements.
+
+**Sky:** use any Surface up stair. Approach the flying wizard or land a shot
+to start the fight. You can leave to prepare and try again. Bring torches
+and food underground to mine materials for better weapons and armor.
+See the [survival route and encounter notes](docs/progression.md).
 
 **Start a garden:** gather seeds from ferns, craft a hoe from two wood with
 **C**, then press **Space** facing clear grass. **R** plants a seed or vegetable
@@ -77,6 +86,7 @@ and [GPLv3 license](https://github.com/MinicraftPlus/minicraft-plus-revived/blob
 
 ## Project documentation
 
+- [Survival route](docs/progression.md) and [playtest evidence](docs/benchmark/progression/README.md)
 - [Sky and Lava: native comparisons, rendering and transition memory](docs/benchmark/sky-lava/README.md)
 - [Plan and milestones](docs/plan.md)
 - [Terrain design and validation](docs/terrain.md)

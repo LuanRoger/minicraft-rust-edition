@@ -267,7 +267,6 @@ impl Game {
                 match mob.kind {
                     Creeper if distance < 18. => {
                         mob.fuse = 0.95;
-                        self.say("FUSE  MOVE AWAY");
                         continue;
                     }
                     Skeleton if distance < 136. && self.wild.shots.len() < MAX_SHOTS => {

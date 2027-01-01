@@ -156,15 +156,28 @@ impl Recipe {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::player) struct Book {
     pub station: Option<Item>,
+    pub nearby: u128,
     pub(super) category: Option<Category>,
     pub selected: usize,
     pub times: u16,
 }
 
 impl Book {
+    pub(super) fn available(self, recipe: &Recipe) -> bool {
+        recipe
+            .station
+            .is_none_or(|s| self.nearby & (1 << s as u8) != 0)
+    }
+
     pub(super) fn recipes(self) -> impl Iterator<Item = &'static Recipe> {
-        RECIPES.iter().filter(move |r| {
-            r.station == self.station && self.category.is_none_or(|c| c == r.category)
+        // Direct interaction focuses a single workshop. The field guide also
+        // lists distant stations, after everything usable at this location.
+        [true, false].into_iter().flat_map(move |available| {
+            RECIPES.iter().filter(move |r| {
+                self.station.is_none_or(|s| r.station == Some(s))
+                    && self.available(r) == available
+                    && self.category.is_none_or(|c| c == r.category)
+            })
         })
     }
 
@@ -191,6 +204,8 @@ impl Book {
         } else if dy != 0 {
             self.selected =
                 (self.selected as i32 + dy).rem_euclid(self.recipes().count() as i32) as usize;
+            self.times = 1;
+        } else if !self.available(self.current()) {
             self.times = 1;
         } else if keys.just_pressed(Action::Maximum) {
             self.times = self.current().max(bag, seen).max(1);

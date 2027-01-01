@@ -116,7 +116,7 @@ impl Wildlife {
         let exploring = self.initialized && travel.length() > 8.;
         self.budgets = match layer {
             Layer::Surface => [9, (darkness * 6.).round() as usize],
-            Layer::Sky => [4, 6],
+            Layer::Sky => [0, 8],
             Layer::Iron => [0, 7],
             Layer::Gold => [0, 9],
             Layer::Lava => [0, 10],
@@ -216,8 +216,7 @@ impl Wildlife {
                             t.feature.is_none()
                                 && !water(t)
                                 && kind.walks(t)
-                                && (!passive
-                                    || matches!(t.terrain, Terrain::Grass | Terrain::Cloud))
+                                && (!passive || t.terrain == Terrain::Grass)
                         })
                         || self.mobs.iter().any(|m| {
                             let gap = if m.home == home {

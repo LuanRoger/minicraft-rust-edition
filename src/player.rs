@@ -60,7 +60,7 @@ pub(crate) fn spawn(
         indirect: None,
     });
     let mesh = meshes.add(Rectangle::from_length(art::FRAME as f32));
-    for _ in 0..gameplay::creatures::LIMIT + gameplay::MAX_SHOTS {
+    for _ in 0..gameplay::creatures::ACTOR_LIMIT + gameplay::MAX_SHOTS {
         commands.spawn((
             gameplay::creatures::Actor,
             Mesh2d(mesh.clone()),

@@ -2,6 +2,8 @@ use super::*;
 use crate::world;
 use std::time::Duration;
 
+mod journey;
+
 fn recipe(id: &str) -> &'static crafting::Recipe {
     crafting::RECIPES.iter().find(|r| r.id == id).unwrap()
 }
@@ -40,6 +42,7 @@ fn crafting_cpu() {
     bag.slots[3] = Some(Stack::new(Item::Wood, 9));
     bag.slots[4] = Some(Stack::new(Item::Stone, 7));
     let book = crafting::Book {
+        nearby: 1 << Item::Bench as u8,
         station: Some(Item::Bench),
         category: None,
         selected: 0,
@@ -257,7 +260,7 @@ fn sleeping_at_night_advances_front_and_vitals_once() {
     assert!(weather.tick > 0);
     assert_eq!(
         (game.stats.hunger, game.stats.health, game.stats.stamina),
-        (90., 7, 100.)
+        (90., 9, STAMINA)
     );
 }
 
@@ -337,6 +340,8 @@ fn large_batches_and_protected_deposits_conserve_stacks() {
 #[test]
 fn storage_moves_only_what_fits_and_preserves_wear() {
     let mut bag = Bag::default();
+    bag.slots[0] = Some(Stack::new(Item::Axe, 1));
+    bag.slots[2] = Some(Stack::new(Item::Apple, 2));
     bag.slots[0].as_mut().unwrap().uses = 2;
     let mut chest = items::Chest::default();
     chest.slots.fill(Some(Stack::new(Item::Stone, 99)));
@@ -417,7 +422,9 @@ fn village_chests_store_items_but_cannot_be_recovered() {
         keys.press(key);
         game.interact(&keys, &player, &mut stream, &mut default(), &mut default());
     }
-    assert_eq!(game.storage().unwrap().count(Item::Axe), 1);
+    assert_eq!(game.bag.count(Item::Torch), 4);
+    assert_eq!(game.storage().unwrap().count(Item::Torch), 0);
+    assert_eq!(game.storage().unwrap().count(Item::Bread), 2);
     assert_eq!(game.bag.count(Item::Chest), 0);
     assert_eq!(stream.tile(cell).unwrap().feature, Some(Feature::Chest));
 }
@@ -468,6 +475,7 @@ fn build_open_store_travel_and_recover_floor() {
     assert_eq!(game.bag.count(Item::Chest), 1);
     press(&mut game, &mut stream, Interact);
     game.bag.selected = 0;
+    game.bag.slots[0] = Some(Stack::new(Item::Axe, 1));
     press(&mut game, &mut stream, Confirm);
     assert_eq!(game.storage().unwrap().count(Item::Axe), 1);
     game.enter(Layer::Iron);
@@ -521,6 +529,7 @@ fn mine_collect_and_leave_drops_on_their_own_layer() {
     let mut game = Game::default();
     game.enter(Layer::Gold);
     game.bag.selected = 1;
+    game.bag.slots[1] = Some(Stack::new(Item::IronPick, 1));
     game.target = Some(target);
     for _ in 0..target.hits {
         game.strike(&mut stream);
@@ -538,7 +547,7 @@ fn mine_collect_and_leave_drops_on_their_own_layer() {
         game.collect(pos, 181.);
         assert!(game.drops.is_empty());
         assert_eq!(game.fx.contact(IVec2::ZERO), Vec4::ZERO);
-        assert_eq!(game.stats.health, 9);
+        assert_eq!(game.stats.health, HEARTS - 1);
         assert_eq!(game.stats.stamina, stamina);
         assert_eq!(game.bag.slots, bag);
     }
@@ -567,17 +576,20 @@ fn cooldown_wrong_tool_and_full_drop_budget_cannot_duplicate_a_harvest() {
     keys.press(Action::Use);
     game.bag.selected = 1;
     game.act(&keys, &mut stream, &player);
-    assert_eq!(game.notice, "NEED AXE");
-    assert_eq!(game.stats.stamina, 100.);
-    game.bag.selected = 0;
-    for _ in 0..2 {
-        game.cooldown = 0.;
-        for _ in 0..20 {
-            game.act(&keys, &mut stream, &player);
-        }
-    }
+    assert_eq!(game.hits, 1);
+    assert_eq!(game.bag.slots, Bag::default().slots);
+    game.bag.slots[1] = Some(Stack::new(Item::Pick, 1));
+    game.strike(&mut stream);
     assert_eq!(game.hits, 2);
-    assert_eq!(game.bag.held().unwrap().uses, DURABILITY - 2);
+    assert_eq!(game.bag.held().unwrap().uses, DURABILITY);
+    game.bag.selected = 0;
+    game.bag.slots[0] = Some(Stack::new(Item::Axe, 1));
+    game.cooldown = 0.;
+    for _ in 0..20 {
+        game.act(&keys, &mut stream, &player);
+    }
+    assert_eq!(game.hits, 4);
+    assert_eq!(game.bag.held().unwrap().uses, DURABILITY - 1);
     let center = (target.cell * TILE + 8).as_dvec2();
     assert_eq!(fits(&stream, center), Some(false));
     game.drops.resize_with(MAX_DROPS - 1, || Drop {
@@ -588,7 +600,7 @@ fn cooldown_wrong_tool_and_full_drop_budget_cannot_duplicate_a_harvest() {
     });
     game.cooldown = 0.;
     game.act(&keys, &mut stream, &player);
-    assert_eq!(game.stats.stamina, 76.);
+    assert_eq!(game.stats.stamina, STAMINA - 32.);
     assert_eq!(fits(&stream, center), Some(false));
     game.drops.clear();
     game.act(&keys, &mut stream, &player);
@@ -599,50 +611,47 @@ fn cooldown_wrong_tool_and_full_drop_budget_cannot_duplicate_a_harvest() {
     assert_eq!(game.drops.len(), 3);
     game.collect(center.as_ivec2(), 0.3);
     assert!(game.drops.is_empty());
-    assert_eq!(game.bag.slots[3], Some(Stack::new(Item::Wood, 3)));
-    assert_eq!(game.bag.slots[2], Some(Stack::new(Item::Apple, 3)));
+    assert_eq!(game.bag.count(Item::Wood), 3);
+    assert_eq!(game.bag.count(Item::Apple), 1);
 }
 
 #[test]
-fn worn_tools_need_a_deliberate_repair_and_drop_with_remaining_uses() {
+fn last_use_breaks_tool_and_hands_can_finish_the_tree() {
     let (mut stream, player) = fixture();
     let mut game = Game {
         target: Target::find(&player, &stream),
         ..default()
     };
-    game.bag.slots[0].as_mut().unwrap().uses = 1;
+    game.bag.slots[0] = Some(Stack {
+        uses: 1,
+        ..Stack::new(Item::Axe, 1)
+    });
     let mut keys = ButtonInput::default();
     keys.press(Action::Use);
     game.act(&keys, &mut stream, &player);
     keys.clear();
     game.cooldown = 0.;
     game.act(&keys, &mut stream, &player);
-    assert_eq!(game.bag.held().unwrap().uses, 0);
-    keys.reset_all();
-    keys.press(Action::Use);
-    game.act(&keys, &mut stream, &player);
-    assert_eq!(game.bag.held().unwrap().uses, DURABILITY);
-    assert_eq!(game.stats.stamina, 58.);
-    keys.reset_all();
-    keys.press(Action::Drop);
-    game.act(&keys, &mut stream, &player);
     assert!(game.bag.held().is_none());
-    let pos = game.drops[0].pos;
-    game.collect(pos, 0.9);
-    assert!(game.bag.held().is_none());
-    game.collect(pos, 0.2);
-    assert_eq!(game.bag.held().unwrap().item, Item::Axe);
+    assert_eq!(game.broken.unwrap().0, Item::Axe);
+    assert_eq!(game.hits, 3);
+    for _ in 0..3 {
+        game.cooldown = 0.;
+        game.act(&keys, &mut stream, &player);
+    }
+    game.collect(player.feet.as_ivec2(), 1.);
+    assert_eq!(game.bag.count(Item::Wood), 3);
 }
 
 #[test]
-fn abandoned_tool_waits_for_space_and_returns_once_with_its_wear() {
+fn dropped_tool_keeps_wear_and_never_teleports_to_player() {
     let mut game = Game::default();
-    let mut axe = game.bag.slots[0].take().unwrap();
+    let mut axe = Stack::new(Item::Axe, 1);
     axe.uses = 7;
     game.drops.push(Drop {
         stack: axe,
         pos: IVec2::splat(-5000),
-        age: 179.,
+        age: 170.,
         manual: true,
     });
     game.collect(IVec2::ZERO, 0.5);
@@ -652,32 +661,58 @@ fn abandoned_tool_waits_for_space_and_returns_once_with_its_wear() {
     assert_eq!(game.drops.len(), 1);
     game.bag.slots[4] = None;
     game.collect(IVec2::ZERO, 0.1);
+    assert_eq!(game.drops.len(), 1);
+    game.collect(IVec2::splat(-5000), 0.1);
     assert!(game.drops.is_empty());
     assert_eq!(game.bag.slots[4], Some(axe));
+}
+
+#[test]
+fn meals_restore_energy_and_health_but_cannot_be_spammed() {
+    let mut game = Game::default();
+    game.stats.health = HEARTS - 6;
+    game.stats.stamina = 0.;
+    game.stats.hunger = 20.;
+    game.bag.slots[0] = Some(Stack::new(Item::Bread, 2));
+    game.eat();
+    game.eat();
+    assert_eq!(game.stats.health, HEARTS - 3);
+    assert_eq!(game.stats.stamina, 35.);
+    assert_eq!(game.stats.hunger, 75.);
+    assert_eq!(game.bag.count(Item::Bread), 1);
+    game.stats.update(0.81, false, false);
+    game.eat();
+    assert_eq!(game.stats.health, HEARTS);
+    assert_eq!(game.stats.hunger, 100.);
+    assert_eq!(game.bag.count(Item::Bread), 0);
 }
 
 #[test]
 fn hunger_exhaustion_damage_and_recovery() {
     let mut game = Game::default();
     game.bag.selected = 2;
+    game.bag.slots[2] = Some(Stack::new(Item::Apple, 2));
     game.eat();
     assert_eq!(game.bag.held().unwrap().count, 2);
-    for _ in 0..60 {
+    for _ in 0..100 {
         game.stats.update(0.1, false, true);
+        if game.stats.exhausted {
+            break;
+        }
     }
     assert!(game.stats.exhausted);
-    assert!(game.speed(false, &default()) < 1.);
-    for _ in 0..30 {
+    assert_eq!(game.speed(false, &default()), 1.);
+    for _ in 0..8 {
         game.stats.update(0.1, false, false);
     }
     assert!(!game.stats.exhausted);
     game.stats.hunger = 0.;
     game.stats.update(0.1, false, false);
     game.stats.damage();
-    assert_eq!(game.stats.health, 9);
+    assert_eq!(game.stats.health, HEARTS - 1);
     game.eat();
     assert_eq!(game.bag.held().unwrap().count, 1);
-    assert_eq!((game.stats.health, game.stats.hunger), (10, 28.));
+    assert_eq!((game.stats.health, game.stats.hunger), (HEARTS, 18.));
     game.stats.hunger = 80.;
     game.stats.health = 8;
     for _ in 0..80 {
@@ -727,7 +762,7 @@ fn lava_hurts_on_contact_then_respects_injury_cooldown() {
     for _ in 0..2 {
         app.update();
         let g = app.world().resource::<Game>();
-        assert_eq!(g.stats.health, 9);
+        assert_eq!(g.stats.health, HEARTS - 1);
         assert_eq!(g.notice, "LAVA");
     }
 }
@@ -771,7 +806,7 @@ fn interrupted_work_and_death_reset_progress_and_keep_the_bag() {
         app.update();
     }
     let game = app.world().resource::<Game>();
-    assert_eq!(game.stats.health, 10);
+    assert_eq!(game.stats.health, HEARTS);
     assert_eq!(game.bag, bag);
     assert_eq!(game.wild.mobs.len(), 1);
     assert_eq!(game.wild.mobs[0].hp, 2);
@@ -826,28 +861,31 @@ fn effects_app(stream: Stream, player: Player, game: Game) -> App {
 
 #[test]
 fn misses_draw_the_committed_slash_without_impacts_or_wear() {
-    let (mut stream, mut player) = fixture();
-    let mut game = Game::default();
-    player.facing = IVec2::NEG_X;
-    game.bag.slots[0] = Some(Stack::new(Item::Sword, 1));
-    let held = game.bag.held();
-    game.attack(&player, &mut stream, true);
-    assert_eq!(game.bag.held(), held);
-    assert!(game.cooldown > 0.);
-    game.bag.selected = 1;
-    player.facing = IVec2::X;
-    let mut app = effects_app(stream, player, game);
-    app.update();
-    let world = app.world_mut();
-    assert!(world.resource::<ToolShadow>().0.x < 0);
-    let effects = world
-        .query::<(&Transform, &Visibility)>()
-        .iter(world)
-        .filter(|(_, v)| **v != Visibility::Hidden)
-        .map(|(t, _)| t.translation.z)
-        .collect::<Vec<_>>();
-    assert_eq!(effects.iter().filter(|z| **z == 6.5).count(), 9);
-    assert!(!effects.contains(&8.));
+    for held in [None, Some(Stack::new(Item::Sword, 1))] {
+        let (mut stream, mut player) = fixture();
+        let mut game = Game::default();
+        player.facing = IVec2::NEG_X;
+        game.bag.slots[0] = held;
+        game.attack(&player, &mut stream, true);
+        assert_eq!(game.bag.held(), held);
+        assert!(game.cooldown > 0.);
+        game.bag.selected = 1;
+        player.facing = IVec2::X;
+        let x = player.feet.x as f32;
+        let mut app = effects_app(stream, player, game);
+        app.update();
+        let world = app.world_mut();
+        assert_eq!(world.resource::<ToolShadow>().0.x < 0, held.is_some());
+        let effects = world
+            .query::<(&Transform, &Visibility)>()
+            .iter(world)
+            .filter(|(_, v)| **v != Visibility::Hidden)
+            .map(|(t, _)| t.translation)
+            .collect::<Vec<_>>();
+        assert_eq!(effects.iter().filter(|p| p.z == 6.5 && p.x < x).count(), 9);
+        assert_eq!(effects.iter().any(|p| p.z == 7.), held.is_some());
+        assert!(!effects.iter().any(|p| p.z == 8.));
+    }
 }
 
 #[test]
@@ -873,7 +911,7 @@ fn strikes_render_the_tool_that_spent_wear_even_after_switching_slots() {
                     cell: IVec2::splat(2) + dir,
                     tool: Some(if axe { Axe } else { Pick }),
                     loot: if axe { Wood } else { Stone },
-                    hits: 4,
+                    hits: 8,
                 });
                 if item.sword() || item.bow() {
                     let player = Player {
@@ -883,7 +921,7 @@ fn strikes_render_the_tool_that_spent_wear_even_after_switching_slots() {
                     };
                     game.bag.slots[3] = Some(Stack::new(Arrow, 8));
                     game.target = None;
-                    game.stats.stamina = 100.;
+                    game.stats.stamina = STAMINA;
                     game.stats.exhausted = false;
                     // Face a clear tile for the actual melee contact.
                     let stream = &mut world.resource_mut::<Stream>();

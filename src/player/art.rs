@@ -6,7 +6,7 @@ use bevy::{
 use image::{Rgba, RgbaImage, imageops};
 
 pub(super) const FRAME: u32 = 16;
-pub(crate) const MOB_ROWS: usize = 27;
+pub(crate) const MOB_ROWS: usize = 28;
 
 // Four directional poses per row, or two phases for the hopping sheets.
 pub(crate) fn creatures() -> RgbaImage {
@@ -27,7 +27,7 @@ pub(crate) fn creatures() -> RgbaImage {
         })+};
     }
     rows!("cow":1,"pig":1,"sheep":1,"slime":4,"creeper":4,"zombie":4,
-        "skeleton":4,"snake":4,"knight":4);
+        "skeleton":4,"snake":4,"knight":4,"air_wizard":1);
     assert_eq!(y, atlas.height() as i64);
     atlas
 }

@@ -1,5 +1,7 @@
 # Benchmarks
 
+- [Survival progression](progression/README.md): empty start, six layers, Sky encounter, retry and combat footage.
+
 - [Farming and renewable resources](farming/README.md): growth, animal ownership, native captures and performance.
 
 - [Player motion](motion/README.md): equipped tools, footsteps, animated shadow masks and native timings.

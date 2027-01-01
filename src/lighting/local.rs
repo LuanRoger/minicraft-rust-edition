@@ -117,7 +117,7 @@ fn player_light(
 ) {
     let (visibility, mut light) = player.into_inner();
     (light.radius, light.intensity) = if sky.layer.underground() {
-        (126., 2.35)
+        (52., 1.35)
     } else {
         (
             65.,
