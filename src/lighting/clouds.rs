@@ -1,3 +1,4 @@
+use crate::save::CloudsSave;
 use bevy::{math::DVec2, prelude::*};
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -28,6 +29,35 @@ pub(crate) struct Clouds {
     pub view: CloudView,
     pub(super) displacement: DVec2,
     pub(crate) origin: IVec2,
+}
+
+impl Clouds {
+    pub(crate) fn save_state(&self) -> CloudsSave {
+        CloudsSave {
+            wind_angle: self.wind_angle,
+            displacement: self.displacement.to_array(),
+        }
+    }
+
+    pub(crate) fn restore_state(&mut self, save: &CloudsSave) {
+        self.wind_angle = save.wind_angle;
+        self.displacement = DVec2::from_array(save.displacement);
+        self.paused = false;
+        self.enabled = true;
+        self.wind_enabled = true;
+    }
+
+    pub(crate) fn validate_save(save: &CloudsSave) -> Result<(), String> {
+        if !save.wind_angle.is_finite()
+            || !save
+                .displacement
+                .iter()
+                .all(|v| v.is_finite() && v.abs() <= 1e12)
+        {
+            return Err("invalid cloud state".into());
+        }
+        Ok(())
+    }
 }
 
 impl Default for Clouds {

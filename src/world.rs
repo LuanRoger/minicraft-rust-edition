@@ -16,6 +16,7 @@ pub const SEEDS: RangeInclusive<i32> = i32::MIN..=i32::MAX - OCTAVES;
 // Leave ample headroom for tile offsets and FastNoiseLite's signed lattice
 // indices at the maximum frequencies, skew and octave scale.
 pub const CHUNK_LIMIT: i32 = 1_000_000;
+pub const GENERATION_VERSION: u32 = 1;
 pub const NOISE_FREQUENCY: RangeInclusive<f32> = 0.0..=0.1;
 pub const WARP_STRENGTH: RangeInclusive<f32> = 0.0..=64.0;
 pub const VEGETATION_DENSITY: RangeInclusive<f32> = 0.0..=2.0;
@@ -45,6 +46,7 @@ impl fmt::Display for GenerationError {
 impl std::error::Error for GenerationError {}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "game", derive(serde::Serialize, serde::Deserialize))]
 pub struct Settings {
     pub seed: i32,
     pub frequency: f32,
@@ -113,6 +115,7 @@ impl Default for Settings {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "game", derive(serde::Serialize, serde::Deserialize))]
 pub enum Terrain {
     DeepWater,
     ShallowWater,
@@ -128,6 +131,7 @@ pub enum Terrain {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "game", derive(serde::Serialize, serde::Deserialize))]
 pub enum Plant {
     Oak,
     Birch,
@@ -140,6 +144,7 @@ pub enum Plant {
 
 /// An occupant, independent of the underlying terrain and elevation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "game", derive(serde::Serialize, serde::Deserialize))]
 pub enum Structure {
     Floor,
     Wall,
@@ -171,6 +176,7 @@ impl Structure {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "game", derive(serde::Serialize, serde::Deserialize))]
 pub enum Field {
     Empty,
     WheatSprout,
@@ -189,6 +195,7 @@ pub enum Field {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "game", derive(serde::Serialize, serde::Deserialize))]
 pub enum Feature {
     Dry(Field),
     Wet(Field),

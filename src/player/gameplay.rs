@@ -9,10 +9,13 @@ mod effects;
 mod farming;
 mod hud;
 mod items;
+pub(super) mod pause;
+pub(crate) use pause::startup_load;
 #[cfg(test)]
 mod tests;
 
 use super::*;
+use crate::save::{ChestSave, DropSave, GameSave, VitalsSave};
 use crate::world::{Layer, Structure};
 use crate::{
     lighting::{Weather, WorldClock},
@@ -26,10 +29,10 @@ use items::DURABILITY;
 pub(crate) use items::{Bag, Item, Stack};
 use std::collections::HashMap;
 
-const MAX_DROPS: usize = 128;
+pub(crate) const MAX_DROPS: usize = 128;
 const REACH: i32 = 19;
 pub(crate) const HEARTS: u8 = 20;
-const STAMINA: f32 = 120.;
+pub(crate) const STAMINA: f32 = 120.;
 
 pub(crate) fn install(app: &mut App) {
     #[cfg(target_os = "linux")]
@@ -39,10 +42,15 @@ pub(crate) fn install(app: &mut App) {
         .init_resource::<Buttons>()
         .init_resource::<Controls>()
         .init_resource::<ToolShadow>()
+        .init_resource::<pause::PauseMenu>()
         .add_systems(PostStartup, (hud::setup, effects::setup))
         .add_systems(
             Update,
             (input::sample, hud::pointer).chain().before(super::control),
+        )
+        .add_systems(
+            Update,
+            pause::handle.after(input::sample).before(super::control),
         )
         .add_systems(
             Update,
@@ -583,6 +591,172 @@ impl Game {
         } else if let Some(message) = message {
             self.say(message);
         }
+    }
+}
+
+impl Game {
+    pub(crate) fn save_state(&self, layer: Layer) -> GameSave {
+        let mut chests: Vec<ChestSave> = self
+            .chests
+            .iter()
+            .map(|(&(layer, cell), chest)| ChestSave {
+                layer,
+                cell: cell.to_array(),
+                inventory: items::inventory_save(chest),
+            })
+            .collect();
+        chests.sort_by_key(|chest| (chest.layer as u8, chest.cell));
+        let mut drops = Vec::new();
+        for &drop_layer in &Layer::ALL {
+            let list = if drop_layer == layer {
+                &self.drops
+            } else {
+                &self.inactive[drop_layer as usize]
+            };
+            for drop in list {
+                drops.push(DropSave {
+                    layer: drop_layer,
+                    stack: items::stack_save(drop.stack),
+                    pos: drop.pos.to_array(),
+                    age: drop.age,
+                    manual: drop.manual,
+                });
+            }
+        }
+        GameSave {
+            vitals: VitalsSave {
+                health: self.stats.health,
+                stamina: self.stats.stamina,
+                hunger: self.stats.hunger,
+                exhausted: self.stats.exhausted,
+                rest: self.stats.rest,
+                recovery: self.stats.recovery,
+                injury: self.stats.injury,
+                meal: self.stats.meal,
+            },
+            armor: self.armor.map(items::stack_save),
+            bag: items::inventory_save(&self.bag),
+            seen: [self.seen as u64, (self.seen >> 64) as u64],
+            sky_defeated: self.sky_defeated,
+            grace: self.grace,
+            chests,
+            farm: self.farm.save_state(),
+            drops,
+            livestock: self.wild.save_state(layer),
+        }
+    }
+
+    pub(crate) fn validate_state(save: &GameSave) -> Result<(), String> {
+        let vitals = &save.vitals;
+        if vitals.health > HEARTS
+            || !vitals.stamina.is_finite()
+            || !(0.0..=STAMINA).contains(&vitals.stamina)
+            || !vitals.hunger.is_finite()
+            || !(0.0..=100.0).contains(&vitals.hunger)
+            || [vitals.rest, vitals.recovery, vitals.injury, vitals.meal]
+                .iter()
+                .any(|value| !value.is_finite() || value.abs() > 1_000_000.)
+        {
+            return Err("invalid player vitals".into());
+        }
+        if let Some(armor) = &save.armor {
+            items::validate_stack(armor)?;
+            if !armor.item.armor() || armor.count != 1 {
+                return Err("invalid equipped armor".into());
+            }
+        }
+        items::validate_inventory(&save.bag, items::SLOTS)?;
+        let mut chest_keys = std::collections::HashSet::new();
+        for chest in &save.chests {
+            if !crate::save::cell_in_bounds(chest.cell) {
+                return Err("chest outside world bounds".into());
+            }
+            if !chest_keys.insert((chest.layer as u8, chest.cell)) {
+                return Err("duplicate chest".into());
+            }
+            items::validate_inventory(&chest.inventory, 36)?;
+        }
+        if !save.grace.is_finite() || save.grace.abs() > 1_000_000. {
+            return Err("invalid combat grace".into());
+        }
+        let mut per_layer = [0usize; Layer::ALL.len()];
+        for drop in &save.drops {
+            items::validate_stack(&drop.stack)?;
+            if !crate::save::pixel_in_bounds(drop.pos) {
+                return Err("dropped item outside world bounds".into());
+            }
+            if !drop.age.is_finite() || !(0.0..=181.0).contains(&drop.age) {
+                return Err("invalid dropped item age".into());
+            }
+            let count = &mut per_layer[drop.layer as usize];
+            *count += 1;
+            if *count > MAX_DROPS {
+                return Err("too many dropped items".into());
+            }
+        }
+        farming::validate_save(&save.farm)?;
+        for plot in &save.farm.plots {
+            if !crate::save::cell_in_bounds(plot.cell) {
+                return Err("farm plot outside world bounds".into());
+            }
+        }
+        if let Some(cast) = save.farm.cast
+            && !crate::save::cell_in_bounds(cast.cell)
+        {
+            return Err("fishing cast outside world bounds".into());
+        }
+        creatures::Wildlife::validate_save(&save.livestock)?;
+        Ok(())
+    }
+
+    pub(crate) fn restore_state(
+        &mut self,
+        save: &GameSave,
+        settings: crate::world::Settings,
+        layer: Layer,
+    ) {
+        let enabled = self.enabled;
+        *self = Self {
+            settings: Some(settings),
+            enabled,
+            layer,
+            ..default()
+        };
+        self.stats = Vitals {
+            health: save.vitals.health,
+            stamina: save.vitals.stamina,
+            hunger: save.vitals.hunger,
+            exhausted: save.vitals.exhausted,
+            rest: save.vitals.rest,
+            recovery: save.vitals.recovery,
+            injury: save.vitals.injury,
+            meal: save.vitals.meal,
+        };
+        self.armor = save.armor.as_ref().map(items::stack_restore);
+        self.bag = items::inventory_restore::<{ items::SLOTS }>(&save.bag);
+        self.seen = u128::from(save.seen[0]) | (u128::from(save.seen[1]) << 64);
+        self.sky_defeated = save.sky_defeated;
+        self.grace = save.grace;
+        for chest in &save.chests {
+            let inventory: items::Chest = items::inventory_restore(&chest.inventory);
+            self.chests
+                .insert((chest.layer, IVec2::from_array(chest.cell)), inventory);
+        }
+        self.farm.restore_state(&save.farm);
+        for drop in &save.drops {
+            let saved = Drop {
+                stack: items::stack_restore(&drop.stack),
+                pos: IVec2::from_array(drop.pos),
+                age: drop.age,
+                manual: drop.manual,
+            };
+            if drop.layer == layer {
+                self.drops.push(saved);
+            } else {
+                self.inactive[drop.layer as usize].push(saved);
+            }
+        }
+        self.wild.restore_state(&save.livestock);
     }
 }
 

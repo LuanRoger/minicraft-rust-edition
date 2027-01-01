@@ -1,6 +1,7 @@
 use crate::{
     lighting::{LightMap, local::LocalLight},
     rendering::{TILE_SIZE, TerrainCamera, presentation::Zoom},
+    save::PlayerSave,
     streaming::{CAMERA_LIMIT, Stream},
     world::{Feature, Plant, SIDE, Terrain, Tile},
 };
@@ -145,6 +146,40 @@ fn water(tile: Tile) -> bool {
 }
 
 impl Player {
+    pub(crate) fn save_state(&self) -> PlayerSave {
+        PlayerSave {
+            feet: self.feet.to_array(),
+            facing: self.facing.to_array(),
+            swimming: self.swimming,
+        }
+    }
+
+    pub(crate) fn restore_state(&mut self, save: &PlayerSave) {
+        self.feet = DVec2::from_array(save.feet);
+        self.facing = IVec2::from_array(save.facing);
+        self.stride = 0.;
+        self.walking = false;
+        self.swimming = save.swimming;
+        self.revision = None;
+        #[cfg(feature = "debug-tools")]
+        {
+            self.scout = None;
+        }
+    }
+
+    pub(crate) fn validate_state(save: &PlayerSave) -> Result<(), String> {
+        let limit = f64::from(CAMERA_LIMIT);
+        if !save.feet.iter().all(|v| v.is_finite() && v.abs() <= limit) {
+            return Err("player position outside world bounds".into());
+        }
+        let [x, y] = save.facing;
+        let cardinal = x == 0 && y == 0 || (x == 0 && y.abs() == 1) || (y == 0 && x.abs() == 1);
+        if !cardinal {
+            return Err("invalid player facing".into());
+        }
+        Ok(())
+    }
+
     #[cfg(feature = "debug-tools")]
     pub(crate) fn position(&self) -> IVec2 {
         self.feet.round().as_ivec2()

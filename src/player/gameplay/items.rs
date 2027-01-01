@@ -1,4 +1,5 @@
 use super::*;
+use crate::save::{InventorySave, StackSave};
 
 pub(super) const SLOTS: usize = 24;
 pub(crate) type Bag = Inventory<SLOTS>;
@@ -8,7 +9,7 @@ pub(super) const DURABILITY: u8 = 24;
 // Recipe identifiers, labels, icons, placement and tool stats share one registry.
 macro_rules! items {
     ($($item:ident: $name:literal, $icon:literal $(=> $kind:ident)? $(tool($uses:expr, $power:literal))?;)+) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
         pub(crate) enum Item { $($item,)+ }
         impl Item {
             pub(super) const ALL: &[Self] = &[$(Self::$item,)+];
@@ -385,6 +386,73 @@ impl<const N: usize> Inventory<N> {
         let row = (self.selected as i32 / 6 + dy).rem_euclid(N as i32 / 6);
         self.selected = (row * 6 + col) as usize;
     }
+}
+
+pub(super) fn stack_save(stack: Stack) -> StackSave {
+    StackSave {
+        item: stack.item,
+        count: stack.count,
+        uses: stack.uses,
+    }
+}
+
+pub(super) fn inventory_save<const N: usize>(inv: &Inventory<N>) -> InventorySave {
+    InventorySave {
+        slots: inv.slots.iter().map(|slot| slot.map(stack_save)).collect(),
+        selected: inv.selected,
+    }
+}
+
+pub(super) fn validate_stack(save: &StackSave) -> Result<(), String> {
+    if save.count == 0 || save.count > save.item.limit() {
+        return Err(format!("invalid stack count for {:?}", save.item));
+    }
+    if save.item.tool() {
+        if save.uses == 0 || save.uses > save.item.durability() {
+            return Err(format!("invalid tool durability for {:?}", save.item));
+        }
+    } else if save.uses != 0 {
+        return Err(format!("unexpected durability for {:?}", save.item));
+    }
+    Ok(())
+}
+
+pub(super) fn validate_inventory(save: &InventorySave, len: usize) -> Result<(), String> {
+    if save.slots.len() != len {
+        return Err(format!(
+            "inventory has {} slots, expected {len}",
+            save.slots.len()
+        ));
+    }
+    if save.selected >= len {
+        return Err(format!(
+            "inventory selection {} is outside {len} slots",
+            save.selected
+        ));
+    }
+    for slot in save.slots.iter().flatten() {
+        validate_stack(slot)?;
+    }
+    Ok(())
+}
+
+pub(super) fn stack_restore(save: &StackSave) -> Stack {
+    Stack {
+        item: save.item,
+        count: save.count,
+        uses: save.uses,
+    }
+}
+
+pub(super) fn inventory_restore<const N: usize>(save: &InventorySave) -> Inventory<N> {
+    let mut inv = Inventory::<N> {
+        selected: save.selected,
+        ..default()
+    };
+    for (i, slot) in save.slots.iter().enumerate() {
+        inv.slots[i] = slot.as_ref().map(stack_restore);
+    }
+    inv
 }
 
 #[cfg(test)]

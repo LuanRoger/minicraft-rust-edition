@@ -5,6 +5,7 @@ mod player;
 mod rendering;
 #[cfg(test)]
 mod rendering_benchmarks;
+mod save;
 mod shaders;
 mod streaming;
 
@@ -40,6 +41,7 @@ fn main() {
         .add_plugins((lighting::LightingPlugin, rendering::WaterPlugin))
         .init_resource::<WorldConfig>()
         .init_resource::<Stream>()
+        .insert_resource(save::SaveStore::from_current_exe())
         .add_systems(Startup, rendering::presentation::setup)
         .init_resource::<rendering::presentation::Zoom>()
         .add_systems(Startup, rendering::load_tileset)
@@ -59,7 +61,10 @@ fn main() {
     app.add_plugins(bevy::sprite_render::Material2dPlugin::<
         player::PlayerMaterial,
     >::default())
-        .add_systems(PostStartup, player::spawn)
+        .add_systems(
+            PostStartup,
+            (player::spawn, player::gameplay::startup_load).chain(),
+        )
         .add_systems(Update, player::control.before(stream_chunks))
         .add_systems(Update, player::draw.after(stream_chunks));
     app.run();

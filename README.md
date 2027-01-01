@@ -20,7 +20,8 @@ rock for stone. Craft a pickaxe from three stone and one wood, or an axe
 from two stone and one wood. Tools break on their last use. Use **E** to open
 the bag for bearings to nearby stairs. Walk onto a stair
 and press **F** to travel. **Q** drops one item. Keep clear of lava.
-Edits and uncollected items stay on their own layer. Nothing is saved to disk.
+Edits and uncollected items stay on their own layer. Use the pause menu to
+save, save and quit, or start a new world. See [saving and portability](docs/saving.md).
 
 Aim with the **arrow keys** while moving. **Space** attacks with a sword,
 tool or empty hand; a bow draws arrows from your pack. Craft a stone sword

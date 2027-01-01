@@ -18,6 +18,7 @@ const TEXT: Rgba<u8> = Rgba([247, 250, 244, 255]);
 const DIM: Rgba<u8> = Rgba([173, 201, 220, 255]);
 const RED: Rgba<u8> = Rgba([255, 105, 92, 255]);
 const GREEN: Rgba<u8> = Rgba([126, 229, 163, 255]);
+const GLYPHS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,!?'\"-+=/\\%()<>:";
 
 #[derive(Resource)]
 pub(super) struct Art {
@@ -91,7 +92,7 @@ impl Art {
     }
 
     fn menu(&self, out: &mut RgbaImage, view: &View) {
-        let feedback = match view.message {
+        let feedback = match view.message.as_str() {
             "MOVED" | "CRAFTED" => GREEN,
             _ => RED,
         };
@@ -105,7 +106,7 @@ impl Art {
                 fill(out, 171, 8, 1, 147, EDGE);
                 self.text(out, 23, 118, "[Switch] SIDE", DIM);
                 self.text(out, 23, 134, "[Cancel] CLOSE", DIM);
-                self.text(out, 23, 147, view.message, feedback);
+                self.text(out, 23, 147, &view.message, feedback);
                 fill(out, 12, 161, 320, 1, EDGE);
                 let held = if storing {
                     view.bag.held()
@@ -258,7 +259,7 @@ impl Art {
                         GOLD,
                     );
                 } else if !view.message.is_empty() {
-                    self.text(out, 156, 129, view.message, feedback);
+                    self.text(out, 156, 129, &view.message, feedback);
                 } else if !recipe.unlocked(view.seen) {
                     self.text(
                         out,
@@ -283,6 +284,47 @@ impl Art {
                 self.text(out, 236, 169, "[Cancel] CLOSE", TEXT);
             }
         }
+    }
+
+    fn pause(&self, out: &mut RgbaImage, view: &View) {
+        panel(out, 0, 0, 344, 204);
+        fill(out, 2, 1, 340, 202, Rgba([14, 21, 35, 252]));
+        self.text(out, 12, 9, "PAUSED", GOLD);
+        fill(out, 10, 23, 324, 1, EDGE);
+        for (i, label) in super::pause::LABELS.iter().enumerate() {
+            let y = 34 + i as u32 * 20;
+            let active = i == view.pause.selected;
+            let disabled = view.pause.error.is_some() && (i == 1 || i == 2);
+            if active {
+                fill(out, 9, y - 3, 160, 14, SLOT);
+                fill(out, 9, y - 3, 2, 14, GOLD);
+            }
+            let tint = if disabled {
+                RED
+            } else if active {
+                GOLD
+            } else {
+                TEXT
+            };
+            self.text(out, 20, y, label, tint);
+        }
+        fill(out, 10, 114, 324, 1, EDGE);
+        if view.pause.confirm_new {
+            self.text(out, 12, 124, "CONFIRM NEW WORLD?", GOLD);
+            self.text(out, 12, 138, "OLD SAVES WILL BE ARCHIVED", DIM);
+        } else if !view.pause.feedback.is_empty() {
+            let tint = if view.pause.ok { GREEN } else { RED };
+            for (i, line) in wrap_text(&view.pause.feedback, 40, 3).iter().enumerate() {
+                self.text(out, 12, 124 + i as u32 * 12, line, tint);
+            }
+        } else if let Some(error) = &view.pause.error {
+            self.text(out, 12, 124, "SAVE LOAD FAILED", RED);
+            for (i, line) in wrap_text(error, 40, 2).iter().enumerate() {
+                self.text(out, 12, 138 + i as u32 * 12, line, DIM);
+            }
+        }
+        self.text(out, 12, 168, "[Up] [Down] SELECT", DIM);
+        self.text(out, 12, 184, "[Confirm] SELECT   [Cancel] RESUME", TEXT);
     }
 
     pub(super) fn sprite(&self, item: Item) -> Sprite {
@@ -337,12 +379,11 @@ impl Art {
     }
 
     fn letters(&self, out: &mut RgbaImage, x: u32, y: u32, text: &str, tint: Rgba<u8>) {
-        const CHARS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,!?'\"-+=/\\%()<>:";
         for (i, c) in text.chars().enumerate() {
             if c == ' ' {
                 continue;
             }
-            let n = CHARS.find(c).expect("missing HUD glyph") as u32;
+            let n = GLYPHS.find(c).expect("missing HUD glyph") as u32;
             for row in 0..8 {
                 for col in 0..8 {
                     let p = self.font.get_pixel(n % 32 * 8 + col, n / 32 * 8 + row);
@@ -552,6 +593,62 @@ fn panel(out: &mut RgbaImage, x: u32, y: u32, w: u32, h: u32) {
     fill(out, x + 2, y, w - 4, 1, EDGE);
 }
 
+fn safe_text(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            let c = c.to_ascii_uppercase();
+            if c == ' ' || GLYPHS.contains(c) {
+                c
+            } else if c == '_' {
+                ' '
+            } else {
+                '?'
+            }
+        })
+        .collect()
+}
+
+fn wrap_text(text: &str, width: usize, max_lines: usize) -> Vec<String> {
+    let text = safe_text(text);
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        let mut word = word;
+        while !word.is_empty() {
+            let room = width.saturating_sub(line.len() + usize::from(!line.is_empty()));
+            if word.len() <= room {
+                if !line.is_empty() {
+                    line.push(' ');
+                }
+                line.push_str(word);
+                word = "";
+            } else if !line.is_empty() {
+                lines.push(std::mem::take(&mut line));
+            } else {
+                let (head, tail) = word.split_at(room.max(1).min(word.len()));
+                line.push_str(head);
+                word = tail;
+            }
+            if lines.len() == max_lines {
+                if let Some(last) = lines.last_mut()
+                    && last.len() >= width
+                {
+                    last.truncate(width - 3);
+                    last.push_str("...");
+                }
+                return lines;
+            }
+        }
+        if lines.len() == max_lines {
+            break;
+        }
+    }
+    if !line.is_empty() && lines.len() < max_lines {
+        lines.push(line);
+    }
+    lines
+}
+
 #[cfg(test)]
 fn test_art() -> Art {
     Art {
@@ -667,6 +764,7 @@ pub(super) enum Panel {
     Pack,
     Message,
     Menu,
+    Pause,
 }
 
 impl Panel {
@@ -687,6 +785,7 @@ impl Panel {
             Self::Pack => (268, 216),
             Self::Message => (352, 17),
             Self::Menu => (344, 228),
+            Self::Pause => (344, 204),
         }
     }
 }
@@ -727,6 +826,7 @@ pub(super) fn setup(
         Panel::Pack,
         Panel::Message,
         Panel::Menu,
+        Panel::Pause,
     ] {
         let (w, h) = panel.size();
         commands.spawn((
@@ -791,9 +891,19 @@ pub(super) fn pointer(
 }
 
 #[derive(PartialEq)]
+struct PauseView {
+    selected: usize,
+    feedback: String,
+    ok: bool,
+    error: Option<String>,
+    confirm_new: bool,
+}
+
+#[derive(PartialEq)]
 pub(super) struct View {
     device: Device,
     paused: bool,
+    pause: PauseView,
     armor: Option<Stack>,
     menu: Option<Menu>,
     chest: Option<items::Chest>,
@@ -803,7 +913,7 @@ pub(super) struct View {
     guard: u8,
     broken: Option<Item>,
     bag: Bag,
-    message: &'static str,
+    message: String,
     boss: Option<u8>,
     size: UVec2,
     scale: f32,
@@ -827,44 +937,59 @@ fn bearing(offset: IVec2) -> &'static str {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn draw(
     game: Res<Game>,
     (player, stream): (Single<&Player>, Res<Stream>),
     (mut art, controls): (ResMut<Art>, Res<Controls>),
+    pause_menu: Res<super::pause::PauseMenu>,
     grid: crate::rendering::presentation::Grid,
     mut last: Local<Option<View>>,
     mut images: ResMut<Assets<Image>>,
     mut nodes: Query<(&Panel, &mut Node, &ImageNode)>,
 ) {
     let message = if controls.paused {
-        "PAUSED   [Pause] RESUME"
+        String::new()
+    } else if pause_menu.feedback_time > 0. && pause_menu.ok && !pause_menu.feedback.is_empty() {
+        pause_menu.feedback.clone()
     } else if game.menu.is_some() || game.dead() || game.bag.open || !game.notice.is_empty() {
-        game.notice
+        game.notice.to_owned()
     } else if game.stats.exhausted {
-        "EXHAUSTED"
+        "EXHAUSTED".to_owned()
     } else if game
         .bag
         .held()
         .is_some_and(|s| s.item == Item::Can && s.uses == 0)
     {
-        "[Use] REFILL AT WATER"
+        "[Use] REFILL AT WATER".to_owned()
     } else if game.bag.held().is_some_and(|s| s.item.armor()) {
-        "[Use] WEAR  [Unequip] REMOVE"
+        "[Use] WEAR  [Unequip] REMOVE".to_owned()
     } else if let Some(stairs) = game.stairs {
         if stairs == Feature::StairsUp {
-            "[Travel]  CLIMB UP"
+            "[Travel]  CLIMB UP".to_owned()
         } else {
-            "[Travel]  DESCEND"
+            "[Travel]  DESCEND".to_owned()
         }
     } else if game.stats.hunger < 10. {
-        "HUNGRY"
+        "HUNGRY".to_owned()
     } else {
-        game.hint
+        game.hint.to_owned()
     };
     let (size, scale) = grid.screen();
     let view = View {
         device: controls.device,
         paused: controls.paused,
+        pause: PauseView {
+            selected: pause_menu.selected,
+            feedback: if pause_menu.feedback_time > 0. {
+                pause_menu.feedback.clone()
+            } else {
+                String::new()
+            },
+            ok: pause_menu.ok,
+            error: pause_menu.load_error.clone(),
+            confirm_new: pause_menu.confirm_new,
+        },
         armor: game.armor,
         menu: game.menu,
         seen: game.seen,
@@ -878,7 +1003,7 @@ pub(super) fn draw(
         guard: game.grace.ceil() as u8,
         broken: game.broken.map(|(item, _)| item),
         bag: game.bag,
-        message,
+        message: message.clone(),
         boss: game.encounter.filter(|b| b.engaged).map(|b| b.hp),
         size,
         scale,
@@ -921,13 +1046,14 @@ pub(super) fn draw(
                             && old.seen == view.seen
                             && old.message == message
                     }
+                    Panel::Pause => old.pause == view.pause,
                 }
         }) {
             continue;
         }
         let (w, h) = kind.size();
         let visible = if controls.paused {
-            matches!(kind, Panel::Message)
+            matches!(kind, Panel::Pause)
         } else {
             match kind {
                 Panel::Pack => bag.open,
@@ -936,6 +1062,7 @@ pub(super) fn draw(
                 Panel::Message => game.menu.is_none() && !message.is_empty(),
                 Panel::Boss => view.boss.is_some() && view.menu.is_none() && !bag.open,
                 Panel::Status => view.menu.is_none() && !bag.open,
+                Panel::Pause => false,
             }
         };
         if !view.enabled || !visible {
@@ -956,8 +1083,7 @@ pub(super) fn draw(
             ),
             Panel::Status => (7, 7),
             Panel::Belt => (center, bottom),
-            Panel::Pack | Panel::Menu => (center, logical.y.saturating_sub(h) / 2),
-            Panel::Message if view.paused => (center, logical.y.saturating_sub(h) / 2),
+            Panel::Pack | Panel::Menu | Panel::Pause => (center, logical.y.saturating_sub(h) / 2),
             Panel::Message => (
                 center,
                 if bag.open {
@@ -974,6 +1100,7 @@ pub(super) fn draw(
         let mut out = RgbaImage::new(w, h);
         match kind {
             Panel::Menu => art.menu(&mut out, &view),
+            Panel::Pause => art.pause(&mut out, &view),
             Panel::Boss => art.boss_bar(&mut out, view.boss.unwrap()),
             Panel::Status => {
                 let details = view.guard > 0 || view.armor.is_some();
@@ -1034,10 +1161,10 @@ pub(super) fn draw(
                 }
             }
             Panel::Message => {
-                let start = w.saturating_sub(art.layout(message, |_, _, _| {})) / 2;
+                let start = w.saturating_sub(art.layout(&message, |_, _, _| {})) / 2;
                 let margin = start.saturating_sub(6);
                 panel(&mut out, margin, 0, w - 2 * margin, h);
-                art.text(&mut out, start, 5, message, GOLD);
+                art.text(&mut out, start, 5, &message, GOLD);
             }
             Panel::Pack => {
                 panel(&mut out, 0, 0, w, h);

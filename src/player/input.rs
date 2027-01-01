@@ -133,11 +133,15 @@ pub(super) enum Context {
     Inventory,
     Craft,
     Storage,
+    Pause,
 }
 
 impl Context {
     fn accepts(self, action: Action, gamepad: bool) -> bool {
         use Action::*;
+        if self == Self::Pause {
+            return matches!(action, Pause | Up | Down | Confirm | Cancel);
+        }
         match action {
             Pause => true,
             Bag => !gamepad || self == Self::World,
@@ -279,7 +283,11 @@ pub(super) fn sample(
     use GamepadButton as Pad;
     use KeyCode as Key;
     buttons.clear();
-    let context = game.context();
+    let context = if state.paused {
+        Context::Pause
+    } else {
+        game.context()
+    };
     let changed = state.context != context;
     state.context = context;
     let old = state.active;
@@ -334,7 +342,9 @@ pub(super) fn sample(
         return;
     }
     let world = context == Context::World;
-    let navigate = if !world && let Some(p) = pad {
+    let navigate = if context != Context::World
+        && let Some(p) = pad
+    {
         let dpad = Vec2::new(
             f32::from(p.pressed(Pad::DPadRight)) - f32::from(p.pressed(Pad::DPadLeft)),
             f32::from(p.pressed(Pad::DPadUp)) - f32::from(p.pressed(Pad::DPadDown)),
@@ -413,10 +423,6 @@ pub(super) fn sample(
             clock.unpause();
         }
         buttons.reset_all();
-    }
-    if state.paused {
-        buttons.reset_all();
-        state.repeat = default();
     }
     if let Some(p) = pad {
         state.movement = stick(p.left_stick(), MOVE_DEADZONE);
@@ -737,6 +743,7 @@ mod tests {
             Context::Inventory,
             Context::Craft,
             Context::Storage,
+            Context::Pause,
         ] {
             for &(action, key, button) in BINDINGS {
                 for &(other, other_key, other_button) in BINDINGS {

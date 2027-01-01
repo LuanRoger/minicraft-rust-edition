@@ -512,6 +512,49 @@ fn fixture() -> (Stream, Player) {
 }
 
 #[test]
+fn restored_managed_animal_wakes_once_on_the_active_layer() {
+    use crate::save::{AnimalSave, CareSave, LivestockSave};
+    let (stream, _) = fixture();
+    let position = (2..world::SIDE - 2)
+        .flat_map(|y| (2..world::SIDE - 2).map(move |x| IVec2::new(x, y) * 16 + 8))
+        .find(|pixel| {
+            fits_where(&stream, pixel.as_dvec2(), |tile| {
+                tile.terrain == Terrain::Grass && tile.feature.is_none()
+            }) == Some(true)
+        })
+        .expect("generated chunk has room for livestock");
+    let save = LivestockSave {
+        elapsed: 300.,
+        next_id: 7,
+        animals: vec![AnimalSave {
+            layer: Layer::Surface,
+            kind: creatures::Kind::Cow,
+            pos: position.as_dvec2().to_array(),
+            hp: 4,
+            rank: 0,
+            home: (position / 16).to_array(),
+            roll: 1,
+            care: CareSave {
+                id: 7,
+                anchor: position.to_array(),
+                fed_until: 340.,
+                ready: 360.,
+                adult: 100.,
+                fleece: 0.,
+            },
+        }],
+    };
+    let mut wild = creatures::Wildlife::default();
+    wild.restore_state(&save);
+    assert_eq!(wild.herd.len(), 1);
+    wild.populate(&stream, position, 42, 0.);
+    assert!(wild.herd.is_empty());
+    assert_eq!(wild.save_state(Layer::Surface).animals.len(), 1);
+    wild.populate(&stream, position, 42, 0.);
+    assert_eq!(wild.save_state(Layer::Surface).animals.len(), 1);
+}
+
+#[test]
 fn mine_collect_and_leave_drops_on_their_own_layer() {
     let mut stream = Stream::default();
     let chunk = world::generate_layer(&default(), Layer::Gold, 0, 0)

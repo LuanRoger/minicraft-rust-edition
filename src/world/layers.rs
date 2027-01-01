@@ -1,6 +1,7 @@
 use super::{Feature, SIDE, Terrain, Tile, landmarks, vegetation::priority};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "game", derive(serde::Serialize, serde::Deserialize))]
 pub enum Layer {
     Sky,
     #[default]

@@ -1,6 +1,8 @@
 //! A site's identity stays put when its occupant crosses a chunk boundary.
 use super::*;
+use crate::save::{AnimalSave, CareSave, LivestockSave};
 use combat::Arrow;
+use husbandry::Care;
 use std::collections::VecDeque;
 
 mod husbandry;
@@ -78,7 +80,7 @@ pub(super) fn draw(
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Kind {
     Cow,
     Pig,
@@ -302,6 +304,26 @@ pub(super) struct Wildlife {
     pub(super) staged: bool,
 }
 
+fn animal_save(layer: Layer, mob: &Mob) -> AnimalSave {
+    AnimalSave {
+        layer,
+        kind: mob.kind,
+        pos: mob.pos.to_array(),
+        hp: mob.hp,
+        rank: mob.rank,
+        home: mob.home.to_array(),
+        roll: mob.roll,
+        care: CareSave {
+            id: mob.care.id,
+            anchor: mob.care.anchor.to_array(),
+            fed_until: mob.care.fed_until,
+            ready: mob.care.ready,
+            adult: mob.care.adult,
+            fleece: mob.care.fleece,
+        },
+    }
+}
+
 fn hash(mut n: u32) -> u32 {
     n ^= n >> 16;
     n = n.wrapping_mul(0x7feb352d);
@@ -311,6 +333,99 @@ fn hash(mut n: u32) -> u32 {
 }
 
 impl Wildlife {
+    pub(super) fn save_state(&self, layer: Layer) -> LivestockSave {
+        let mut animals: Vec<AnimalSave> = self
+            .herd
+            .iter()
+            .filter(|(_, mob)| mob.care.id != 0)
+            .map(|&(home_layer, ref mob)| animal_save(home_layer, mob))
+            .collect();
+        animals.extend(
+            self.mobs
+                .iter()
+                .filter(|mob| mob.care.id != 0)
+                .map(|mob| animal_save(layer, mob)),
+        );
+        animals.sort_by_key(|animal| (animal.layer as u8, animal.care.id));
+        LivestockSave {
+            next_id: self.next_id,
+            elapsed: self.elapsed,
+            animals,
+        }
+    }
+
+    pub(super) fn restore_state(&mut self, save: &LivestockSave) {
+        *self = Self::default();
+        self.elapsed = save.elapsed;
+        self.next_id = save.next_id;
+        for animal in &save.animals {
+            let pos = DVec2::from_array(animal.pos);
+            let home = IVec2::from_array(animal.home);
+            let mut mob = Mob::new(
+                animal.kind,
+                animal.rank,
+                home,
+                pos.round().as_ivec2(),
+                animal.roll,
+            );
+            mob.pos = pos;
+            mob.hp = animal.hp;
+            mob.care = Care {
+                id: animal.care.id,
+                anchor: IVec2::from_array(animal.care.anchor),
+                fed_until: animal.care.fed_until,
+                ready: animal.care.ready,
+                adult: animal.care.adult,
+                fleece: animal.care.fleece,
+            };
+            self.next_id = self.next_id.max(mob.care.id);
+            self.herd.push((animal.layer, mob));
+        }
+    }
+
+    pub(super) fn validate_save(save: &LivestockSave) -> Result<(), String> {
+        if !save.elapsed.is_finite() || save.elapsed < 0. {
+            return Err("invalid wildlife elapsed time".into());
+        }
+        if save.animals.len() > husbandry::HERD_LIMIT {
+            return Err("too many managed animals".into());
+        }
+        let mut ids = std::collections::HashSet::new();
+        for animal in &save.animals {
+            if animal.care.id == 0 || !ids.insert(animal.care.id) {
+                return Err("invalid or duplicate animal id".into());
+            }
+            if !animal.kind.passive() {
+                return Err("managed animal has hostile kind".into());
+            }
+            if animal.hp == 0 {
+                return Err("invalid animal health".into());
+            }
+            if !crate::save::pixel_finite_in_bounds(animal.pos)
+                || !crate::save::pixel_finite_in_bounds([
+                    f64::from(animal.care.anchor[0]),
+                    f64::from(animal.care.anchor[1]),
+                ])
+            {
+                return Err("animal position outside world bounds".into());
+            }
+            if animal.home.iter().any(|c| c.unsigned_abs() > 12_000_000) {
+                return Err("animal home outside world bounds".into());
+            }
+            for timer in [
+                animal.care.fed_until,
+                animal.care.ready,
+                animal.care.adult,
+                animal.care.fleece,
+            ] {
+                if !timer.is_finite() {
+                    return Err("invalid animal timer".into());
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn leave(&mut self, layer: Layer) {
         while let Some(mob) = self.mobs.pop() {
             self.sleep(layer, mob);

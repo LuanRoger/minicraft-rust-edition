@@ -457,6 +457,41 @@ fn unloading_sky_terrain_allows_another_encounter() {
 }
 
 #[test]
+fn saving_sky_encounter_resets_fight_but_preserves_victory() {
+    let mut run = Journey::new(42);
+    run.load(Layer::Sky);
+    run.arrive();
+    run.game.hit_boss(10);
+    let active = run.game.save_state(Layer::Sky);
+    let settings = run.game.settings.unwrap();
+    run.game.restore_state(&active, settings, Layer::Sky);
+    assert!(run.game.encounter.is_none());
+    run.game.simulate(
+        &mut run.player,
+        &mut run.stream,
+        &default(),
+        &default(),
+        0.02,
+    );
+    assert_eq!(run.game.encounter.unwrap().hp, bosses::HEALTH);
+    run.game.hit_boss(bosses::HEALTH);
+    let victory = run.game.save_state(Layer::Sky);
+    for _ in 0..2 {
+        run.game.restore_state(&victory, settings, Layer::Sky);
+        run.game.simulate(
+            &mut run.player,
+            &mut run.stream,
+            &default(),
+            &default(),
+            0.02,
+        );
+        assert!(run.game.sky_defeated);
+        assert!(run.game.encounter.is_none());
+        assert!(run.game.drops.is_empty());
+    }
+}
+
+#[test]
 fn ranged_hits_engage_and_only_boss_shots_are_removed_on_victory() {
     let mut run = Journey::new(42);
     run.load(Layer::Sky);

@@ -1,6 +1,6 @@
 use super::*;
 
-const HERD_LIMIT: usize = 24;
+pub(super) const HERD_LIMIT: usize = 24;
 const _: () = assert!(HERD_LIMIT < LIMIT);
 
 #[derive(Default)]

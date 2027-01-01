@@ -5,6 +5,36 @@ use bevy::asset::AssetPlugin;
 use bevy::sprite_render::MeshMaterial2d;
 use std::time::{Duration, Instant};
 
+#[test]
+fn save_rebuilds_chunk_edge_halos_on_negative_coordinates() {
+    let mut stream = Stream::default();
+    let cell = IVec2::new(-1, 0);
+    stream.build(cell, Some(world::Structure::Torch));
+    stream.cultivate(cell + IVec2::Y, Some(world::Feature::Sapling));
+    stream.edit(cell + IVec2::X, Edit::Harvest);
+    let edits = stream.save_edits();
+    Stream::validate_edits(&edits).unwrap();
+    let mut world = World::new();
+    let mut restored = Stream::default();
+    restored.restore_edits(
+        &mut world.commands(),
+        world::Layer::Surface,
+        default(),
+        &edits,
+    );
+    assert_eq!(restored.cleared, stream.cleared);
+    assert_eq!(restored.cultivated, stream.cultivated);
+    assert_eq!(restored.built.len(), stream.built.len());
+    for (key, entries) in &stream.built {
+        let other = &restored.built[key];
+        assert_eq!(entries.len(), other.len());
+        for (local, placement) in entries {
+            assert_eq!(other[local].kind, placement.kind);
+            assert_eq!(other[local].over_floor, placement.over_floor);
+        }
+    }
+}
+
 fn update_until(app: &mut App, done: impl Fn(&World, &Stream) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
@@ -46,6 +76,49 @@ fn streaming_app() -> (App, Entity) {
         .spawn((Camera2d, rendering::TerrainCamera))
         .id();
     (app, camera)
+}
+
+#[test]
+fn repeated_restore_discards_old_chunk_entities_and_keeps_edits() {
+    let (mut app, _) = streaming_app();
+    app.init_resource::<rendering::ParticleEmission>();
+    update_until(&mut app, |_, stream| stream.loaded.len() == CAPACITY);
+    let cell = IVec2::new(-1, 0);
+    app.world_mut()
+        .resource_mut::<Stream>()
+        .build(cell, Some(world::Structure::Torch));
+    let edits = app.world().resource::<Stream>().save_edits();
+    let settings = app.world().resource::<WorldConfig>().settings;
+    for _ in 0..3 {
+        let old: Vec<_> = app
+            .world()
+            .resource::<Stream>()
+            .loaded
+            .values()
+            .map(|(entity, _)| *entity)
+            .collect();
+        app.world_mut()
+            .resource_scope(|world, mut stream: Mut<Stream>| {
+                stream.restore_edits(
+                    &mut world.commands(),
+                    world::Layer::Surface,
+                    settings,
+                    &edits,
+                );
+            });
+        app.world_mut().flush();
+        assert!(
+            old.iter()
+                .all(|entity| app.world().get_entity(*entity).is_err())
+        );
+        update_until(&mut app, |_, stream| stream.loaded.len() == CAPACITY);
+        let stream = app.world().resource::<Stream>();
+        assert_eq!(
+            stream.tile(cell).unwrap().structure(),
+            Some(world::Structure::Torch)
+        );
+        assert_eq!(stream.loaded.len(), CAPACITY);
+    }
 }
 
 #[test]

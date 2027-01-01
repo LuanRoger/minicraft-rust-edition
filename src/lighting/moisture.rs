@@ -1,4 +1,5 @@
 use super::weather::{Conditions, HZ};
+use crate::save::SoilSave;
 use bevy::prelude::*;
 
 // Under a shared front, every tile with the same material, interception
@@ -15,6 +16,40 @@ pub(super) struct Soil {
 }
 
 impl Soil {
+    pub(super) fn save_state(&self) -> SoilSave {
+        SoilSave {
+            water: self.water.iter().map(|v| v.to_array()).collect(),
+            visible: self.visible.to_vec(),
+        }
+    }
+
+    pub(super) fn restore_state(&mut self, save: &SoilSave) {
+        for (slot, water) in self.water.iter_mut().zip(&save.water) {
+            *slot = Vec4::from_array(*water);
+        }
+        for (slot, visible) in self.visible.iter_mut().zip(&save.visible) {
+            *slot = *visible;
+        }
+    }
+
+    pub(super) fn validate_save(save: &SoilSave) -> Result<(), String> {
+        if save.water.len() != PROFILES || save.visible.len() != PROFILES {
+            return Err("invalid soil profile count".into());
+        }
+        if save
+            .water
+            .iter()
+            .flatten()
+            .any(|value| !value.is_finite() || value.abs() > 1_000_000.)
+        {
+            return Err("invalid soil moisture".into());
+        }
+        if save.visible.iter().any(|&mask| mask > 7) {
+            return Err("invalid soil visibility mask".into());
+        }
+        Ok(())
+    }
+
     pub(super) fn advance(&mut self, tick: u64, weather: Conditions, sun: f32) {
         if !tick.is_multiple_of(u64::from(HZ / 10)) {
             return;

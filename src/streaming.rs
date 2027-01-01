@@ -2,6 +2,7 @@
 use crate::debug;
 use crate::{
     rendering::{self, CHUNK_SIZE},
+    save::{BuiltSave, ChunkEditsSave, CultivatedSave},
     world,
 };
 #[cfg(test)]
@@ -206,6 +207,194 @@ pub(crate) fn stream_chunks(
 }
 
 impl Stream {
+    pub(crate) fn save_edits(&self) -> Vec<ChunkEditsSave> {
+        use std::collections::BTreeSet;
+        let mut keys = BTreeSet::new();
+        for &(layer, chunk) in self.cleared.keys() {
+            keys.insert((layer as usize, chunk.x, chunk.y));
+        }
+        for &(layer, chunk) in self.built.keys() {
+            keys.insert((layer as usize, chunk.x, chunk.y));
+        }
+        for &(layer, chunk) in self.cultivated.keys() {
+            keys.insert((layer as usize, chunk.x, chunk.y));
+        }
+        keys.into_iter()
+            .map(|(layer, x, y)| {
+                let layer = world::Layer::ALL[layer];
+                let chunk = IVec2::new(x, y);
+                let mut cleared: Vec<[i32; 2]> = self
+                    .cleared
+                    .get(&(layer, chunk))
+                    .map(|cells| {
+                        cells
+                            .iter()
+                            .filter(|c| {
+                                (0..world::SIDE).contains(&c.x) && (0..world::SIDE).contains(&c.y)
+                            })
+                            .map(|c| c.to_array())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                cleared.sort_unstable();
+                cleared.dedup();
+                let mut built: Vec<BuiltSave> = self
+                    .built
+                    .get(&(layer, chunk))
+                    .map(|entries| {
+                        entries
+                            .iter()
+                            .filter(|(local, _)| {
+                                (0..world::SIDE).contains(&local.x)
+                                    && (0..world::SIDE).contains(&local.y)
+                            })
+                            .map(|(&local, placed)| BuiltSave {
+                                local: local.to_array(),
+                                kind: placed.kind,
+                                over_floor: placed.over_floor,
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                built.sort_by_key(|entry| entry.local);
+                let mut cultivated: Vec<CultivatedSave> = self
+                    .cultivated
+                    .get(&(layer, chunk))
+                    .map(|entries| {
+                        entries
+                            .iter()
+                            .filter(|(local, _)| {
+                                (0..world::SIDE).contains(&local.x)
+                                    && (0..world::SIDE).contains(&local.y)
+                            })
+                            .map(|(&local, &feature)| CultivatedSave {
+                                local: local.to_array(),
+                                feature,
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                cultivated.sort_by_key(|entry| entry.local);
+                ChunkEditsSave {
+                    layer,
+                    chunk: [x, y],
+                    cleared,
+                    built,
+                    cultivated,
+                }
+            })
+            .filter(|edit| {
+                !edit.cleared.is_empty() || !edit.built.is_empty() || !edit.cultivated.is_empty()
+            })
+            .collect()
+    }
+
+    pub(crate) fn restore_edits(
+        &mut self,
+        commands: &mut Commands,
+        layer: world::Layer,
+        settings: world::Settings,
+        edits: &[ChunkEditsSave],
+    ) {
+        for (_, (entity, _)) in self.loaded.drain() {
+            commands.entity(entity).despawn();
+        }
+        self.pending.clear();
+        self.dirty.clear();
+        self.center = None;
+        self.origin = IVec2::ZERO;
+        self.layer = layer;
+        self.revision = self.revision.wrapping_add(1);
+        self.settings = Some(settings);
+        self.cleared.clear();
+        self.built.clear();
+        self.cultivated.clear();
+        for edit in edits {
+            let chunk = IVec2::from_array(edit.chunk);
+            self.layer = edit.layer;
+            let origin = chunk * world::SIDE;
+            for &cell in &edit.cleared {
+                self.edit(origin + IVec2::from_array(cell), Edit::Harvest);
+            }
+            for placed in &edit.built {
+                self.edit(
+                    origin + IVec2::from_array(placed.local),
+                    Edit::Build(Some(Placement {
+                        kind: placed.kind,
+                        over_floor: placed.over_floor,
+                    })),
+                );
+            }
+            for feature in &edit.cultivated {
+                self.edit(
+                    origin + IVec2::from_array(feature.local),
+                    Edit::Cultivate(Some(feature.feature)),
+                );
+            }
+        }
+        self.layer = layer;
+    }
+
+    pub(crate) fn validate_edits(edits: &[ChunkEditsSave]) -> Result<(), String> {
+        use std::collections::HashSet;
+        let mut chunks = HashSet::new();
+        for edit in edits {
+            let key = (edit.layer as u8, edit.chunk[0], edit.chunk[1]);
+            if !chunks.insert(key) {
+                return Err("duplicate chunk edits".into());
+            }
+            if edit
+                .chunk
+                .iter()
+                .any(|&c| c.unsigned_abs() > world::CHUNK_LIMIT as u32)
+            {
+                return Err("chunk edit outside world bounds".into());
+            }
+            let mut cleared = HashSet::new();
+            for &cell in &edit.cleared {
+                if cell.iter().any(|&c| !(0..world::SIDE).contains(&c)) {
+                    return Err("cleared cell outside chunk".into());
+                }
+                if !cleared.insert(cell) {
+                    return Err("duplicate cleared cell".into());
+                }
+            }
+            let mut built = HashSet::new();
+            for placed in &edit.built {
+                if placed.local.iter().any(|&c| !(0..world::SIDE).contains(&c)) {
+                    return Err("built cell outside chunk".into());
+                }
+                if !built.insert(placed.local) {
+                    return Err("duplicate built cell".into());
+                }
+            }
+            let mut cultivated = HashSet::new();
+            for feature in &edit.cultivated {
+                if feature
+                    .local
+                    .iter()
+                    .any(|&c| !(0..world::SIDE).contains(&c))
+                {
+                    return Err("cultivated cell outside chunk".into());
+                }
+                if !cultivated.insert(feature.local) {
+                    return Err("duplicate cultivated cell".into());
+                }
+                if !matches!(
+                    feature.feature,
+                    world::Feature::Dry(_)
+                        | world::Feature::Wet(_)
+                        | world::Feature::Sapling
+                        | world::Feature::CactusBud
+                        | world::Feature::Plant(_)
+                ) {
+                    return Err("invalid cultivated feature".into());
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn near_construction(&self, cell: IVec2) -> bool {
         const RADIUS: i32 = 7;
         let side = IVec2::splat(world::SIDE);
@@ -326,10 +515,10 @@ impl Stream {
                         }
                     }
                 } else {
-                    self.cleared
-                        .entry((self.layer, key))
-                        .or_default()
-                        .push(local);
+                    let cleared = self.cleared.entry((self.layer, key)).or_default();
+                    if !cleared.contains(&local) {
+                        cleared.push(local);
+                    }
                 }
                 // A running worker owns a pre-edit snapshot.
                 self.pending.remove(&key);

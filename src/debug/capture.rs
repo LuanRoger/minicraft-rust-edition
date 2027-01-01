@@ -90,6 +90,12 @@ pub(super) fn install(app: &mut App) {
                     .add_systems(PreUpdate, farm::drive.after(bevy::input::InputSystems))
                     .add_systems(Last, farm::record);
             }
+            Ok("save-write" | "save-read") => {
+                app.init_resource::<save_replay::Run>().add_systems(
+                    PreUpdate,
+                    save_replay::drive.after(bevy::input::InputSystems),
+                );
+            }
             Ok("combat") => {
                 app.add_systems(PreUpdate, combat::drive.after(bevy::input::InputSystems));
             }
@@ -158,6 +164,7 @@ mod materials;
 mod motion;
 mod play;
 mod progression;
+mod save_replay;
 
 fn save_screen(commands: &mut Commands, screen: &RenderTarget, path: PathBuf, end: bool) {
     commands.spawn(Screenshot(screen.clone())).observe(
@@ -240,7 +247,10 @@ fn setup(
     if !game.enabled {
         time.pause();
     }
-    clock.paused = true;
+    clock.paused = !matches!(
+        std::env::var("MINICRAFT_PLAY").as_deref(),
+        Ok("save-write" | "save-read")
+    );
     particles.seed = Some(42);
     weather.replay(&mut clouds);
 }

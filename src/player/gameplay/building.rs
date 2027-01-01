@@ -13,6 +13,11 @@ fn occupies(feet: IVec2, cell: IVec2) -> bool {
 }
 
 impl Game {
+    #[cfg(feature = "debug-tools")]
+    pub(crate) fn storage_open(&self) -> bool {
+        matches!(self.menu, Some(Menu::Storage { .. }))
+    }
+
     pub(super) fn occupied(&self, player: &Player, cell: IVec2) -> bool {
         occupies(player.feet.round().as_ivec2(), cell)
             || self.encounter.is_some_and(|b| occupies(b.pixel(), cell))

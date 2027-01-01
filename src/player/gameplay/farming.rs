@@ -1,7 +1,47 @@
 //! Only the Surface supports cultivation. Timers belong to the session;
 //! streamed chunks cache the last visible stage, never the harvest.
 use super::*;
+use crate::save::{CastSave, FarmSave, PlotSave};
 use crate::world::Field;
+
+pub(super) fn validate_save(save: &FarmSave) -> Result<(), String> {
+    if !save.now.is_finite()
+        || !save.rain_until.is_finite()
+        || !save.wet_seconds.is_finite()
+        || save.wet_seconds < 0.
+    {
+        return Err("invalid farm clock".into());
+    }
+    if let Some(cast) = save.cast
+        && (!matches!(cast.rod, Item::Rod | Item::IronRod) || !cast.bite.is_finite())
+    {
+        return Err("invalid fishing cast".into());
+    }
+    let mut seen = std::collections::HashSet::new();
+    for plot in &save.plots {
+        if !seen.insert(plot.cell) {
+            return Err("duplicate farm plot".into());
+        }
+        if let Some(seed) = plot.crop
+            && !is_crop_seed(seed)
+        {
+            return Err("unknown crop seed".into());
+        }
+        if !plot.planted.is_finite()
+            || !plot.rain_at_planting.is_finite()
+            || !plot.watered_until.is_finite()
+            || !plot.watered_seconds.is_finite()
+            || plot.watered_seconds < 0.
+        {
+            return Err("invalid farm plot timer".into());
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn is_crop_seed(item: Item) -> bool {
+    CROPS.iter().any(|crop| crop.seed == item)
+}
 
 #[cfg(test)]
 mod tests;
@@ -137,6 +177,67 @@ impl Plot {
 }
 
 impl Farm {
+    pub(super) fn save_state(&self) -> FarmSave {
+        let mut plots: Vec<PlotSave> = self
+            .chunks
+            .values()
+            .flat_map(|plots| plots.iter())
+            .map(|(&cell, plot)| PlotSave {
+                cell: cell.to_array(),
+                crop: plot.crop.map(|crop| crop.seed),
+                planted: plot.planted,
+                rain_at_planting: plot.rain_at_planting,
+                watered_until: plot.watered_until,
+                watered_seconds: plot.watered_seconds,
+                irrigated: plot.irrigated,
+                fertilized: plot.fertilized,
+            })
+            .collect();
+        plots.sort_by_key(|plot| plot.cell);
+        FarmSave {
+            now: self.now,
+            rain_until: self.rain_until,
+            wet_seconds: self.wet_seconds,
+            cast: self.cast.map(|(cell, rod, bite)| CastSave {
+                cell: cell.to_array(),
+                rod,
+                bite,
+            }),
+            plots,
+        }
+    }
+
+    pub(super) fn restore_state(&mut self, save: &FarmSave) {
+        self.now = save.now;
+        self.rain_until = save.rain_until;
+        self.wet_seconds = save.wet_seconds;
+        self.next_refresh = 0.;
+        self.generated = 0;
+        self.chunks.clear();
+        for saved in &save.plots {
+            let cell = IVec2::from_array(saved.cell);
+            let crop = saved
+                .crop
+                .and_then(|seed| CROPS.iter().find(|crop| crop.seed == seed));
+            let plot = Plot {
+                crop,
+                planted: saved.planted,
+                rain_at_planting: saved.rain_at_planting,
+                watered_until: saved.watered_until,
+                watered_seconds: saved.watered_seconds,
+                irrigated: saved.irrigated,
+                fertilized: saved.fertilized,
+            };
+            self.chunks
+                .entry(owner(cell))
+                .or_default()
+                .insert(cell, plot);
+        }
+        self.cast = save
+            .cast
+            .map(|cast| (IVec2::from_array(cast.cell), cast.rod, cast.bite));
+    }
+
     pub(super) fn cancel_cast(&mut self) {
         self.cast = None;
     }

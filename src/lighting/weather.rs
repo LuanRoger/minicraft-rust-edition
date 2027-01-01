@@ -1,4 +1,5 @@
 use super::{Clouds, Sky, moisture::Soil, smoothstep};
+use crate::save::{ConditionsSave, FrontSave, WeatherSave};
 use bevy::prelude::*;
 use std::{
     hash::{BuildHasher, DefaultHasher, Hash, Hasher, RandomState},
@@ -136,6 +137,89 @@ impl Default for Weather {
 }
 
 impl Weather {
+    pub(crate) fn save_state(&self) -> WeatherSave {
+        WeatherSave {
+            seed: self.seed,
+            tick: self.tick,
+            remainder: self.remainder as u64,
+            front: match self.mode {
+                Mode::Natural(front) => Some(FrontSave {
+                    start: front.start,
+                    end: front.end,
+                    from: front.from,
+                    to: front.to,
+                }),
+                #[cfg(any(test, feature = "debug-tools"))]
+                _ => None,
+            },
+            current: ConditionsSave::from(self.current),
+            target: ConditionsSave::from(self.target),
+            sway: self.sway,
+            wave_wind: self.wave_wind,
+            moisture: self.moisture,
+            pools: self.pools,
+            mist: self.mist,
+            scattering: self.scattering,
+            soil: self.soil.save_state(),
+        }
+    }
+
+    pub(crate) fn restore_state(&mut self, save: &WeatherSave, clouds: &mut Clouds) {
+        self.seed = save.seed;
+        self.tick = save.tick;
+        self.remainder = u128::from(save.remainder);
+        self.mode = Mode::Natural(match save.front {
+            Some(front) => Front {
+                start: front.start,
+                end: front.end,
+                from: front.from,
+                to: front.to,
+            },
+            None => {
+                let moisture =
+                    ((save.current.coverage - Conditions::CLEAR.coverage) / 0.75).clamp(0., 1.);
+                Front::new(
+                    save.seed,
+                    save.tick,
+                    if moisture.is_finite() { moisture } else { 0. },
+                )
+            }
+        });
+        self.paused = false;
+        self.step = false;
+        self.current = save.current.into();
+        self.target = save.target.into();
+        self.sway = save.sway;
+        self.wave_wind = save.wave_wind;
+        self.moisture = save.moisture;
+        self.pools = save.pools;
+        self.mist = save.mist;
+        self.scattering = save.scattering;
+        self.soil.restore_state(&save.soil);
+        self.samples = default();
+        self.steps = 0;
+        self.update_clouds(clouds);
+    }
+
+    pub(crate) fn validate_save(save: &WeatherSave) -> Result<(), String> {
+        if save.remainder >= 1_000_000_000 {
+            return Err("invalid weather remainder".into());
+        }
+        if let Some(front) = save.front
+            && (front.end <= front.start
+                || front.start > save.tick
+                || front.end - front.start > 100 * u64::from(HZ)
+                || !(0.0..=1.0).contains(&front.from)
+                || !(0.0..=1.0).contains(&front.to))
+        {
+            return Err("invalid weather front".into());
+        }
+        validate_conditions(&save.current, "current")?;
+        validate_conditions(&save.target, "target")?;
+        Soil::validate_save(&save.soil)?;
+        Ok(())
+    }
+
     pub(crate) fn wet_ground(&self, sand: bool) -> bool {
         self.soil.texels()[if sand { 0 } else { 4 }].x > 0.55
     }
@@ -161,6 +245,50 @@ impl Weather {
             steps: 0,
         }
     }
+}
+
+impl From<Conditions> for ConditionsSave {
+    fn from(value: Conditions) -> Self {
+        Self {
+            coverage: value.coverage,
+            thickness: value.thickness,
+            wind: value.wind,
+            rain: value.rain,
+            humidity: value.humidity,
+        }
+    }
+}
+
+impl From<ConditionsSave> for Conditions {
+    fn from(value: ConditionsSave) -> Self {
+        Self {
+            coverage: value.coverage,
+            thickness: value.thickness,
+            wind: value.wind,
+            rain: value.rain,
+            humidity: value.humidity,
+        }
+    }
+}
+
+fn validate_conditions(value: &ConditionsSave, label: &str) -> Result<(), String> {
+    let values = [
+        value.coverage,
+        value.thickness,
+        value.wind,
+        value.rain,
+        value.humidity,
+    ];
+    if values.iter().any(|v| !v.is_finite())
+        || !(0.0..=2.0).contains(&value.coverage)
+        || !(0.0..=2.0).contains(&value.thickness)
+        || !(0.0..=100.0).contains(&value.wind)
+        || !(0.0..=1.0).contains(&value.rain)
+        || !(0.0..=2.0).contains(&value.humidity)
+    {
+        return Err(format!("invalid {label} weather"));
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]

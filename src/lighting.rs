@@ -8,6 +8,7 @@ pub(crate) mod local;
 pub(crate) use clouds::CloudView;
 pub(crate) use clouds::Clouds;
 
+use crate::save::ClockSave;
 use bevy::{
     asset::RenderAssetUsages,
     math::DVec3,
@@ -87,6 +88,42 @@ fn wrap_day(fraction: f64) -> f64 {
 }
 
 impl WorldClock {
+    pub(crate) fn save_state(&self) -> ClockSave {
+        ClockSave {
+            fraction: self.fraction,
+            day: self.day,
+            day_seconds: self.day_seconds,
+            speed: self.speed,
+            orbit_azimuth: self.orbit_azimuth,
+            orbit_tilt: self.orbit_tilt,
+            moon_offset_hours: self.moon_offset_hours,
+        }
+    }
+
+    pub(crate) fn restore_state(&mut self, save: &ClockSave) {
+        self.fraction = save.fraction;
+        self.day = save.day;
+        self.day_seconds = save.day_seconds;
+        self.speed = save.speed;
+        self.orbit_azimuth = save.orbit_azimuth;
+        self.orbit_tilt = save.orbit_tilt;
+        self.moon_offset_hours = save.moon_offset_hours;
+        self.paused = false;
+    }
+
+    pub(crate) fn validate_save(save: &ClockSave) -> Result<(), String> {
+        if !(0.0..1.0).contains(&save.fraction)
+            || !(1.0..=86_400.0).contains(&save.day_seconds)
+            || !(0.0..=120.0).contains(&save.speed)
+            || !(0.0..=360.0).contains(&save.orbit_azimuth)
+            || !(1.0..=90.0).contains(&save.orbit_tilt)
+            || !(0.0..=24.0).contains(&save.moon_offset_hours)
+        {
+            return Err("invalid world clock".into());
+        }
+        Ok(())
+    }
+
     #[cfg(any(test, feature = "debug-tools"))]
     pub(crate) fn seek(&mut self, hours: f64) {
         if hours.is_finite() {

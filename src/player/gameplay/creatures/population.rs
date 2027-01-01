@@ -108,7 +108,13 @@ impl Wildlife {
         }
     }
 
-    pub(super) fn populate(&mut self, stream: &Stream, feet: IVec2, seed: i32, darkness: f64) {
+    pub(in crate::player::gameplay) fn populate(
+        &mut self,
+        stream: &Stream,
+        feet: IVec2,
+        seed: i32,
+        darkness: f64,
+    ) {
         let layer = stream.layer;
         let radius = (self.view.half.min_element() as f64 + 140.).clamp(390., 920.);
         let travel = (feet - self.last_scan).as_dvec2();
