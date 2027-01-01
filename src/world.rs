@@ -163,7 +163,10 @@ pub enum Structure {
 
 impl Structure {
     pub fn solid(self) -> bool {
-        !matches!(self, Self::Floor | Self::OpenDoor)
+        !matches!(
+            self,
+            Self::Floor | Self::OpenDoor | Self::Torch | Self::Lantern
+        )
     }
 }
 

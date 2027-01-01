@@ -53,6 +53,55 @@ fn press(game: &mut Game, stream: &mut Stream, player: &Player) {
 }
 
 #[test]
+fn saplings_reserve_growing_space_and_wait_for_creatures() {
+    let (mut stream, mut player) = field();
+    let mut game = encounter(Cow, -8);
+    let cell = Game::facing(&player);
+    game.bag.slots[0] = Some(Stack::new(Item::Acorn, 2));
+    let mut buttons = Buttons::default();
+    buttons.press(Action::Interact);
+    game.farm_interact(&buttons, &player, &mut stream);
+    player.feet.x += 16.;
+    game.farm_interact(&buttons, &player, &mut stream);
+    assert_eq!(game.bag.count(Item::Acorn), 1);
+    game.wild.mobs[0].pos = player.feet;
+    player.feet.x -= 16.;
+    game.farm.advance(300., false);
+    game.refresh_farm(&mut stream, &player);
+    assert_eq!(stream.tile(cell).unwrap().feature, Some(Feature::Sapling));
+    game.wild.mobs[0].shift(&stream, DVec2::X * 16.);
+    game.farm.advance(1., false);
+    game.refresh_farm(&mut stream, &player);
+    assert_eq!(stream.tile(cell).unwrap().plant(), Some(Plant::Oak));
+}
+
+#[test]
+fn players_and_creatures_cross_lights_and_seedlings_but_stop_at_furniture() {
+    use Structure::*;
+    let (mut stream, mut player) = field();
+    let cell = IVec2::new(0, 10);
+    stream.build(cell, Some(Torch));
+    stream.build(cell + IVec2::X, Some(Floor));
+    stream.build(cell + IVec2::X, Some(Lantern));
+    stream.cultivate(cell + IVec2::X * 2, Some(Feature::Sapling));
+    stream.cultivate(cell + IVec2::X * 3, Some(Feature::CactusBud));
+    let end = cell + IVec2::X * 4;
+    for kind in [Chest, Bench, Bed, Furnace, Fence, Wall, StoneWall, Door] {
+        stream.build(end, Some(kind));
+        player.feet.x = -8.;
+        player.advance(&stream, DVec2::X, 2.);
+        assert_eq!(player.feet.x, 60., "{kind:?}");
+        for species in [Cow, Zombie] {
+            let mut game = encounter(species, -8);
+            let mob = &mut game.wild.mobs[0];
+            mob.shift(&stream, DVec2::X * 128.);
+            assert_eq!(mob.pos, player.feet);
+        }
+        assert_eq!(stream.tile(end).unwrap().structure(), Some(kind));
+    }
+}
+
+#[test]
 fn managed_pair_crosses_zero_breeds_once_and_survives_cache_pressure() {
     let (mut stream, mut player) = field();
     let mut game = encounter(Cow, 24);

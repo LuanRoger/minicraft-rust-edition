@@ -174,13 +174,14 @@ impl Farm {
 
     fn store(&mut self, stream: &mut Stream, cell: IVec2, plot: Plot) {
         let feature = plot.feature(self);
+        self.chunks
+            .entry(owner(cell))
+            .or_default()
+            .insert(cell, plot);
         if matches!(feature, Feature::Plant(_)) {
-            self.forget(cell);
-        } else {
-            self.chunks
-                .entry(owner(cell))
-                .or_default()
-                .insert(cell, plot);
+            // Fertilizer can finish growth immediately. Only refresh checks occupancy.
+            self.next_refresh = self.now;
+            return;
         }
         stream.cultivate(cell, Some(feature));
     }
@@ -205,23 +206,26 @@ impl Farm {
         stream.cultivate(cell, None);
         true
     }
+}
 
-    pub(super) fn refresh(&mut self, stream: &mut Stream) {
-        if self.chunks.is_empty()
+impl Game {
+    pub(super) fn refresh_farm(&mut self, stream: &mut Stream, player: &Player) {
+        let farm = &mut self.farm;
+        if farm.chunks.is_empty()
             || stream.layer != Layer::Surface
-            || (self.now < self.next_refresh && self.generated == stream.generated)
+            || (farm.now < farm.next_refresh && farm.generated == stream.generated)
         {
             return;
         }
-        self.generated = stream.generated;
-        self.next_refresh = self.now + 1.;
+        farm.generated = stream.generated;
+        farm.next_refresh = farm.now + 1.;
         let mut changes = Vec::new();
         for (key, (_, chunk)) in &stream.loaded {
-            let Some(plots) = self.chunks.get(key) else {
+            let Some(plots) = farm.chunks.get(key) else {
                 continue;
             };
             for (&cell, &plot) in plots {
-                let feature = plot.feature(self);
+                let feature = plot.feature(farm);
                 let local = cell - *key * SIDE;
                 if chunk.tile(local.x, local.y).feature != Some(feature) {
                     changes.push((cell, feature));
@@ -229,15 +233,16 @@ impl Farm {
             }
         }
         for (cell, feature) in changes {
-            stream.cultivate(cell, Some(feature));
             if matches!(feature, Feature::Plant(_)) {
-                self.forget(cell);
+                if self.occupied(player, cell) {
+                    continue;
+                }
+                self.farm.forget(cell);
             }
+            stream.cultivate(cell, Some(feature));
         }
     }
-}
 
-impl Game {
     pub(super) fn wear_farm_tool(&mut self, cost: f32) {
         self.stats.spend(cost);
         self.bag.slots[self.bag.selected].as_mut().unwrap().uses -= 1;
@@ -491,9 +496,12 @@ impl Game {
             if tile.terrain != suitable
                 || self.occupied(player, cell)
                 || IVec2::AXES.into_iter().any(|axis| {
-                    [-1, 1]
-                        .into_iter()
-                        .any(|d| stream.tile(cell + axis * d).is_none_or(|t| !passable(t)))
+                    [-1, 1].into_iter().any(|d| {
+                        stream.tile(cell + axis * d).is_none_or(|t| {
+                            !passable(t)
+                                || matches!(t.feature, Some(Feature::Sapling | Feature::CactusBud))
+                        })
+                    })
                 })
             {
                 self.say(if crop.seed == Item::Cactus {

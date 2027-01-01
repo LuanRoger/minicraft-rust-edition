@@ -585,7 +585,7 @@ fn play(
             weather.current.rain >= 0.15,
         );
     }
-    game.farm.refresh(&mut stream);
+    game.refresh_farm(&mut stream, &player);
     game.fx.age(dt);
     game.cooldown -= dt;
     game.notice_time -= dt;
