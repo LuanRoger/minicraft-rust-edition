@@ -15,6 +15,7 @@ fn occupies(feet: IVec2, cell: IVec2) -> bool {
 impl Game {
     pub(super) fn occupied(&self, player: &Player, cell: IVec2) -> bool {
         occupies(player.feet.round().as_ivec2(), cell)
+            || self.encounter.is_some_and(|b| occupies(b.pixel(), cell))
             || self.wild.mobs.iter().any(|mob| occupies(mob.pixel(), cell))
             || self
                 .wild
@@ -35,7 +36,6 @@ impl Game {
     pub(super) fn valid(&self, player: &Player, stream: &Stream, kind: Structure) -> bool {
         let cell = Self::facing(player);
         !player.swimming
-            && !(self.encounter.is_some() && kind.solid())
             && !self.occupied(player, cell)
             && stream.tile(cell).is_some_and(|tile| {
                 !matches!(
@@ -232,9 +232,6 @@ impl Game {
         if player.swimming {
             return false;
         }
-        if keys.just_pressed(Action::Interact) && self.call_boss(player, stream) {
-            return true;
-        }
         let tile = stream.tile(cell);
         if !keys.just_pressed(Action::Craft) && self.farm_interact(keys, player, stream) {
             return true;
@@ -313,7 +310,7 @@ impl Game {
                     return true;
                 }
                 Structure::Bed | Structure::BlueBed => {
-                    if self.encounter.is_some() {
+                    if self.encounter.is_some_and(|b| b.engaged) {
                         self.say("CANNOT REST IN BATTLE");
                     } else {
                         self.rest(clock, weather);

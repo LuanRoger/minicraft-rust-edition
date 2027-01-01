@@ -52,8 +52,6 @@ items! {
     Lapis: "LAPIS", "lapis";
     Cloud: "SKY ORE", "cloud_ore";
     Obsidian: "OBSIDIAN", "obsidian";
-    Ember: "EMBER CORE", "obsidian_heart";
-    Prism: "DAWN PRISM", "shard";
     Plank: "PLANK", "plank" => Floor;
     Wall: "WALL", "plank_wall" => Wall;
     StoneWall: "MASONRY", "stone_wall" => StoneWall;

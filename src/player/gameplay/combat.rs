@@ -11,6 +11,7 @@ pub(super) struct Arrow {
     pub(super) test: bool,
     damage: u8,
     friendly: bool,
+    pub(super) boss: bool,
 }
 
 impl Arrow {
@@ -20,7 +21,7 @@ impl Arrow {
         6. + t * (18. - 24. * t)
     }
 
-    fn speed(damage: u8, friendly: bool) -> f64 {
+    pub(super) fn speed(damage: u8, friendly: bool) -> f64 {
         if friendly {
             144. + 8. * f64::from(damage.min(8))
         } else {
@@ -34,6 +35,7 @@ impl Arrow {
             direction: direction.normalize_or_zero(),
             damage,
             friendly,
+            boss: false,
             remaining: 1.,
             speed: Self::speed(damage, friendly),
             #[cfg(feature = "debug-tools")]

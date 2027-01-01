@@ -137,7 +137,7 @@ impl Pass {
             let count = data.len() as u32 / 16;
             // Reserve a short dynamic tail; never re-upload static geometry on movement.
             data.resize(
-                data.len() + 16 * (crate::player::gameplay::creatures::LIMIT + 1),
+                data.len() + 16 * (crate::player::gameplay::creatures::ACTOR_LIMIT + 1),
                 0,
             );
             let buffer = device.create_buffer_with_data(&BufferInitDescriptor {
@@ -148,7 +148,7 @@ impl Pass {
             self.casters = Some((scene.clone(), buffer, count));
         }
         let (_, casters, count) = self.casters.as_ref().unwrap();
-        let mut tail = [[0u8; 16]; crate::player::gameplay::creatures::LIMIT + 1];
+        let mut tail = [[0u8; 16]; crate::player::gameplay::creatures::ACTOR_LIMIT + 1];
         let mut used = 0;
         for caster in frame
             .actors

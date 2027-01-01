@@ -1,8 +1,6 @@
 //! One local player. Simulation owns all transfers; rendering only reads the result.
 mod bosses;
 mod building;
-#[cfg(feature = "debug-tools")]
-pub(crate) use bosses::Progress;
 mod combat;
 pub(super) use combat::MAX_SHOTS;
 mod crafting;
@@ -210,9 +208,8 @@ pub(crate) struct Drop {
 #[derive(Resource)]
 pub(crate) struct Game {
     wild: creatures::Wildlife,
-    pub(crate) progress: bosses::Progress,
+    pub(crate) sky_defeated: bool,
     encounter: Option<bosses::Encounter>,
-    celebration: f32,
     armor: Option<Stack>,
     pub(crate) grace: f32,
     pub(crate) enabled: bool,
@@ -243,9 +240,8 @@ impl Default for Game {
     fn default() -> Self {
         Self {
             wild: default(),
-            progress: default(),
+            sky_defeated: false,
             encounter: None,
-            celebration: 0.,
             armor: None,
             grace: 0.,
             enabled: true,
@@ -266,8 +262,8 @@ impl Default for Game {
             hits: 0,
             cooldown: 0.,
             respawn: 0.,
-            notice: Self::INTRO,
-            notice_time: 6.,
+            notice: "",
+            notice_time: 0.,
             broken: None,
             fx: default(),
         }
@@ -308,13 +304,12 @@ impl Game {
         }
     }
 
-    const INTRO: &'static str = "[Use] HOLD TO GATHER  [Craft] CRAFT";
     pub(crate) fn modal(&self) -> bool {
         self.enabled && (self.bag.open || self.menu.is_some())
     }
     pub(super) fn speed(&self, swimming: bool, keys: &Buttons) -> f64 {
         if self.enabled && !self.stats.exhausted && !swimming && keys.pressed(Action::Sprint) {
-            if self.progress.won() { 1.9 } else { 1.55 }
+            1.55
         } else {
             1.
         }
@@ -627,7 +622,6 @@ fn play(
         game.refresh_farm(&mut stream, &player);
         game.fx.age(world_dt);
         game.cooldown -= world_dt;
-        game.celebration = (game.celebration - world_dt).max(0.);
         if let Some((_, remaining)) = &mut game.broken {
             *remaining -= world_dt;
             if *remaining <= 0. {
@@ -674,7 +668,6 @@ fn play(
         return;
     };
     game.stairs = tile.feature.filter(|&f| stream.layer.travel(f).is_some());
-    game.check_retreat(&player);
     if !game.bag.open
         && dt > 0.
         && game.interact(&keys, &player, &mut stream, &mut clock, &mut weather)
@@ -726,8 +719,10 @@ fn play(
         "STARVED  RESPAWNING"
     } else if player.swimming {
         "DROWNED  RESPAWNING"
-    } else {
+    } else if tile.terrain == Terrain::Lava {
         "LAVA  RESPAWNING"
+    } else {
+        "FELL IN COMBAT  RESPAWNING"
     };
     if game.stats.health > 0 && dt > 0. {
         game.act(&keys, &mut stream, &player);

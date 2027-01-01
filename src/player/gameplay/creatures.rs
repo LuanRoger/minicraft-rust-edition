@@ -14,7 +14,8 @@ mod tests;
 
 pub(crate) const LIMIT: usize = 48;
 const SITE: i32 = 6;
-const ACTIVE: f64 = 288.;
+pub(crate) const ACTOR_LIMIT: usize = LIMIT + 1; // One Sky boss alongside ordinary creatures.
+pub(super) const ACTIVE: f64 = 288.;
 const SITE_BUDGET: usize = 512;
 
 #[derive(Component)]
@@ -53,7 +54,7 @@ pub(super) fn draw(
         {
             *visible = Visibility::Inherited;
             let p = boss.pixel() - stream.origin_pixels();
-            transform.translation = (p + IVec2::Y * boss.lift()).as_vec2().extend(3.);
+            transform.translation = (p + IVec2::Y * (6 + boss.lift())).as_vec2().extend(3.);
             transform.scale = Vec3::ONE;
             transform.rotation = Quat::IDENTITY;
             tag.value = boss.frame();
@@ -402,7 +403,7 @@ impl Game {
         if wild.staged {
             wild.scan = 1.;
         }
-        if wild.scan <= 0. && self.encounter.is_none() {
+        if wild.scan <= 0. {
             wild.scan = 0.5;
             let altitude = crate::lighting::Sky::evaluate(clock).sun.direction.z;
             let darkness = ((0.08 - f64::from(altitude)) / 0.58).clamp(0., 1.);
@@ -417,14 +418,14 @@ impl Game {
         let steps = (dt * 30.).ceil() as u32;
         for _ in 0..steps {
             let step = dt / steps as f32;
-            if self.encounter.is_some() {
+            if self.layer == Layer::Sky && !self.sky_defeated {
                 self.boss_step(player, stream, step);
             }
             if self.stats.health == 0 {
                 break;
             }
             self.projectiles(player, stream, step);
-            if self.encounter.is_none() && self.stats.health > 0 {
+            if self.stats.health > 0 {
                 self.behave(player, stream, weather, step);
             }
             if self.stats.health == 0 {

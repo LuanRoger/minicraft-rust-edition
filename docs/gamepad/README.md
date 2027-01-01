@@ -28,8 +28,8 @@ the bow, eats, wears armor, places structures, tills,
 waters, refills, shears, casts and reels. Hold for repeatable attacks and
 gathering. Start with empty hands. Craft replacements when tools break.
 **Interact** opens doors, storage and stations, rests at a bed, plants,
-fertilizes, harvests and feeds animals. On the terminal stairs, select the
-matching relic and interact to [call a guardian](../progression.md).
+fertilizes, harvests and feeds animals. Use **D-pad up** on a Surface up
+stair to reach the [Sky encounter](../progression.md).
 **Craft** shows hand and nearby recipes first, even when facing furniture.
 
 ## Menus

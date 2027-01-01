@@ -197,15 +197,7 @@ impl Caverns {
                 + 2.8 * texture
                 + 2.5 * field
         };
-        // The two terminal flights open into a clear dueling ground.
-        // The 12-tile stair inset keeps the whole court within its owner.
-        let court = matches!(self.layer, Dungeon | Sky)
-            && self
-                .stairs
-                .iter()
-                .flatten()
-                .any(|&(a, b)| (x - a).abs().max((y - b).abs()) <= 6);
-        let dry = landing || court || trail <= 1.55;
+        let dry = landing || trail <= 1.55;
         let open = dry
             || chamber >= 0.
             || match self.layer {

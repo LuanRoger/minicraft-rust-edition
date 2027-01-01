@@ -15,6 +15,7 @@ pub(super) struct Controls {
 pub(crate) fn panel(
     mut contexts: EguiContexts,
     mut open: Local<bool>,
+    mut config: ResMut<WorldConfig>,
     keys: Res<ButtonInput<KeyCode>>,
     mut game: ResMut<Game>,
     player: Single<&Player>,
@@ -27,15 +28,16 @@ pub(crate) fn panel(
     let kinds = [
         Cow, Pig, Sheep, Zombie, Slime, Creeper, Skeleton, Snake, Knight,
     ];
-    let objective = game.objective();
+    let mut damage = 0;
+    let mut reset = false;
     let Game {
         wild: w,
         farm,
         encounter,
-        progress,
-        celebration,
+        sky_defeated,
         bag,
         stats,
+        layer,
         armor,
         ..
     } = &mut *game;
@@ -50,48 +52,46 @@ pub(crate) fn panel(
     egui::Window::new("Entities & AI (F9)")
         .vscroll(true)
         .show(contexts.ctx_mut().unwrap(), |ui| {
-            ui.collapsing("Bosses & Progression", |ui| {
-                ui.label(format!("{progress:?} • {objective}"));
+            egui::CollapsingHeader::new("Bosses & Progression").default_open(true).show(ui, |ui| {
                 ui.label(format!(
-                    "HP {}/{} • Energy {:.0}/{} • Hunger {:.0}/100",
+                    "{layer:?}  |  HP {}/{}  |  energy {:.0}/{}  |  food {:.0}",
                     stats.health, HEARTS, stats.stamina, STAMINA, stats.hunger
                 ));
-                if let Some(piece) = armor {
-                    ui.label(format!("{} • {} hits left", piece.item.name(), piece.uses));
-                }
+                let status = if *sky_defeated { "defeated" } else { "available" };
+                ui.label(format!("Sky: {status}  |  armor: {}  |  reward: none", armor.map_or(0, |s| s.uses)));
+                ui.horizontal(|ui| {
+                    for dest in [Layer::Surface, Layer::Sky, Layer::Dungeon] {
+                        if ui.button(format!("{dest:?}")).clicked() { config.layer = dest; }
+                    }
+                });
                 if let Some(boss) = encounter {
+                    let state = if !boss.engaged {
+                        "Idle"
+                    } else if boss.cooldown <= 0.35 {
+                        "Aiming"
+                    } else {
+                        "Flying"
+                    };
+                    let shots = w.shots.iter().filter(|s| s.boss).count();
                     ui.label(format!(
-                        "{:?} {}/{} • {}",
-                        boss.kind, boss.hp, boss.kind.health(), boss.hint()
+                        "{state}  |  {:.1}s  |  HP {}/{}  |  shots: {shots}",
+                        boss.cooldown, boss.hp, bosses::HEALTH
                     ));
-                    if ui.button("Start second phase").clicked() {
-                        boss.hp = boss.hp.min(boss.kind.health() / 2);
-                    }
-                    if ui.button("End duel").clicked() {
-                        *encounter = None;
-                        w.shots.clear();
-                    }
-                } else {
                     ui.horizontal(|ui| {
-                        if ui.button("Reset seals").clicked() {
-                            *progress = bosses::Progress::Bound;
-                            *celebration = 0.;
-                        }
-                        if ui.button("Open Sky").clicked() {
-                            *progress = bosses::Progress::SkyOpen;
-                            *celebration = 0.;
-                        }
+                        if ui.button("Engage").clicked() { boss.engaged = true; }
+                        if ui.button("Hit 10").clicked() { damage = 10; }
+                        if ui.button("Defeat").clicked() { damage = boss.hp; }
                     });
-                    if ui.button("Add duel kit to free slots").clicked() {
-                        for (item, n) in [
-                            (Item::Ember, 1), (Item::Prism, 1), (Item::GemSword, 1),
-                            (Item::GemBow, 1), (Item::Arrow, 60), (Item::GemArmor, 1),
-                            (Item::Bread, 6),
-                        ] {
+                }
+                ui.horizontal(|ui| {
+                    reset = ui.button("Reset / respawn").clicked();
+                    if ui.button("Kill player").clicked() { stats.health = 0; }
+                    if ui.button("Add gear").clicked() {
+                        for (item, n) in [(Item::GemSword, 1), (Item::GemBow, 1), (Item::Arrow, 80), (Item::GemArmor, 1)] {
                             bag.take(&mut Stack::new(item, n));
                         }
                     }
-                }
+                });
             });
             ui.collapsing("Farm", |ui| {
                 ui.label(farm.inspect(Game::facing(&player)));
@@ -157,7 +157,7 @@ pub(crate) fn panel(
                 );
                 if ui
                     .add_enabled(
-                        encounter.is_none() && w.mobs.len() < LIMIT,
+                        w.mobs.len() < LIMIT,
                         egui::Button::new("Spawn"),
                     )
                     .clicked()
@@ -276,6 +276,12 @@ pub(crate) fn panel(
                 ));
             }
         });
+    if reset {
+        game.end_encounter();
+        game.sky_defeated = false;
+    } else if damage > 0 {
+        game.hit_boss(damage);
+    }
 }
 
 pub(crate) fn ranges(game: Res<Game>, stream: Res<Stream>, mut gizmos: Gizmos) {

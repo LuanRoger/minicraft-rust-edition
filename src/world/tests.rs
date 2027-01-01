@@ -38,15 +38,6 @@ fn layered_margins_repeat_and_landings_are_reciprocal() {
                     );
                     if let Some(f @ (Feature::StairsDown | Feature::StairsUp)) = tile.feature {
                         assert!(layer.travel(f).is_some());
-                        if matches!(layer, Layer::Sky | Layer::Dungeon) {
-                            for dy in -6..=6 {
-                                for dx in -6..=6 {
-                                    let floor = chunk.tile(i % SIDE + dx, i / SIDE + dy);
-                                    assert_eq!(floor.terrain, layer.floor());
-                                    assert_eq!(floor.feature, (dx == 0 && dy == 0).then_some(f));
-                                }
-                            }
-                        }
                         assert_eq!(
                             chunk.stair(f),
                             Some((x * SIDE + i % SIDE, y * SIDE + i / SIDE))

@@ -1,7 +1,6 @@
 //! The full route uses generated resources and real recipes without grants.
 //! Skip travel between sites; smaller tests stage individual failure cases.
 use super::*;
-use bosses::Progress;
 use world::SIDE;
 
 struct Journey {
@@ -44,7 +43,6 @@ impl Journey {
     }
 
     fn load(&mut self, layer: Layer) {
-        assert!(self.game.can_travel(layer));
         self.game.enter(layer);
         let previous = self.stream.layer;
         self.away[previous as usize] = std::mem::take(&mut self.stream);
@@ -161,18 +159,17 @@ impl Journey {
         );
     }
 
-    fn call(&mut self, item: Item) {
-        let flight = if self.game.layer == Layer::Sky {
-            Feature::StairsDown
-        } else {
-            Feature::StairsUp
-        };
-        let center = self.stream.nearest_stair(IVec2::ZERO, flight).unwrap();
-        self.game.stairs = Some(flight);
+    fn arrive(&mut self) {
+        self.player.revision = Some(self.stream.revision);
+        let center = self
+            .stream
+            .nearest_stair(IVec2::ZERO, Feature::StairsDown)
+            .unwrap();
         self.player.feet = (center * TILE + 8).as_dvec2();
-        self.select(item);
-        self.press(Action::Interact);
-        assert!(self.game.encounter.is_some(), "{}", self.game.notice);
+        self.game.boss_step(&self.player, &self.stream, 0.02);
+        let boss = self.game.encounter.unwrap();
+        assert!(!boss.engaged);
+        assert_eq!(boss.hp, bosses::HEALTH);
     }
 
     fn fight(&mut self) {
@@ -202,13 +199,15 @@ impl Journey {
             if self.game.encounter.is_none() {
                 return;
             }
-            self.game
-                .boss_step(&mut self.player, &self.stream, dt as f32);
+            self.game.boss_step(&self.player, &self.stream, dt as f32);
             self.game
                 .projectiles(&mut self.player, &self.stream, dt as f32);
             assert!(self.game.stats.health > 0, "defeat: {boss:?}");
         }
-        panic!("duel stalled");
+        panic!(
+            "duel stalled at {:?}: {:?}",
+            self.player.feet, self.game.encounter
+        );
     }
 }
 
@@ -217,12 +216,12 @@ fn cells() -> impl Iterator<Item = IVec2> {
 }
 
 #[test]
-fn from_hands_to_dawn_on_generated_layers() {
+fn from_hands_to_victory_on_generated_layers() {
     use Item::*;
     use Layer::{Dungeon, Lava, Sky, Surface};
     for seed in [42, -173, 9191] {
         let mut run = Journey::new(seed);
-        assert!(!run.game.can_travel(Sky));
+        assert_eq!(Surface.travel(Feature::StairsUp), Some(Sky));
         run.gather(Wood, None, 3);
         run.gather(Stone, None, 3);
         run.make("pick", 1);
@@ -258,32 +257,23 @@ fn from_hands_to_dawn_on_generated_layers() {
         run.make("gem_mail", 1);
         run.select(GemArmor);
         run.press(Action::Use);
-        run.make("ember", 1);
-        run.select(Apple);
-        run.press(Action::Use);
-        run.load(Dungeon);
-        run.call(Ember);
-        run.fight();
-        assert_eq!(run.game.progress, Progress::SkyOpen);
-        run.load(Surface);
         run.load(Sky);
         run.gather(Cloud, Some(GemPick), 4);
-        run.load(Surface);
-        run.make("prism", 1);
-        for _ in 0..4 {
-            run.select(Apple);
-            run.press(Action::Use);
-            run.game.stats.update(1., false, false);
-        }
-        run.load(Sky);
-        run.call(Prism);
+        run.arrive();
         run.fight();
-        assert_eq!(run.game.progress, Progress::Dawn);
-        run.select(Prism);
-        assert!(!run.game.call_boss(&run.player, &run.stream));
+        assert!(run.game.sky_defeated);
         run.load(Surface);
         run.make("arrows", 1);
-        assert_eq!(run.game.progress, Progress::Dawn);
+        run.load(Sky);
+        run.game.simulate(
+            &mut run.player,
+            &mut run.stream,
+            &WorldClock::default(),
+            &Weather::default(),
+            0.02,
+        );
+        assert!(run.game.encounter.is_none());
+        assert!(run.game.sky_defeated);
     }
 }
 
@@ -376,23 +366,29 @@ fn distant_recipes_are_visible_but_require_the_station() {
 }
 
 #[test]
-fn interruption_and_death_reset_duel_but_not_seals_or_items() {
+fn interruption_and_death_allow_retry_without_losing_equipment() {
     let mut run = Journey::new(42);
-    run.game.progress = Progress::SkyOpen;
     run.load(Layer::Sky);
-    run.game.bag.slots[0] = Some(Stack::new(Item::Prism, 1));
-    run.call(Item::Prism);
+    run.game.bag.slots[0] = Some(Stack::new(Item::GemSword, 1));
+    run.arrive();
     let hp = run.game.encounter.unwrap().hp;
     run.game.hit_boss(7);
-    run.player.feet += DVec2::X * 110.;
-    run.game.boss_step(&mut run.player, &run.stream, 0.02);
-    assert!(run.game.encounter.is_none());
-    run.call(Item::Prism);
+    run.player.feet += DVec2::X * 400.;
+    run.game.boss_step(&run.player, &run.stream, 0.02);
+    assert!(!run.game.encounter.unwrap().engaged);
+    run.arrive();
     assert_eq!(run.game.encounter.unwrap().hp, hp);
+    run.game.hit_boss(7);
+    run.game
+        .wild
+        .shots
+        .push(combat::Arrow::new(run.player.feet, DVec2::X, 4, true));
     run.game.enter(Layer::Surface);
     assert!(run.game.encounter.is_none());
+    assert!(run.game.wild.shots.is_empty());
     run.game.enter(Layer::Sky);
-    run.call(Item::Prism);
+    run.arrive();
+    run.game.hit_boss(7);
     run.game.grace = 0.;
     run.game.stats.health = 1;
     let mut app = App::new();
@@ -434,42 +430,67 @@ fn interruption_and_death_reset_duel_but_not_seals_or_items() {
     }
     let game = app.world().resource::<Game>();
     assert_eq!(game.stats.health, HEARTS);
-    assert_eq!(game.progress, Progress::SkyOpen);
-    assert_eq!(game.bag.count(Item::Prism), 1);
+    assert!(!game.sky_defeated);
+    assert_eq!(game.bag.count(Item::GemSword), 1);
     assert_eq!(app.world().resource::<WorldConfig>().layer, Layer::Surface);
 }
 
 #[test]
-fn a_station_on_the_court_can_be_recovered_before_summoning() {
+fn unloading_sky_terrain_allows_another_encounter() {
     let mut run = Journey::new(42);
-    run.load(Layer::Dungeon);
-    let center = run
-        .stream
-        .nearest_stair(IVec2::ZERO, Feature::StairsUp)
-        .unwrap();
-    run.player.feet = (center * TILE + 8).as_dvec2();
+    run.load(Layer::Sky);
+    run.arrive();
+    let pos = run.game.encounter.unwrap().pixel();
+    let chunk = pos.div_euclid(IVec2::splat(TILE * SIDE));
+    let loaded = run.stream.loaded.remove(&chunk).unwrap();
+    run.game.boss_step(&run.player, &run.stream, 0.02);
+    assert!(run.game.encounter.is_none());
+    assert!(!run.game.sky_defeated);
+    run.stream.loaded.insert(chunk, loaded);
+    run.arrive();
+    let boss = run.game.encounter.unwrap();
+    run.game.hit_boss(1);
+    run.game.boss_step(&run.player, &run.stream, 0.25);
+    let flying = run.game.encounter.unwrap();
+    assert_ne!(boss.pos, flying.pos);
+    assert_ne!(boss.frame(), flying.frame());
+}
+
+#[test]
+fn ranged_hits_engage_and_only_boss_shots_are_removed_on_victory() {
+    let mut run = Journey::new(42);
+    run.load(Layer::Sky);
+    run.arrive();
+    run.game.encounter.as_mut().unwrap().pos = run.player.feet + DVec2::X * 20.;
     run.player.facing = IVec2::X;
-    run.game.stairs = Some(Feature::StairsUp);
-    run.game.bag.slots[0] = Some(Stack::new(Item::Ember, 1));
-    run.stream.build(center + IVec2::X, Some(Structure::Anvil));
-    run.press(Action::Interact);
-    assert!(run.game.encounter.is_none() && run.game.menu.is_none());
-    run.press(Action::Remove);
-    assert_eq!(run.game.bag.count(Item::Anvil), 1);
-    run.press(Action::Interact);
-    assert!(run.game.encounter.is_some());
-    assert!(!run.game.valid(&run.player, &run.stream, Structure::Anvil));
-    assert!(run.game.valid(&run.player, &run.stream, Structure::Torch));
+    run.game.bag.slots[0] = Some(Stack::new(Item::GemBow, 1));
+    run.game.bag.slots[1] = Some(Stack::new(Item::Arrow, 1));
+    run.press(Action::Use);
+    for _ in 0..10 {
+        run.game.projectiles(&mut run.player, &run.stream, 0.01);
+    }
+    let boss = run.game.encounter.as_mut().unwrap();
+    assert!(boss.engaged);
+    assert_eq!(boss.hp, bosses::HEALTH - Item::GemBow.power());
+    boss.cooldown = 0.;
+    run.game.boss_step(&run.player, &run.stream, 0.02);
+    assert!(run.game.wild.shots[0].boss);
+    run.game
+        .wild
+        .shots
+        .push(combat::Arrow::new(run.player.feet, DVec2::Y, 2, false));
+    run.game.hit_boss(bosses::HEALTH);
+    assert!(run.game.sky_defeated);
+    assert_eq!(run.game.wild.shots.len(), 1);
+    assert!(!run.game.wild.shots[0].boss);
 }
 
 #[test]
 fn simultaneous_projectiles_commit_one_victory_even_with_full_inventory() {
     let mut run = Journey::new(42);
-    run.game.progress = Progress::SkyOpen;
     run.load(Layer::Sky);
     run.game.bag.slots.fill(Some(Stack::new(Item::Stone, 99)));
-    run.game.bag.slots[0] = Some(Stack::new(Item::Prism, 1));
-    run.call(Item::Prism);
+    run.arrive();
     let mut sprint = Buttons::default();
     sprint.press(Action::Sprint);
     let before_speed = run.game.speed(false, &sprint);
@@ -482,45 +503,11 @@ fn simultaneous_projectiles_commit_one_victory_even_with_full_inventory() {
     }
     let before = run.game.bag;
     run.game.projectiles(&mut run.player, &run.stream, 0.01);
-    assert_eq!(run.game.progress, Progress::Dawn);
-    assert!(run.game.speed(false, &sprint) > before_speed);
-    assert!(run.game.wild.shots.is_empty() && run.game.drops.is_empty());
+    assert!(run.game.sky_defeated);
+    assert_eq!(run.game.speed(false, &sprint), before_speed);
+    assert!(run.game.wild.shots.len() == 2 && run.game.drops.is_empty());
     assert_eq!(before, run.game.bag);
-    assert!(!run.game.call_boss(&run.player, &run.stream));
     assert!(run.game.encounter.is_none());
-}
-
-#[test]
-fn daykite_locks_the_warning_before_crossing_half_health() {
-    let mut run = Journey::new(42);
-    run.game.progress = Progress::SkyOpen;
-    run.load(Layer::Sky);
-    run.game.bag.slots[0] = Some(Stack::new(Item::Prism, 1));
-    run.call(Item::Prism);
-    run.game.grace = 0.;
-    let mut volley = 0;
-    let mut dodged = false;
-    for _ in 0..700 {
-        let boss = run.game.encounter.unwrap();
-        if boss.warning() && volley == 0 && boss.hp > 72 {
-            run.game.hit_boss(75);
-        }
-        if boss.hint().starts_with("LIGHTNING") && !dodged {
-            run.player.feet += DVec2::new(33., 33.);
-            dodged = true;
-        }
-        run.game.boss_step(&mut run.player, &run.stream, 1. / 60.);
-        if !run.game.wild.shots.is_empty() {
-            volley += 1;
-            assert_eq!(run.game.wild.shots.len(), if volley == 1 { 5 } else { 7 });
-            if volley == 2 {
-                break;
-            }
-            run.game.wild.shots.clear();
-        }
-    }
-    assert!(dodged && volley >= 2);
-    assert_eq!(run.game.stats.health, HEARTS);
 }
 
 #[test]

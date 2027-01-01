@@ -27,13 +27,8 @@ pub(crate) fn creatures() -> RgbaImage {
         })+};
     }
     rows!("cow":1,"pig":1,"sheep":1,"slime":4,"creeper":4,"zombie":4,
-        "skeleton":4,"snake":4,"knight":4);
-    let guardians = image::load_from_memory(include_bytes!("guardians.png"))
-        .expect("guardian poses")
-        .into_rgba8();
-    assert_eq!(guardians.dimensions(), (64, 16));
-    imageops::replace(&mut atlas, &guardians, 0, y);
-    assert_eq!(y + 16, atlas.height() as i64);
+        "skeleton":4,"snake":4,"knight":4,"air_wizard":1);
+    assert_eq!(y, atlas.height() as i64);
     atlas
 }
 

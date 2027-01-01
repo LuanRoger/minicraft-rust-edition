@@ -1,77 +1,88 @@
-# Survival progression: play checks and measurements
+# Bosses & Progression revision
 
-See [the route and controls](../../progression.md) for the recipes, stairs,
-attack cues and rewards. Progress lasts for one world session.
+[Survival guide](../../progression.md) · [Native gameplay recording, 9.9 s](sky.mp4)
 
-## What changed and why
+## Design and assets
 
-The previous start supplied tools and food. Worn tools could be restored
-with stamina, dropped tools returned at a distance, and creature loot could
-bypass mining. A fresh character now earns the first tools from trees and
-rock. A stone axe takes three blows per tree versus six by hand, so its
-24 uses buy eight trees. Every required tool and relic can be made again.
-Zombies and knights no longer provide iron or gems. A ruin chest can still
-save a trip for basic supplies. Its contents persist when emptied.
+- **Preserved:** empty inventory, hand gathering, early tools, durability and
+  replacement costs, ore tiers, loot restrictions and session chests. The
+  20-heart and 20-energy HUD, stamina, hunger, animals, day length, weather,
+  lighting, torches, collision, farming, construction and input bindings retain
+  their existing rules.
+- **Removed:** Daykite, Kilnback, the guardian texture, Ember Core and Dawn
+  Prism items and recipes, stair rituals, seals, cleared courts, attack overlays,
+  permanent sprint bonus and the old milestone chain. Those additions came
+  from `f82bc7a`. The underlying item textures predate them and remain intact.
+- **Reference:** reviewed [Minicraft+ at 65420db](https://github.com/MinicraftPlus/minicraft-plus-revived/tree/65420db46b8a32fdc81182d1eb7468e959051671),
+  particularly `Level`, `AirWizard`, `SummonItem`, `Renderer`, `Mob` and
+  `TextParticle`. The reference supplies a first encounter in Sky and a
+  separate way to summon again. Here the first encounter is automatic,
+  retries are free and victory ends the encounter for the session. There is
+  no approved repeat item or reward. No reference files are loaded at runtime.
+- **Encounter:** any Surface up stair works immediately. One idle wizard
+  appears on loaded Sky terrain. It engages within four tiles or on taking
+  damage, flies into sword range and pauses to fire single ordinary hostile
+  arrows. The interval shortens continuously as health falls. The original
+  Rust Sky health budget of 144 remains. Ordinary mobs stay active. Retreat
+  beyond the normal creature simulation distance resets health and removes
+  boss shots. Unloading the site, leaving Sky or dying clears the encounter.
+  Only `sky_defeated` survives victory; no save format was introduced.
+- **Presentation:** `resources/assets/textures/entity/air_wizard.png` supplies
+  the first row of four 16×16 poses, with normal mirroring, hit flash,
+  lighting and shadow masks. `resources/assets/textures/gui/hud.png` supplies
+  the 88×8 empty and filled strips at y=32 and 40. The HUD clips the fill
+  inside the caps, centers it above combat and hides it outside engagement
+  and in menus. `resources/assets/textures/gui/font.png` supplies the same
+  shaded glyphs as HUD text. Red numbers with a one-pixel shadow float for
+  0.55 s with a cap of 12 hits. The inventory counter stays in inventory.
+  Travel, equipment and interaction prompts remain adaptive. Startup,
+  progression and combat instructions were removed. Victory is a short event.
 
-The read-only [Java reference at 65420db](https://github.com/MinicraftPlus/minicraft-plus-revived/tree/65420db46b8a32fdc81182d1eb7468e959051671)
-informed the review of `Player`, `Recipes`, `RockTile`, `OreTile`,
-`ObsidianKnight` and `AirWizard`. The Rust implementation uses its own
-resource costs, order of encounters, stair courts, patterns and rewards.
-Java's rock and ore interactions charge stamina according to tool level
-and consume durability. Here, hands can always replace basic equipment;
-the wrong pick spends nothing on a gated deposit. The first anvil gives
-players a reason to return from Iron. Both guardians use delayed attacks
-and phase changes. The warning and the hit use the same target and
-pattern even if the boss crosses half health during the warning.
-The existing route through Iron, Gold and Lava remains traversable while
-under-equipped. The ore gates and the Sky seal enforce the progression.
+## Native evidence
 
-## Native survival run
+| Check | Captures |
+| --- | --- |
+| Fresh world and first tools | [Clean HUD](empty.png) · [Hands](hands.png) · [Crafting](craft.png) |
+| Open travel | [Sky before engagement](sky.png) · [Dungeon](dungeon.png) |
+| Flight, health and damage | [Full bar](wizard.png) · [Bow and return fire](combat.png) · [Sword](melee.png) · [480×270](compact.png) |
+| Completion and ordinary mobs | [Victory](victory.png) · [Creature damage](creature.png) |
+| Controls | [Gamepad hit and stair prompt](pad-travel.png) · [Xbox crafting](xbox-craft.png) · [PlayStation inventory](playstation-pack.png) · [F9 inspector](inspector.png) |
 
-Seed **42**, release with `debug-tools`, 1280×720. A temporary test driver
-read the map, inventory, enemy positions and recipe book and sent keyboard
-events through Bevy. It walked dry paths, selected items through the bag,
-crafted at actual stations, used stairs, fought enemies and slept in a
-crafted bed at sunset. No item grants, teleports, health edits, invulnerability
-switch or clock seeks. Ordinary recruitment, hunger, durability and weather
-stayed active. Simulation stepped at 60 Hz independently of wall time.
-The map knowledge and fast menu navigation make this a feasibility test;
-its elapsed time is a poor estimate for a new player.
+## Verification and limits
 
-An early trip without armor reached the Lava stairs with two hearts and
-ended in death. The next attempt used iron mail but had no free slot to
-recover the anvil before summoning. Leaving the bed and loom at camp solved
-that. The summon prompt now gives the six-tile clearance requirement.
-The first complete run showed Daykite could be chased almost continuously
-at close range. Changing its flight to four perches gives melee fighters
-more ground to cover.
+**Automated.** `cargo fmt --check`, locked all-target Clippy with warnings
+as errors and locked tests passed without default features (16), with the
+default game (180) and with `debug-tools` (187). The two game configurations
+also have 20 ignored tests each. [Journey tests](../../../src/player/gameplay/tests/journey.rs)
+use generated materials and actual recipes on seeds 42, −173 and 9191,
+skip distance between sites and finish with a sword. Additional tests cover
+ore gates, replacement, interruption, unloading, pause, projectiles, death,
+duplicate hits, unchanged sprint speed, HUD fill and digit pixels.
 
-### Seed 42 checkpoints
+**Scripted native gameplay.** Seed 42, optimized Bevy, Vulkan, RTX 5060.
+The default game received a startup smoke check. The `debug-tools` replay
+walks from empty spawn through crafting a pick, supplies gear, positions the
+player at generated stairs and uses keyboard and injected Bevy gamepad input.
+It visits Sky before the Dungeon, aims with the right stick, fires with R2
+and leaves with D-pad up. It returns at full boss health, stages the player
+at one heart for death, then travels through the underground layers and
+fights again with bow and sword. Separate combat, farming, construction
+and gamepad replays passed. The layer replay completed six round trips
+through all six layers. The gamepad and progression routes ran at all
+three sizes below. The silent recording uses every third rendered frame at 20 fps with
+F9 closed. It covers the final attempt. A temporary capture driver requested
+two screenshots on the same victory frame and missed its exit trigger;
+the recording uses the complete contiguous frames through victory. Normal
+replays exited successfully.
 
-| Step | Action | Hearts | Hunger |
-| ---: | --- | ---: | ---: |
-| 27 | [Empty inventory at spawn](begin.png) | 20 | 100.0 |
-| 359 | [First pick](pick.png) | 20 | 92.3 |
-| 3,306 | [Workshop and bed](workshop.png) | 20 | 70.6 |
-| 12,729 | [Sunset](evening.png) → sleep until 06:00 | 20 | 64.5 |
-| 15,714 | [Iron pick, sword and mail](iron-pick.png) | 20 | 57.0 |
-| 17,548 | [Gold and lapis](gold.png) | 20 | 70.7 |
-| 19,753 | [Lava gems](gems.png) | 20 | 93.6 |
-| 21,221 | [Dungeon forge](dungeon-forge.png) → [Ember Core ready](kilnback-ready.png) | 20 | 99.8 |
-| 21,880 | [Kilnback defeated, Sky open](open.png) | 10 | 88.9 |
-| 25,409 | [Dawn Prism](daykite-ready.png) → [Daykite defeated](dawn.png) | 16 | 73.0 |
-| 25,481 | [Returned to the Surface and crafted eight arrows](sandbox.png) | 16 | 72.9 |
-
-[Full action log](route.csv) with tile coordinates, world time, vitals
-and creature counts. This records completed actions, not individual keys.
-The temporary driver is outside the shipped game. At 60 steps/s the run
-took 7 min 5 s, including roughly 157 s waiting for sunset. The gem sword
-spent 25 uses on Kilnback and 16 on Daykite. The second duel took only
-6.6 s with continuous tracking. This shows the strength of a prepared
-melee build; human difficulty remains unmeasured. These captures predate
-the final belt break alert and `GUARD` countdown.
-
-## Reproducible checks
+**Visual review.** Inspected native frames at 480×270, 1280×720 and
+1920×1080, including bar depletion, flight poses, shadows, hit feedback,
+clean HUD, prompt families and F9. Extra world zoom on the smallest screen
+can crop distant enemies and numbers; the compact replay uses normal zoom.
+The HUD scales separately. No physical controller, manual F9 button pass or
+human combat playtest was performed. The equipped replay wins quickly;
+close-range shots leave little reaction time. Lower-tier equipment, irregular
+cloud edges and other enemies need human balance testing.
 
 ```sh
 cargo test --locked journey
@@ -79,93 +90,14 @@ MINICRAFT_CAPTURE="$(mktemp -d)" MINICRAFT_PLAY=progression \
   cargo run --locked --release --features debug-tools --bin minicraft-rust-edition
 ```
 
-- [Generated route tests](../../../src/player/gameplay/tests/journey.rs):
-  seeds 42, −173 and 9191. The main test uses generated materials, crafts
-  through the recipe book and wins both fights with a gem sword. It moves
-  the player directly between work sites and omits natural recruitment.
-  Other cases cover tool replacement, station access, insufficient tiers,
-  the first night, interruption, death, retries, a mid-warning phase change
-  and simultaneous lethal arrows with a full bag.
-- [Native progression replay](../../../src/debug/capture/progression.rs):
-  walks from spawn to the tree and rock and makes the first pick. It then
-  jumps between sites, verifies the sealed Sky stair, prepares both relics,
-  gem mail, a gem bow, 90 arrows, food and a torch. Travel uses normal stair
-  input and streaming. Both fights use normal aim, movement, food and attack
-  controls. The capture preset pauses the day clock and replays weather.
-  A fresh directory is required per invocation.
-  [Empty](empty.png) · [Hand gathering](hands.png) · [Drops](harvest.png) ·
-  [Crafting](craft.png) · [Sealed stair](sealed.png)
-- Separate native replays passed for gathering (`small`), `build-small`,
-  `inventory-native`, `farm`, `combat`, `layers`, `materials`, `motion`
-  and `gamepad-native`. The layer sweep starts
-  with Sky open. [Knockout](knockout.png) and [respawn](respawn.png) are
-  from staged combat. [Xbox crafting](xbox-craft.png) and [PlayStation
-  inventory](playstation-pack.png) use injected Bevy device state. No
-  physical controller or human playtest.
+Other modes: `progression-native`, `progression-large`, `gamepad`, `combat`,
+`farm`, `construction` and `layers`. Use a fresh empty capture directory
+per run.
 
-| Prepared encounter | Warning and response |
-| --- | --- |
-| Kilnback | [Charge](charge.png) → sidestep; [quake](quake.png) → back away; [exposed](exposed.png) → attack |
-| Daykite | [Volley](volley.png) → move between rays; [lightning](lightning.png) → leave the rings; [victory](victory.png) |
+## Earlier survival evidence
 
-Final checks: `cargo fmt --check` and locked all-target Clippy with
-`-D warnings` passed for all three configurations. Locked tests passed:
-16 generator-only, 179 default and 186 with `debug-tools` (20 ignored
-in each game build). The default release opened a native window and ran
-for eight seconds before intentional shutdown. The interactive evidence
-here comes from the release build with `debug-tools`.
-
-## Balance and environment
-
-The first afternoon grew from 150 to 210 seconds. Rest starts after 0.32 s
-instead of 0.65 s, restoring 38 stamina/s when fed, previously 22. Hunger
-cost per stamina spent fell from 0.10 to 0.05. Apples restore 18 food;
-cooked meat restores 70. Cows take eight damage to kill, pigs and sheep
-six. Sky now recruits rank-three slimes and skeletons with an eight-hostile
-budget. Surface recruitment and existing pathfinding remain in use.
-
-Across 16 seeds × ten 840-second days, one sample per second of natural
-weather targets gave 13,668 wet samples (10.17%, rain ≥ 0.15) and 3,523
-heavy samples (2.62%, rain ≥ 0.8) out of 134,400. These are front targets;
-the displayed conditions transition gradually. Cave ambient strength fell
-from 0.53 to 0.12 and the personal light from a 126-pixel radius at 2.35
-intensity to 52 at 1.35. Placed lights keep their existing falloff.
-
-At the same Iron stair, mean grayscale in the central 280×280 pixels
-rose from **45.71** [in personal light](iron.png) to **62.69** [with a
-torch](torch.png), on a 0–255 scale. The [Dungeon landing](dungeon.png)
-measured **23.22**, rising to **46.64** during the [charge](charge.png).
-These ImageMagick `-colorspace Gray` measurements include the whole
-rendered scene within the crop, including effects.
-
-## Encounter cost
-
-Seed 42, 1280×720, Linux, Ryzen 7 5700X, RTX 5060, Vulkan 620.85.02,
-optimized `debug-tools`. Three fresh `progression` processes completed
-both ranged duels. The baseline is the same landing immediately before
-summoning. Values are pooled **median / p95** over the three runs.
-
-| Scene | Frames | Frame interval ms | Camera CPU ms | Camera GPU ms | Creature simulation µs |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Dungeon idle | 243 | 1.064 / 1.184 | 0.218 / 0.248 | 0.207 / 0.227 | 0.892 / 1.633 |
-| Kilnback | 2,958 | 1.163 / 1.471 | 0.229 / 0.274 | 0.209 / 0.229 | 0.270 / 0.892 |
-| Sky idle | 243 | 1.238 / 1.420 | 0.220 / 0.256 | 0.210 / 0.227 | 0.902 / 1.804 |
-| Daykite | 3,190 | 1.305 / 1.537 | 0.225 / 0.265 | 0.223 / 0.244 | 0.691 / 1.583 |
-
-[Individual runs](frames.csv) include frame windows and shadow GPU times.
-Pair `sample` (interval, camera CPU/GPU, shadow GPU in ms) with the next
-`simulation_us` by local tick and layer. Use ticks 30–110 idle and 125
-through the last tick minus 15 for fighting. Sort each column and take
-zero-based index `floor(0.95 × count)` for p95. Camera GPU medians rose
-by about 0.002 ms and 0.013 ms respectively. Sampled maxima at 60-tick
-intervals were 87 and 144 sprite components, 117 image assets and 25
-resident chunks. These counts include shared pools and omit transient peaks.
-
-Simulation includes ordinary creatures and projectiles. Summoning puts
-the local population to sleep, so lower times can reflect fewer active
-actors. CPU and GPU diagnostics can lag and overlap. Frame intervals
-include capture work, logging and presentation. Across the final runs,
-fight medians ranged from 1.06–1.22 ms and 1.27–1.39 ms. A separate
-earlier batch ran near 16.67 ms (p95 16.71 ms in both fights). Simulation
-uses fixed time in both cases. The large difference in pacing limits
-cross-run comparisons. Only one machine was measured.
+The [route log](route.csv) and [frame samples](frames.csv) belong to the
+superseded implementation at `f82bc7a`. Its encounter results and timings
+cannot be used to evaluate this revision. Historical survival checkpoints:
+[workshop](workshop.png), [first evening](evening.png), [iron](iron-pick.png),
+[gold](gold.png), [gems](gems.png) and [placed torch](torch.png).

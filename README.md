@@ -18,7 +18,7 @@ Move with **WASD**, sprint with **Left Shift**, select **1–6**, and hold **Spa
 to gather. Start empty: face a tree for wood, an apple and an acorn. Break
 rock for stone. Craft a pickaxe from three stone and one wood, or an axe
 from two stone and one wood. Tools break on their last use. Use **E** to open
-the bag for a progression hint and bearings to nearby stairs. Walk onto a stair
+the bag for bearings to nearby stairs. Walk onto a stair
 and press **F** to travel. **Q** drops one item. Keep clear of lava.
 Edits and uncollected items stay on their own layer. Nothing is saved to disk.
 
@@ -47,13 +47,10 @@ planks and another wood. Select it, aim with the **arrow keys** and press
 See [Crafting & Building](docs/benchmark/building/README.md) for controls,
 progression, captures and measurements.
 
-**Open the Sky:** bring torches and food underground. Smelt iron, make an
-anvil, and forge an iron pick for gold, lapis and gems. A gem pick mines
-obsidian in the Dungeon. Forge an Ember Core, stand on the Dungeon stairs,
-select the core and press **R** (**A/Cross**) to call Kilnback. Breaking its
-seal opens every Sky stair. There, mine Sky ore for a Dawn Prism and use
-it on the Sky stairs to challenge Daykite. Victory grants a faster sprint
-and leaves the world open. See the [survival route and encounter notes](docs/progression.md).
+**Sky:** use any Surface up stair. Approach the flying wizard or land a shot
+to start the fight. You can leave to prepare and try again. Bring torches
+and food underground to mine materials for better weapons and armor.
+See the [survival route and encounter notes](docs/progression.md).
 
 **Start a garden:** gather seeds from ferns, craft a hoe from two wood with
 **C**, then press **Space** facing clear grass. **R** plants a seed or vegetable

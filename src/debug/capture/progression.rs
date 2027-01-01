@@ -1,7 +1,7 @@
 //! Walk from spawn through the first pick, then skip distances and supply a duel kit.
 use super::*;
 use crate::{
-    player::gameplay::{Game, Item, Progress, Stack},
+    player::gameplay::{Game, Item, Stack},
     rendering::presentation::Screen,
     world::{Feature, Layer},
 };
@@ -11,25 +11,25 @@ pub(super) struct Run {
     tick: u32,
     wait: u32,
     visit: usize,
-    anchor: IVec2,
     previous: Option<Instant>,
-    captured: Vec<&'static str>,
-    dodge: Option<KeyCode>,
+    victory: Option<u32>,
 }
 
 pub(super) fn drive(
     mut run: Local<Run>,
     mut commands: Commands,
     (screen, output): (Single<&RenderTarget, With<Screen>>, Res<Capture>),
-    mut keys: ResMut<ButtonInput<KeyCode>>,
+    (mut keys, mut pads): (ResMut<ButtonInput<KeyCode>>, Query<(&Name, &mut Gamepad)>),
     (mut player, stream): (Single<&mut Player>, Res<Stream>),
     mut game: ResMut<Game>,
     (diagnostics, sprites, images): (Res<DiagnosticsStore>, Query<&Sprite>, Res<Assets<Image>>),
 ) {
     use KeyCode::*;
     use Layer::*;
-    const ROUTE: [Layer; 10] = [
-        Surface, Iron, Gold, Lava, Dungeon, Lava, Gold, Iron, Surface, Sky,
+    const PAD: &str = "Replay DualSense";
+    const ROUTE: [Layer; 14] = [
+        Surface, Sky, Surface, Sky, Surface, Iron, Gold, Lava, Dungeon, Lava, Gold, Iron, Surface,
+        Sky,
     ];
     keys.reset_all();
     run.wait += 1;
@@ -40,6 +40,9 @@ pub(super) fn drive(
     run.wait = 0;
     run.tick += 1;
     let tick = run.tick;
+    if run.visit == 0 && tick == 1 {
+        commands.spawn((Name::new(PAD), Gamepad::default()));
+    }
     let mut save = |name: &str| {
         save_screen(
             &mut commands,
@@ -52,11 +55,8 @@ pub(super) fn drive(
         // Seed 42: walk from spawn to (2, 0), then to (3, 4). No site skips
         // or supplied items before the first pickaxe.
         match tick {
-            1 => {
-                assert!(game.bag.slots.iter().all(Option::is_none));
-                keys.press(Equal);
-            }
-            5 => keys.press(Equal),
+            1 => assert!(game.bag.slots.iter().all(Option::is_none)),
+            2 | 5 if output.1.is_some_and(|size| size.y >= 720) => keys.press(Equal),
             10 => save("empty"),
             12..=41 | 211..=225 => keys.press(KeyD),
             42..=140 | 226..=324 => {
@@ -90,21 +90,9 @@ pub(super) fn drive(
                 );
                 keys.press(Escape);
             }
-            420 => {
-                let up = stream
-                    .nearest_stair(player.position(), Feature::StairsUp)
-                    .unwrap();
-                player.preview_at(up * 16 + 8);
-            }
-            432 => keys.press(KeyF),
-            440 => {
-                assert_eq!(game.notice, "SKY SEALED  DEFEAT KILNBACK");
-                save("sealed");
-            }
             450 => {
                 for (i, item) in [
-                    Item::Ember,
-                    Item::Prism,
+                    Item::GemSword,
                     Item::GemArmor,
                     Item::GemBow,
                     Item::Arrow,
@@ -122,7 +110,7 @@ pub(super) fn drive(
                         },
                     ));
                 }
-                keys.press(Digit3);
+                keys.press(Digit2);
             }
             455 => keys.press(Space),
             _ => (),
@@ -130,19 +118,22 @@ pub(super) fn drive(
         return;
     }
     let local = if run.visit == 0 { tick - 490 } else { tick };
-    let duel = matches!(stream.layer, Dungeon | Sky);
-    let stair = if run.visit < 4 || stream.layer == Sky {
+
+    let stair = if (4..8).contains(&run.visit) {
         Feature::StairsDown
     } else {
         Feature::StairsUp
     };
-    if local == 1 {
+    if local == 1 && stream.layer != Sky {
         let landing = stream.nearest_stair(player.position(), stair).unwrap();
-        run.anchor = landing * 16 + 8;
-        player.preview_at(run.anchor);
+        player.preview_at(landing * 16 + 8);
     }
-    if !duel {
-        if run.visit == 1 {
+    if stream.layer != Sky {
+        assert!(game.duel().is_none());
+        if stream.layer == Dungeon && local == 11 {
+            save("dungeon");
+        }
+        if run.visit == 5 {
             match local {
                 6 => game.bag.slots[6] = Some(Stack::new(Item::Torch, 1)),
                 30 => save("iron"),
@@ -155,15 +146,21 @@ pub(super) fn drive(
                 _ => (),
             }
         }
-        if local == if run.visit == 1 { 72 } else { 14 } {
+        if local == if run.visit == 5 { 72 } else { 14 } {
             keys.press(KeyF);
             run.visit += 1;
             run.tick = 0;
         }
         return;
     }
+    assert!(local < 2400, "Sky replay stalled");
+    if run.visit == 3 && game.dead() {
+        assert!(game.duel().is_none() && !game.sky_defeated);
+        run.visit += 1;
+        run.tick = 0;
+        return;
+    }
     assert!(!game.dead(), "defeat on {:?}", stream.layer);
-    let sky = stream.layer == Sky;
     let now = Instant::now();
     if let Some(prev) = run.previous.replace(now) {
         sample(&diagnostics, u64::from(local), now - prev);
@@ -173,35 +170,25 @@ pub(super) fn drive(
             game.simulation_us()
         );
     }
-    if local < 125 {
-        match local {
-            3 if sky => keys.press(Digit6),
-            6 | 56 | 106 if sky => keys.press(Space),
-            90 if !sky => save("dungeon"),
-            112 => keys.press(if sky { Digit2 } else { Digit1 }),
-            116 => keys.press(KeyR),
-            120 => keys.press(Digit4),
-            _ => (),
-        }
-        return;
-    }
-    if let Some((pos, hint, hp, age)) = game.duel() {
-        assert!(age < 60., "duel stalled on {:?}", stream.layer);
-        if !run.captured.contains(&hint) {
-            run.captured.push(hint);
-            save(hint.split_whitespace().next().unwrap());
-        }
+    if let Some((pos, engaged, hp)) = game.duel() {
+        let delta = pos - player.position();
         if local.is_multiple_of(60) {
             println!(
-                "duel,{:?},{local},{hp},{},{},{},{}",
-                stream.layer,
+                "sky,{local},{hp},{},{delta:?},{},{}",
                 game.stats.health,
                 sprites.iter().len(),
-                images.len(),
-                stream.loaded.len()
+                images.len()
             );
         }
-        let delta = pos - player.position();
+        if local == 30 {
+            assert!(!engaged && hp == 144);
+            if run.visit == 1 {
+                save("sky");
+            }
+        }
+        if local == 40 {
+            keys.press(Digit3);
+        }
         let aim = if delta.x.abs() > delta.y.abs() {
             if delta.x > 0 { ArrowRight } else { ArrowLeft }
         } else if delta.y > 0 {
@@ -209,38 +196,72 @@ pub(super) fn drive(
         } else {
             ArrowDown
         };
-        keys.press(aim);
-        if hint.starts_with("LIGHTNING") {
-            let side = if player.position().x >= run.anchor.x {
-                KeyA
-            } else {
-                KeyD
-            };
-            keys.press(*run.dodge.get_or_insert(side));
-        } else {
-            run.dodge = None;
+        if run.visit == 1 {
+            let (_, mut pad) = pads
+                .iter_mut()
+                .find(|(name, _)| name.as_str() == PAD)
+                .unwrap();
+            let direction = delta.as_vec2().normalize_or_zero();
+            pad.analog_mut().set(GamepadAxis::RightStickX, direction.x);
+            pad.analog_mut().set(GamepadAxis::RightStickY, direction.y);
+            if local == 50 {
+                pad.digital_mut().press(GamepadButton::RightTrigger2);
+            }
+            if local == 51 {
+                pad.digital_mut().release(GamepadButton::RightTrigger2);
+            }
+            if local == 88 {
+                save("pad-travel");
+            }
+            if local == 95 {
+                assert!(engaged && hp < 144);
+                pad.digital_mut().press(GamepadButton::DPadUp);
+                pad.digital_mut().release(GamepadButton::DPadUp);
+                run.visit += 1;
+                run.tick = 0;
+            }
+            return;
         }
-        if age > 5. {
+        keys.press(aim);
+        if run.visit == 3 {
+            if local == 40 {
+                game.stats.health = 1;
+            }
+            if !engaged && local > 50 {
+                keys.press(Space);
+            }
+            return;
+        }
+        if local >= 55 && !engaged {
+            keys.press(match aim {
+                ArrowRight => KeyD,
+                ArrowLeft => KeyA,
+                ArrowUp => KeyW,
+                _ => KeyS,
+            });
+        }
+        if local == 102 {
+            save("wizard");
+        }
+        if local == 166 {
+            save("combat");
+        }
+        if local == 342 {
+            save("melee");
+        }
+        if matches!(local, 245 | 280) {
+            keys.press(F9);
+        }
+        if local == 265 {
+            save("inspector");
+        }
+        if local == 300 {
+            keys.press(Digit1);
+        }
+        if local >= 105 && (local < 300 || delta.length_squared() < 24 * 24) {
             keys.press(Space);
         }
-        assert!(age < 45., "duel did not resolve");
-    } else if sky {
-        assert_eq!(game.progress, Progress::Dawn);
-        if !run.captured.contains(&"victory") {
-            run.captured.push("victory");
-            save("victory");
-        }
-    } else {
-        assert_eq!(game.progress, Progress::SkyOpen);
-        if !run.captured.contains(&"sky-open") {
-            save("sky-open");
-            run.captured.push("sky-open");
-            player.preview_at(run.anchor);
-        } else if local.is_multiple_of(15) {
-            keys.press(KeyF);
-            run.visit += 1;
-            run.tick = 0;
-            run.previous = None;
-        }
+    } else if game.sky_defeated && local - *run.victory.get_or_insert(local) == 18 {
+        save("victory");
     }
 }

@@ -41,7 +41,6 @@ pub(super) fn drive(
 ) {
     // Keep the benchmark's stationary camera and full-health travel assertions.
     game.grace = 2.;
-    game.progress = crate::player::gameplay::Progress::SkyOpen;
     keys.reset_all();
     run.wait += 1;
     assert!(run.wait < 1800, "layer replay stalled");

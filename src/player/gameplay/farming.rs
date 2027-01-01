@@ -481,7 +481,6 @@ impl Game {
             }
             let Some(crop) = crop else { return false };
             if !crop.stages.is_empty() {
-                self.hint = "HOE TO TILL";
                 return false;
             }
             self.hint = "[Interact] PLANT";

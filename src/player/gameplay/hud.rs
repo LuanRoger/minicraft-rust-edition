@@ -66,16 +66,28 @@ macro_rules! art {
 
 impl Art {
     pub(super) fn number(&self, digit: u8) -> Sprite {
+        let x = f32::from(digit) * 10.;
         Sprite {
             image: self.floating.clone(),
-            rect: Some(Rect::new(
-                f32::from(digit) * 5.,
-                5.,
-                f32::from(digit + 1) * 5.,
-                12.,
-            )),
+            rect: Some(Rect::new(x, 0., x + 10., 10.)),
             ..default()
         }
+    }
+
+    fn damage_digits(&self) -> RgbaImage {
+        let mut image = RgbaImage::new(100, 10);
+        for i in 0..10 {
+            let digit = i.to_string();
+            self.letters(&mut image, i * 10 + 2, 2, &digit, INK);
+            self.letters(&mut image, i * 10 + 1, 1, &digit, RED);
+        }
+        image
+    }
+
+    fn boss_bar(&self, out: &mut RgbaImage, hp: u8) {
+        blit(out, &self.hud, (0, 0), (0, 32, 88, 8));
+        let width = (84 * u32::from(hp)).div_ceil(u32::from(bosses::HEALTH));
+        blit(out, &self.hud, (2, 0), (2, 40, width, 8));
     }
 
     fn menu(&self, out: &mut RgbaImage, view: &View) {
@@ -201,8 +213,6 @@ impl Art {
                     _ if item.sword() || item.bow() => {
                         format!("DMG {}   {} USES", item.power(), item.durability())
                     }
-                    Item::Ember => "CALL IN DUNGEON".into(),
-                    Item::Prism => "CALL IN SKY".into(),
                     Item::Pick => "STONE AND IRON".into(),
                     Item::IronPick => "GOLD LAPIS GEM".into(),
                     Item::GemPick => "OBSIDIAN SKY ORE".into(),
@@ -490,8 +500,6 @@ fn description(held: Option<Stack>, device: Device) -> String {
         );
     }
     let hint = match item {
-        Item::Ember => "DUNGEON [Interact]".into(),
-        Item::Prism => "SKY [Interact]".into(),
         Item::Carrot | Item::Potato | Item::Tomato if device != Device::Keyboard => {
             "PLANT OR EAT".into()
         }
@@ -544,23 +552,28 @@ fn panel(out: &mut RgbaImage, x: u32, y: u32, w: u32, h: u32) {
     fill(out, x + 2, y, w - 4, 1, EDGE);
 }
 
-#[test]
-fn device_prompts_select_the_supplied_sprite_and_advance_one_cell() {
-    let mut art = Art {
+#[cfg(test)]
+fn test_art() -> Art {
+    Art {
         font: art!("gui/font"),
         pad: art!("gui/gamepad/atlas"),
         device: Device::Keyboard,
-        hud: default(),
+        hud: art!("gui/hud"),
         digits: default(),
         floating: default(),
         keys: default(),
         icons: default(),
         sprites: default(),
-    };
+    }
+}
+
+#[test]
+fn device_prompts_select_the_supplied_sprite_and_advance_one_cell() {
+    let mut art = test_art();
     assert_eq!(art.pad.dimensions(), (304, 32));
     assert_eq!(
-        art.layout(Game::INTRO, |_, _, _| {}),
-        8 * "SPACE HOLD TO GATHER  C CRAFT".len() as u32
+        art.layout("[Travel] UP", |_, _, _| {}),
+        8 * "F UP".len() as u32
     );
     for (device, tag, icon) in [
         (Device::Xbox, "[Interact]", art!("gui/gamepad/xbox/south")),
@@ -606,6 +619,27 @@ fn device_prompts_select_the_supplied_sprite_and_advance_one_cell() {
 }
 
 #[test]
+fn boss_fill_preserves_caps_and_damage_uses_red_hud_letters() {
+    let art = test_art();
+    let mut bar = RgbaImage::new(88, 8);
+    for (hp, width) in [(0, 0), (bosses::HEALTH / 2, 42), (bosses::HEALTH, 84)] {
+        art.boss_bar(&mut bar, hp);
+        for x in 0..88 {
+            let row = if (2..2 + width).contains(&x) { 40 } else { 32 };
+            assert_eq!(bar[(x, 4)], art.hud[(x, row + 4)]);
+        }
+    }
+    let digits = art.damage_digits();
+    let mut expected = RgbaImage::new(80, 8);
+    art.text(&mut expected, 0, 0, "0123456789", RED);
+    for (x, y, pixel) in expected.enumerate_pixels() {
+        if pixel[3] != 0 {
+            assert_eq!(digits[(x / 8 * 10 + x % 8 + 1, y + 1)], *pixel);
+        }
+    }
+}
+
+#[test]
 fn atlas_rectangles_keep_transparency_and_glyph_shading() {
     let font = art!("gui/font");
     let hud = art!("gui/hud");
@@ -628,6 +662,7 @@ fn atlas_rectangles_keep_transparency_and_glyph_shading() {
 #[derive(Component, Clone, Copy)]
 pub(super) enum Panel {
     Status,
+    Boss,
     Belt,
     Pack,
     Message,
@@ -646,6 +681,7 @@ impl Panel {
 
     fn size(self) -> (u32, u32) {
         match self {
+            Self::Boss => (88, 8),
             Self::Status => (170, 46),
             Self::Belt => (220, 27),
             Self::Pack => (268, 216),
@@ -671,19 +707,22 @@ pub(super) fn setup(
         .map(|icon| images.add(texture(icon.clone())))
         .collect();
     let digits = art!("gui/inventory_counter");
-    commands.insert_resource(Art {
+    let mut art = Art {
         font: art!("gui/font"),
         hud: art!("gui/hud"),
-        floating: images.add(texture(digits.clone())),
+        floating: default(),
         digits,
         keys: art!("gui/osk"),
         pad: art!("gui/gamepad/atlas"),
         device: default(),
         icons,
         sprites,
-    });
+    };
+    art.floating = images.add(texture(art.damage_digits()));
+    commands.insert_resource(art);
     for panel in [
         Panel::Status,
+        Panel::Boss,
         Panel::Belt,
         Panel::Pack,
         Panel::Message,
@@ -765,8 +804,7 @@ pub(super) struct View {
     broken: Option<Item>,
     bag: Bag,
     message: &'static str,
-    objective: &'static str,
-    boss: Option<(bosses::Boss, u8)>,
+    boss: Option<u8>,
     size: UVec2,
     scale: f32,
     enabled: bool,
@@ -800,18 +838,8 @@ pub(super) fn draw(
 ) {
     let message = if controls.paused {
         "PAUSED   [Pause] RESUME"
-    } else if game.menu.is_some() || game.dead() || game.bag.open {
+    } else if game.menu.is_some() || game.dead() || game.bag.open || !game.notice.is_empty() {
         game.notice
-    } else if let Some(boss) = game.encounter {
-        boss.hint()
-    } else if game.celebration > 0. {
-        if game.progress.won() {
-            "VICTORY  DAYKITE FELL  SWIFT SPRINT"
-        } else {
-            "KILNBACK FELL  SKY STAIRS OPEN"
-        }
-    } else if game.broken.is_some() {
-        "[Craft] CRAFT A REPLACEMENT"
     } else if game.stats.exhausted {
         "EXHAUSTED"
     } else if game
@@ -820,21 +848,8 @@ pub(super) fn draw(
         .is_some_and(|s| s.item == Item::Can && s.uses == 0)
     {
         "[Use] REFILL AT WATER"
-    } else if !game.notice.is_empty() {
-        game.notice
     } else if game.bag.held().is_some_and(|s| s.item.armor()) {
         "[Use] WEAR  [Unequip] REMOVE"
-    } else if game.stairs.is_some()
-        && matches!(game.layer, Layer::Dungeon | Layer::Sky)
-        && !game.progress.won()
-    {
-        match game.layer {
-            Layer::Dungeon if game.progress == bosses::Progress::Bound => {
-                "[Travel] UP  [Interact] CALL WITH EMBER CORE"
-            }
-            Layer::Sky => "[Travel] DOWN  [Interact] CALL WITH DAWN PRISM",
-            _ => "[Travel] TRAVEL UP",
-        }
     } else if let Some(stairs) = game.stairs {
         if stairs == Feature::StairsUp {
             "[Travel]  CLIMB UP"
@@ -864,8 +879,7 @@ pub(super) fn draw(
         broken: game.broken.map(|(item, _)| item),
         bag: game.bag,
         message,
-        objective: game.objective(),
-        boss: game.encounter.map(|b| (b.kind, b.hp)),
+        boss: game.encounter.filter(|b| b.engaged).map(|b| b.hp),
         size,
         scale,
         enabled: game.enabled,
@@ -889,12 +903,8 @@ pub(super) fn draw(
                 && old.size == view.size
                 && old.scale == view.scale
                 && match kind {
-                    Panel::Message => {
-                        old.message == message
-                            && old.bag.open == bag.open
-                            && old.boss == view.boss
-                            && old.objective == view.objective
-                    }
+                    Panel::Message => old.message == message && old.bag.open == bag.open,
+                    Panel::Boss => old.boss == view.boss && old.bag.open == bag.open,
                     Panel::Status => {
                         old.stats == view.stats
                             && old.guard == view.guard
@@ -923,7 +933,8 @@ pub(super) fn draw(
                 Panel::Pack => bag.open,
                 Panel::Menu => view.menu.is_some(),
                 Panel::Belt => !bag.open && game.menu.is_none(),
-                Panel::Message => game.menu.is_none() && (bag.open || !message.is_empty()),
+                Panel::Message => game.menu.is_none() && !message.is_empty(),
+                Panel::Boss => view.boss.is_some() && view.menu.is_none() && !bag.open,
                 Panel::Status => view.menu.is_none() && !bag.open,
             }
         };
@@ -935,6 +946,14 @@ pub(super) fn draw(
         let center = logical.x.saturating_sub(w) / 2;
         let bottom = logical.y.saturating_sub(h + 7);
         let (x, y) = match kind {
+            Panel::Boss => (
+                center,
+                if center < 14 + Panel::Status.size().0 {
+                    14 + Panel::Status.size().1
+                } else {
+                    7
+                },
+            ),
             Panel::Status => (7, 7),
             Panel::Belt => (center, bottom),
             Panel::Pack | Panel::Menu => (center, logical.y.saturating_sub(h) / 2),
@@ -955,6 +974,7 @@ pub(super) fn draw(
         let mut out = RgbaImage::new(w, h);
         match kind {
             Panel::Menu => art.menu(&mut out, &view),
+            Panel::Boss => art.boss_bar(&mut out, view.boss.unwrap()),
             Panel::Status => {
                 let details = view.guard > 0 || view.armor.is_some();
                 panel(&mut out, 0, 0, w, if details { h } else { 34 });
@@ -1014,21 +1034,10 @@ pub(super) fn draw(
                 }
             }
             Panel::Message => {
-                let label =
-                    if bag.open && (message.is_empty() || message == Game::INTRO) && !view.paused {
-                        view.objective.to_owned()
-                    } else if !bag.open
-                        && !view.paused
-                        && let Some((kind, hp)) = view.boss
-                    {
-                        format!("{} {}/{}  {message}", kind.name(), hp, kind.health())
-                    } else {
-                        message.to_owned()
-                    };
-                let start = w.saturating_sub(art.layout(&label, |_, _, _| {})) / 2;
+                let start = w.saturating_sub(art.layout(message, |_, _, _| {})) / 2;
                 let margin = start.saturating_sub(6);
                 panel(&mut out, margin, 0, w - 2 * margin, h);
-                art.text(&mut out, start, 5, &label, GOLD);
+                art.text(&mut out, start, 5, message, GOLD);
             }
             Panel::Pack => {
                 panel(&mut out, 0, 0, w, h);

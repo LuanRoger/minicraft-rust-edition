@@ -60,7 +60,7 @@ pub(crate) fn spawn(
         indirect: None,
     });
     let mesh = meshes.add(Rectangle::from_length(art::FRAME as f32));
-    for _ in 0..gameplay::creatures::LIMIT + gameplay::MAX_SHOTS {
+    for _ in 0..gameplay::creatures::ACTOR_LIMIT + gameplay::MAX_SHOTS {
         commands.spawn((
             gameplay::creatures::Actor,
             Mesh2d(mesh.clone()),
@@ -310,9 +310,6 @@ pub(crate) fn control(
             tile_at(&stream, player.feet.round().as_ivec2()).and_then(|tile| tile.feature)
         && let Some(layer) = stream.layer.travel(stairs)
     {
-        if !game.can_travel(layer) {
-            return;
-        }
         config.layer = layer;
         let cell = player
             .feet
