@@ -407,10 +407,18 @@ fn enemy_arrows_fuse_escape_and_blast() {
     let mut game = encounter(Creeper, 26);
     advance(&mut game, &mut stream, &mut player, 50);
     assert!(game.wild.mobs[0].fuse > 0.);
+    let fuse_position = game.wild.mobs[0].pixel();
+    assert!(game.active_fuse(fuse_position));
+    assert!(
+        game.audio
+            .iter()
+            .any(|event| matches!(event.sound, crate::audio::Sound::Fuse))
+    );
     let before = player.feet;
     player.feet.x -= 70.;
     advance(&mut game, &mut stream, &mut player, 3);
     assert_eq!(game.wild.mobs[0].fuse, 0.);
+    assert!(!game.active_fuse(fuse_position));
     player.feet = before;
     advance(&mut game, &mut stream, &mut player, 135);
     assert!(game.wild.mobs.is_empty() && game.drops.is_empty());

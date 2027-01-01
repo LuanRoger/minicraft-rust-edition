@@ -85,6 +85,7 @@ impl Game {
         boss.flash = 0.13;
         self.fx.burst(pos, [255, 224, 156], 6);
         if boss.hp == 0 {
+            self.sound(crate::audio::Sound::BossDeath, Some(pos));
             self.end_encounter();
             self.sky_defeated = true;
             self.fx.burst(pos, [144, 245, 255], 30);

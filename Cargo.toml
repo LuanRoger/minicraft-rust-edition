@@ -5,7 +5,7 @@ edition = "2024"
 
 [features]
 default = ["game"]
-game = ["dep:bevy", "dep:image", "dep:serde", "dep:ron"]
+game = ["dep:bevy", "dep:bevy_kira_audio", "dep:image", "dep:serde", "dep:ron"]
 debug-tools = [
     "game", "bevy/bevy_gizmos_render", "bevy/sysinfo_plugin",
     "dep:bevy_egui", "dep:tracing", "dep:tracing-log", "dep:tracing-subscriber",
@@ -18,6 +18,7 @@ bevy = { version = "0.20.1", optional = true, default-features = false, features
     "bevy_core_pipeline", "bevy_post_process", "bevy_ui_render",
 ] }
 bevy_egui = { version = "0.43.2", optional = true, default-features = false, features = ["render", "default_fonts"] }
+bevy_kira_audio = { version = "0.27.1", optional = true, default-features = false, features = ["mp3", "wav", "ogg", "spatial"] }
 fastnoise-lite = "1.1.1"
 image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
 ron = { version = "0.12", optional = true }

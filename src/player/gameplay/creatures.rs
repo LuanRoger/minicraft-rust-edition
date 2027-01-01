@@ -450,6 +450,13 @@ impl Wildlife {
 }
 
 impl Game {
+    pub(crate) fn active_fuse(&self, position: IVec2) -> bool {
+        self.wild
+            .mobs
+            .iter()
+            .any(|mob| mob.kind == Kind::Creeper && mob.fuse > 0. && mob.pixel() == position)
+    }
+
     #[cfg(feature = "debug-tools")]
     pub(crate) fn pasture(&mut self, positions: &[IVec2]) {
         self.wild.controls.disable = true;

@@ -267,6 +267,8 @@ impl Game {
                 match mob.kind {
                     Creeper if distance < 18. => {
                         mob.fuse = 0.95;
+                        let position = mob.pixel();
+                        self.sound(crate::audio::Sound::Fuse, Some(position));
                         continue;
                     }
                     Skeleton if distance < 136. && self.wild.shots.len() < MAX_SHOTS => {

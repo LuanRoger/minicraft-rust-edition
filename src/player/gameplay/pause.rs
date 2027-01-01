@@ -136,10 +136,12 @@ pub(super) fn handle(
     if keys.just_pressed(input::Action::Up) {
         pause.selected = (pause.selected + OPTIONS - 1) % OPTIONS;
         pause.confirm_new = false;
+        game.sound(crate::audio::Sound::Select, None);
     }
     if keys.just_pressed(input::Action::Down) {
         pause.selected = (pause.selected + 1) % OPTIONS;
         pause.confirm_new = false;
+        game.sound(crate::audio::Sound::Select, None);
     }
     if keys.just_pressed(input::Action::Cancel) {
         if pause.confirm_new {
@@ -153,6 +155,7 @@ pub(super) fn handle(
     if !keys.just_pressed(input::Action::Confirm) {
         return;
     }
+    game.sound(crate::audio::Sound::Confirm, None);
     match pause.selected {
         0 => {
             controls.paused = false;

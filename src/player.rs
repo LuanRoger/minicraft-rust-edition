@@ -180,7 +180,6 @@ impl Player {
         Ok(())
     }
 
-    #[cfg(feature = "debug-tools")]
     pub(crate) fn position(&self) -> IVec2 {
         self.feet.round().as_ivec2()
     }
@@ -322,7 +321,7 @@ pub(crate) fn control(
     }
     if game.enabled && !game.blocked {
         if !game.dead() && game.menu.is_none() {
-            game.bag.navigate(&keys);
+            game.navigate_bag(&keys);
         }
         if controls.context != game.context() {
             game.blocked = true;

@@ -74,6 +74,7 @@ impl Game {
         pos: IVec2,
         damage: u8,
     ) {
+        self.sound(crate::audio::Sound::Explode, Some(pos));
         let origin = pos.as_dvec2();
         self.fx.blast = Some((pos, 0.22));
         self.fx.burst(pos, [255, 161, 54], 23);
@@ -169,6 +170,7 @@ impl Game {
             }
         }
         self.stats.health = self.stats.health.saturating_sub(amount);
+        self.sound(crate::audio::Sound::PlayerHurt, None);
         self.stats.injury = 1.2;
         self.stats.recovery = 0.;
         slide(&mut player.feet, delta.normalize_or_zero() * 9., |p| {
@@ -217,6 +219,7 @@ impl Game {
             self.fx.burst(pos, [247, 112, 92], 5);
         }
         self.fx.damage(pos, dealt);
+        self.sound(crate::audio::Sound::MonsterHurt, Some(pos));
         true
     }
 

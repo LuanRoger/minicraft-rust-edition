@@ -1,4 +1,36 @@
 use super::*;
+
+#[test]
+fn audio_event_queue_is_bounded_and_keeps_important_events() {
+    let mut game = Game::default();
+    for _ in 0..40 {
+        game.sound(crate::audio::Sound::Pickup, None);
+    }
+    assert_eq!(game.audio.len(), 32);
+    game.sound(crate::audio::Sound::Death, None);
+    assert_eq!(game.audio.len(), 32);
+    assert!(
+        game.audio
+            .iter()
+            .any(|event| matches!(event.sound, crate::audio::Sound::Death))
+    );
+}
+
+#[test]
+fn inventory_audio_only_follows_actual_navigation_changes() {
+    let mut game = Game::default();
+    let mut keys = Buttons::default();
+    game.navigate_bag(&keys);
+    assert!(game.audio.is_empty());
+    keys.press(Action::Bag);
+    game.navigate_bag(&keys);
+    assert!(matches!(game.audio[0].sound, crate::audio::Sound::Confirm));
+    game.audio.clear();
+    keys.reset_all();
+    keys.press(Action::Right);
+    game.navigate_bag(&keys);
+    assert!(matches!(game.audio[0].sound, crate::audio::Sound::Select));
+}
 use crate::world;
 use std::time::Duration;
 

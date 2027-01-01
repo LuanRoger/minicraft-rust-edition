@@ -215,6 +215,7 @@ pub(crate) struct Drop {
 
 #[derive(Resource)]
 pub(crate) struct Game {
+    pub(crate) audio: Vec<crate::audio::SoundEvent>,
     wild: creatures::Wildlife,
     pub(crate) sky_defeated: bool,
     encounter: Option<bosses::Encounter>,
@@ -247,6 +248,7 @@ pub(crate) struct Game {
 impl Default for Game {
     fn default() -> Self {
         Self {
+            audio: Vec::new(),
             wild: default(),
             sky_defeated: false,
             encounter: None,
@@ -279,6 +281,31 @@ impl Default for Game {
 }
 
 impl Game {
+    pub(super) fn sound(&mut self, sound: crate::audio::Sound, position: Option<IVec2>) {
+        let event = crate::audio::SoundEvent {
+            sound,
+            position,
+            audition: false,
+        };
+        if self.audio.len() < 32 {
+            self.audio.push(event);
+        } else if sound.important()
+            && let Some(slot) = self.audio.iter_mut().find(|event| !event.sound.important())
+        {
+            *slot = event;
+        }
+    }
+
+    pub(super) fn navigate_bag(&mut self, keys: &Buttons) {
+        let before = (self.bag.open, self.bag.selected, self.bag.moving);
+        self.bag.navigate(keys);
+        if before.0 != self.bag.open || before.2 != self.bag.moving {
+            self.sound(crate::audio::Sound::Confirm, None);
+        } else if before.1 != self.bag.selected {
+            self.sound(crate::audio::Sound::Select, None);
+        }
+    }
+
     fn enter(&mut self, layer: Layer) {
         self.encounter = None;
         self.wild.leave(self.layer);
@@ -417,10 +444,18 @@ impl Game {
         if tool.is_some() {
             self.wear();
         } else if target.loot == Item::Cactus {
+            let health = self.stats.health;
             self.stats.damage();
+            if self.stats.health < health {
+                self.sound(crate::audio::Sound::PlayerHurt, None);
+            }
         }
         self.hits += power;
         self.cooldown = 0.28;
+        self.sound(
+            crate::audio::Sound::MonsterHurt,
+            Some(target.cell * TILE + 8),
+        );
         self.fx.impact(target, tool, done);
         if done {
             let pos = target.cell * TILE + 8;
@@ -586,6 +621,9 @@ impl Game {
             full |= drop.stack.count > 0;
             drop.stack.count > 0
         });
+        if message.is_some() {
+            self.sound(crate::audio::Sound::Pickup, Some(feet));
+        }
         if full {
             self.say("BAG FULL");
         } else if let Some(message) = message {
@@ -760,7 +798,7 @@ impl Game {
     }
 }
 
-fn play(
+pub(crate) fn play(
     mut game: ResMut<Game>,
     mut player: Single<&mut Player>,
     mut stream: ResMut<Stream>,
@@ -879,6 +917,7 @@ fn play(
     }
     game.grace -= dt;
     let running = player.walking && keys.pressed(Action::Sprint);
+    let health = game.stats.health;
     game.stats.update(dt, player.swimming, running);
     if tile.terrain == Terrain::Lava && dt > 0. {
         if game.stats.injury <= 0. {
@@ -886,6 +925,9 @@ fn play(
             game.say("LAVA");
         }
         game.stats.damage();
+    }
+    if game.stats.health < health {
+        game.sound(crate::audio::Sound::PlayerHurt, None);
     }
     game.fx.step(&player, tile, &weather);
     game.collect(feet, dt);
@@ -907,6 +949,7 @@ fn play(
         }
     }
     if game.stats.health == 0 {
+        game.sound(crate::audio::Sound::Death, None);
         game.encounter = None;
         game.respawn = 1.6;
         game.target = None;

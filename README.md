@@ -69,6 +69,7 @@ Run with `--features debug-tools` for the **F3** layer selector and terrain
 preview, **F6** lighting controls and **F9** Entities & AI. Inspect a creature,
 show detection ranges, pause and step AI, or spawn test creatures. See the
 [six-layer gallery, design and measurements](docs/benchmark/layers/README.md).
+**F10** opens the [audio debugger and mixer](docs/audio.md).
 
 For the first descent on the default seed, walk 6 tiles east, 27 north
 and 19 west from spawn. The stair is at the edge of the rock face.

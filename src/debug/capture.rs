@@ -99,6 +99,10 @@ pub(super) fn install(app: &mut App) {
             Ok("combat") => {
                 app.add_systems(PreUpdate, combat::drive.after(bevy::input::InputSystems));
             }
+            Ok("audio" | "audio-silent") => {
+                app.init_resource::<audio::Run>()
+                    .add_systems(PreUpdate, audio::drive.after(bevy::input::InputSystems));
+            }
             Ok("motion") => {
                 app.init_resource::<motion::Run>()
                     .add_systems(PreUpdate, motion::drive.after(bevy::input::InputSystems))
@@ -153,6 +157,7 @@ pub(super) fn install(app: &mut App) {
     }
 }
 
+mod audio;
 mod build;
 mod combat;
 mod construction;

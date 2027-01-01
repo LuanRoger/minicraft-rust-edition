@@ -421,6 +421,7 @@ impl Game {
             },
         );
         self.wear_farm_tool(cost);
+        self.sound(crate::audio::Sound::MonsterHurt, Some(cell * TILE + 8));
         self.fx.swing(cell, Some(item), player.facing);
         self.fx.burst(cell * TILE + 8, [178, 124, 68], 7);
         self.say("TILLED - [Interact] PLANT");
@@ -534,6 +535,7 @@ impl Game {
                 }
                 plot.crop = None;
                 plot.fertilized = false;
+                self.sound(crate::audio::Sound::MonsterHurt, Some(pos));
                 self.fx.burst(pos, [245, 202, 86], 12);
                 self.say("HARVESTED");
             } else if !ready && held == Some(Item::Fertilizer) && !plot.fertilized {

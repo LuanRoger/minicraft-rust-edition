@@ -1,5 +1,7 @@
 # Benchmarks
 
+- [Audio](audio/audio.md): native playback capture, soundtrack memory and limitations.
+
 - [Survival progression](progression/README.md): empty start, six layers, Sky encounter, retry and combat footage.
 
 - [Farming and renewable resources](farming/README.md): growth, animal ownership, native captures and performance.

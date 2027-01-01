@@ -102,6 +102,7 @@ impl Plugin for DebugPlugin {
                 rendering::panel,
                 console::panel,
                 water::panel,
+                crate::audio::panel,
                 crate::player::gameplay::creatures::inspector::panel,
             ),
         );

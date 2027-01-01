@@ -67,6 +67,7 @@ impl Game {
         let cell = Self::facing(player);
         self.bag.remove_one();
         stream.build(cell, Some(kind));
+        self.sound(crate::audio::Sound::Craft, Some(cell * TILE + 8));
         self.fx.burst(cell * TILE + 8, [208, 169, 105], 5);
         self.say(
             if Item::recovered(kind).station()
@@ -98,6 +99,7 @@ impl Game {
         }
         self.chests.remove(&key);
         stream.build(cell, None);
+        self.sound(crate::audio::Sound::MonsterHurt, Some(cell * TILE + 8));
         self.fx.burst(cell * TILE + 8, [220, 183, 121], 10);
         self.say("RECOVERED");
     }
@@ -147,6 +149,7 @@ impl Game {
                 book.navigate(keys, self.bag, self.seen);
                 if before != book {
                     self.notice = "";
+                    self.sound(crate::audio::Sound::Select, None);
                 }
                 if keys.just_pressed(Action::Confirm) {
                     if !book.available(book.current()) {
@@ -156,6 +159,7 @@ impl Game {
                     match book.current().craft(self.bag, book.times, self.seen) {
                         Ok(next) => {
                             self.bag = next;
+                            self.sound(crate::audio::Sound::Craft, None);
                             self.discover();
                             if matches!(
                                 book.current().station,
@@ -177,13 +181,17 @@ impl Game {
                     self.menu = Some(Menu::Storage { cell, storing });
                 }
                 let chest = self.chests.get_mut(&(self.layer, cell)).unwrap();
-                if storing {
+                let selection_changed = if storing {
+                    let before = self.bag.selected;
                     self.bag.select(keys);
                     self.bag.organize(keys, 6);
+                    self.bag.selected != before
                 } else {
+                    let before = chest.selected;
                     chest.select(keys);
                     chest.organize(keys, 0);
-                }
+                    chest.selected != before
+                };
                 if keys.any_just_pressed([Action::Matching, Action::Deposit]) {
                     let mut moved = false;
                     for slot in &mut self.bag.slots[6..] {
@@ -200,6 +208,9 @@ impl Game {
                             *slot = None;
                         }
                     }
+                    if moved {
+                        self.sound(crate::audio::Sound::Confirm, None);
+                    }
                     self.say(if moved { "MOVED" } else { "NOTHING MOVED" });
                 } else if keys.any_just_pressed([Action::Confirm, Action::Single]) {
                     let single = keys.just_pressed(Action::Single);
@@ -208,7 +219,13 @@ impl Game {
                     } else {
                         chest.transfer(&mut self.bag, single)
                     };
+                    if result.is_ok() {
+                        self.sound(crate::audio::Sound::Confirm, None);
+                    }
                     self.say(result.err().unwrap_or("MOVED"));
+                }
+                if selection_changed {
+                    self.sound(crate::audio::Sound::Select, None);
                 }
             }
         }

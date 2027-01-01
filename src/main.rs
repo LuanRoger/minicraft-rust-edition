@@ -1,3 +1,4 @@
+mod audio;
 #[cfg(feature = "debug-tools")]
 mod debug;
 mod lighting;
@@ -38,7 +39,11 @@ fn main() {
     };
 
     app.add_plugins(plugins)
-        .add_plugins((lighting::LightingPlugin, rendering::WaterPlugin))
+        .add_plugins((
+            lighting::LightingPlugin,
+            rendering::WaterPlugin,
+            audio::GameAudioPlugin,
+        ))
         .init_resource::<WorldConfig>()
         .init_resource::<Stream>()
         .insert_resource(save::SaveStore::from_current_exe())
