@@ -130,7 +130,7 @@ fn first_garden_uses_starter_gear_generated_ferns_and_normal_survival_ticks() {
         Some(Structure::Oven)
     );
     tick(&mut g, 151);
-    g.farm.refresh(&mut s);
+    g.refresh_farm(&mut s, &p);
     for x in 0..2 {
         p.feet = face(x);
         press(&mut g, &mut s, &p, Interact);
@@ -177,13 +177,13 @@ fn signed_plot_respects_builds_water_stages_overflow_replant_and_restoration() {
     press(&mut g, &mut s, &p, Use);
     assert_eq!(g.bag.held().unwrap().uses, 11);
     g.farm.advance(20., false);
-    g.farm.refresh(&mut s);
+    g.refresh_farm(&mut s, &p);
     assert_eq!(
         s.tile(cell).unwrap().feature,
         Some(Feature::Wet(Field::WheatLeaf))
     );
     g.farm.advance(35., false);
-    g.farm.refresh(&mut s);
+    g.refresh_farm(&mut s, &p);
     assert_eq!(
         s.tile(cell).unwrap().feature,
         Some(Feature::Wet(Field::Wheat))
@@ -240,7 +240,7 @@ fn rain_compost_sleep_and_blast_never_resurrect_a_crop() {
     assert_eq!(g.bag.count(Item::Fertilizer), 1);
     g.farm.advance(5., true);
     g.farm.advance(35., false);
-    g.farm.refresh(&mut s);
+    g.refresh_farm(&mut s, &p);
     assert_eq!(
         s.tile(cell).unwrap().feature,
         Some(Feature::Wet(Field::PotatoLeaf))
@@ -252,14 +252,14 @@ fn rain_compost_sleep_and_blast_never_resurrect_a_crop() {
     let mut keys = ButtonInput::default();
     keys.press(Interact);
     assert!(g.interact(&keys, &p, &mut s, &mut clock, &mut default()));
-    g.farm.refresh(&mut s);
+    g.refresh_farm(&mut s, &p);
     assert_eq!(
         s.tile(cell).unwrap().feature,
         Some(Feature::Dry(Field::Potato))
     );
     g.explode(&mut p, &mut s, cell * TILE + 8, 4);
     g.farm.advance(10000., true);
-    g.farm.refresh(&mut s);
+    g.refresh_farm(&mut s, &p);
     assert!(s.tile(cell).unwrap().feature.is_none());
     assert!(g.farm.chunks.is_empty());
 }
@@ -324,26 +324,49 @@ fn dormant_sapling_matures_once_and_becomes_a_normal_tree() {
     assert_eq!(g.bag.count(Item::Acorn), 1);
     s.build(cell - IVec2::X, None);
     press(&mut g, &mut s, &p, Interact);
-    assert!(!passable(s.tile(cell).unwrap()));
+    assert!(passable(s.tile(cell).unwrap()));
     let chunk = s.loaded.remove(&owner(cell)).unwrap();
     g.farm.advance(1e6, false);
-    g.farm.refresh(&mut s);
+    g.refresh_farm(&mut s, &p);
     assert_eq!(s.loaded.len(), 1);
     s.loaded.insert(owner(cell), chunk);
     g.farm.advance(1., false);
-    g.farm.refresh(&mut s);
+    g.refresh_farm(&mut s, &p);
     assert_eq!(s.tile(cell).unwrap().plant(), Some(Plant::Oak));
     assert_eq!(Target::at(&s, cell).unwrap().loot, Item::Wood);
     assert!(s.harvest(cell));
     g.farm.advance(1e6, true);
-    g.farm.refresh(&mut s);
+    g.refresh_farm(&mut s, &p);
     assert!(g.farm.chunks.is_empty());
     assert!(s.tile(cell).unwrap().feature.is_none());
 }
 
 #[test]
+fn fertilized_tree_waits_for_the_whole_footprint_to_leave() {
+    let (mut g, mut s, mut p) = field();
+    let cell = Game::facing(&p);
+    g.bag.slots[0] = Some(Stack::new(Item::Acorn, 1));
+    press(&mut g, &mut s, &p, Interact);
+    g.farm.advance(180., false);
+    p.advance(&s, DVec2::NEG_X, 6. / 64.);
+    assert_eq!(p.feet.x, 2.);
+    g.bag.slots[0] = Some(Stack::new(Item::Fertilizer, 1));
+    press(&mut g, &mut s, &p, Interact);
+    assert_eq!(g.bag.count(Item::Fertilizer), 0);
+    g.refresh_farm(&mut s, &p);
+    assert_eq!(s.tile(cell).unwrap().feature, Some(Feature::Sapling));
+    p.advance(&s, DVec2::NEG_X, 0.5);
+    assert_eq!(p.feet.x, -30.);
+    g.farm.advance(1., false);
+    g.refresh_farm(&mut s, &p);
+    assert_eq!(s.tile(cell).unwrap().plant(), Some(Plant::Oak));
+    p.advance(&s, DVec2::X, 0.5);
+    assert!(p.feet.x < -16.);
+}
+
+#[test]
 fn cactus_and_flower_replanting_respect_terrain_and_layers() {
-    let (mut g, mut s, p) = field();
+    let (mut g, mut s, mut p) = field();
     let cell = Game::facing(&p);
     g.bag.slots[0] = Some(Stack::new(Item::Cactus, 1));
     press(&mut g, &mut s, &p, Interact);
@@ -369,8 +392,14 @@ fn cactus_and_flower_replanting_respect_terrain_and_layers() {
     g.bag.selected = 0;
     press(&mut g, &mut s, &p, Interact);
     assert_eq!(s.tile(cell).unwrap().feature, Some(Feature::CactusBud));
+    p.advance(&s, DVec2::NEG_X, 0.25);
+    assert_eq!(p.feet.x, -8.);
     g.farm.advance(240., false);
-    g.farm.refresh(&mut s);
+    g.refresh_farm(&mut s, &p);
+    assert_eq!(s.tile(cell).unwrap().feature, Some(Feature::CactusBud));
+    p.advance(&s, DVec2::X, 0.25);
+    g.farm.advance(1., false);
+    g.refresh_farm(&mut s, &p);
     assert_eq!(s.tile(cell).unwrap().plant(), Some(Plant::Cactus));
     assert_eq!(Target::at(&s, cell).unwrap().loot, Item::Cactus);
     assert!(g.farm.chunks.is_empty());
@@ -381,12 +410,12 @@ fn cactus_and_flower_replanting_respect_terrain_and_layers() {
 fn farm_cpu() {
     use std::time::Instant;
     for count in [16, 512, 2048] {
-        let (mut game, mut stream, _) = field();
-        let farm = &mut game.farm;
+        let (mut game, mut stream, player) = field();
         let mut samples = [0.; 51];
         let mut planting = samples;
         let mut rebuild = samples;
         for (index, t) in samples.iter_mut().enumerate() {
+            let farm = &mut game.farm;
             let plot = Plot {
                 crop: Some(&CROPS[0]),
                 planted: farm.now,
@@ -405,7 +434,7 @@ fn farm_cpu() {
             planting[index] = start.elapsed().as_secs_f64() * 1e6;
             let start = Instant::now();
             farm.advance(86400., false);
-            farm.refresh(&mut stream);
+            game.refresh_farm(&mut stream, &player);
             *t = start.elapsed().as_secs_f64() * 1e6;
             let start = Instant::now();
             let chunk = &stream.loaded[&IVec2::ZERO].1;
@@ -429,7 +458,7 @@ fn farm_cpu() {
             size_of::<Plot>()
         );
     }
-    let (mut game, mut stream, _) = field();
+    let (mut game, mut stream, player) = field();
     let farm = &mut game.farm;
     for x in 10..1010 {
         let key = IVec2::new(x, 0);
@@ -446,15 +475,15 @@ fn farm_cpu() {
     }
     let start = Instant::now();
     for _ in 0..10000 {
-        farm.advance(100., true);
-        farm.refresh(&mut stream);
+        game.farm.advance(100., true);
+        game.refresh_farm(&mut stream, &player);
     }
     println!(
         "dormant_cpu,{:.3} us/refresh",
         start.elapsed().as_secs_f64() * 100.
     );
     assert_eq!(stream.loaded.len(), 2);
-    assert_eq!(farm.chunks.len(), 1000);
+    assert_eq!(game.farm.chunks.len(), 1000);
 }
 
 #[test]

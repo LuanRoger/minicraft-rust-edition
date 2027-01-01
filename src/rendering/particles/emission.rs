@@ -1,7 +1,7 @@
 use crate::{
     rendering::{TILE_SIZE, TREE_HEIGHT, TREE_RADIUS},
     streaming::{CAPACITY, RADIUS},
-    world::{Chunk, Plant, SIDE, Terrain},
+    world::{Chunk, Plant, SIDE, Structure, Terrain},
 };
 use bevy::{
     prelude::*,
@@ -138,7 +138,10 @@ impl Sites {
                         (TREE_HEIGHT, TREE_RADIUS, 1)
                     }
                     Some(Plant::Cactus) => (32., 4., 2),
-                    _ if let Some(kind) = tile.structure().filter(|kind| kind.solid()) => {
+                    _ if let Some(kind) = tile
+                        .structure()
+                        .filter(|kind| !matches!(kind, Structure::Floor | Structure::OpenDoor)) =>
+                    {
                         let (radius, height) =
                             crate::rendering::reflection::construction_size(kind);
                         (height, radius, 3)
