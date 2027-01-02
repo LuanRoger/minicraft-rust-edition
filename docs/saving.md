@@ -1,17 +1,18 @@
 # Saving and continuing
 
-The game loads its single saved world at startup. Press **Esc** on the keyboard
+The title screen offers **Continue** when a primary or backup save exists.
+Press **Esc** on the keyboard
 or **Menu/Options** on a gamepad to pause. Navigate with the arrow keys, WASD,
 D-pad or left stick; confirm with **Enter** or **A/Cross**. **Save** keeps
-playing; **Save and Quit** closes the game only after a successful save.
+playing; **Save and Exit** returns to the title only after a successful save.
 There is no autosave. Closing the window without saving loses changes since the
 last save.
 
-**New World** requires a second confirmation. Before resetting the session,
+When a save exists, **New World** requires a second confirmation. Before starting,
 the game copies any primary and backup files into a new `archive-000001/`
 directory (or the next available number) inside `saves/`. It does not remove
-the originals; they remain the startup world until the new world is saved.
-If archiving fails, the current session remains untouched. Archives are not
+the originals; Continue still loads them until the new world is saved.
+If archiving fails, the new world does not start. Archives are not
 loaded automatically; keep them when copying or backing up your game.
 
 ## Location and recovery
@@ -20,6 +21,7 @@ Files are relative to the running executable, not the shell's working directory:
 
 ```text
 minicraft-rust-edition
+settings.ron
 saves/
   world.ron
   world.ron.bak
@@ -41,9 +43,9 @@ backup. The game loads a valid backup if the primary is missing or corrupt.
 On platforms other than Unix and Windows, replacing an existing file is
 rejected rather than risking a non-atomic overwrite.
 Unsupported schema or generation versions are reported rather than silently
-replaced. If startup loading fails, saving is disabled for that session until
-the player deliberately starts a new world and archives the existing files.
-Errors are shown in the pause panel. Keep independent backups for valuable
+replaced. If Continue fails, the title screen shows the error and leaves the
+save files untouched. Long errors can be paged with left and right.
+Keep independent backups for valuable
 worlds: filesystem and hardware failures can exceed these guarantees.
 
 ## What persists

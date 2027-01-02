@@ -25,9 +25,32 @@ pub(super) fn drive(
     mut game: ResMut<Game>,
     mut stream: ResMut<Stream>,
     config: Res<WorldConfig>,
+    state: Res<State<crate::lifecycle::AppState>>,
+    store: Res<crate::save::SaveStore>,
+    mut exit: MessageWriter<AppExit>,
 ) {
     use KeyCode::*;
     keys.reset_all();
+    if *state.get() == crate::lifecycle::AppState::Title && run.tick > 0 {
+        let saved = crate::save::load_from_paths(store.paths().unwrap())
+            .unwrap()
+            .expect("Save and Exit did not write a world");
+        assert!(
+            saved
+                .data
+                .game
+                .bag
+                .slots
+                .iter()
+                .flatten()
+                .any(|s| s.item == Item::Pick)
+        );
+        assert_eq!(saved.data.game.chests.len(), 1);
+        assert_eq!(saved.data.game.farm.plots.len(), 1);
+        assert!(!game.enabled, "title must not run gameplay");
+        exit.write(AppExit::Success);
+        return;
+    }
     run.wait += 1;
     assert!(run.wait < 4000, "save replay stalled");
     if stream.loaded.len() != CAPACITY || stream.layer != config.layer {
@@ -136,9 +159,9 @@ pub(super) fn drive(
             490 => keys.press(ArrowDown),
             495 => keys.press(Enter),
             508 => capture("save-feedback"),
-            515 => keys.press(ArrowDown),
-            520 => keys.press(Enter),
-            680 => panic!("Save and Quit did not exit"),
+            515 | 519 | 523 => keys.press(ArrowDown),
+            527 => keys.press(Enter),
+            680 => panic!("Save and Exit did not return to title"),
             _ => (),
         }
     } else {
@@ -210,8 +233,9 @@ pub(super) fn drive(
             120 => keys.press(Escape),
             125 => keys.press(ArrowDown),
             130 => keys.press(ArrowDown),
-            135 => keys.press(Enter),
-            320 => panic!("second Save and Quit did not exit"),
+            135 | 140 => keys.press(ArrowDown),
+            145 => keys.press(Enter),
+            320 => panic!("second Save and Exit did not return to title"),
             _ => (),
         }
     }

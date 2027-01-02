@@ -103,7 +103,6 @@ impl Front {
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
     Natural(Front),
-    #[cfg(any(test, feature = "debug-tools"))]
     Manual,
     #[cfg(feature = "debug-tools")]
     TestStorm,
@@ -149,8 +148,9 @@ impl Weather {
                     from: front.from,
                     to: front.to,
                 }),
-                #[cfg(any(test, feature = "debug-tools"))]
-                _ => None,
+                Mode::Manual => None,
+                #[cfg(feature = "debug-tools")]
+                Mode::TestStorm => None,
             },
             current: ConditionsSave::from(self.current),
             target: ConditionsSave::from(self.target),
@@ -335,7 +335,6 @@ impl Weather {
         }
     }
 
-    #[cfg(any(test, feature = "debug-tools"))]
     pub(crate) fn set_target(&mut self, target: Conditions) {
         self.mode = Mode::Manual;
         self.target = target;
@@ -363,8 +362,9 @@ impl Weather {
                 }
                 self.target = front.conditions(self.seed, self.tick);
             }
-            #[cfg(any(test, feature = "debug-tools"))]
-            _ => {}
+            Mode::Manual => {}
+            #[cfg(feature = "debug-tools")]
+            Mode::TestStorm => {}
         }
     }
 
@@ -397,7 +397,6 @@ impl Weather {
         self.tick += 1;
         match &mut self.mode {
             Mode::Natural(front) => self.target = front.conditions(self.seed, self.tick),
-            #[cfg(any(test, feature = "debug-tools"))]
             Mode::Manual => {}
             #[cfg(feature = "debug-tools")]
             Mode::TestStorm => {
@@ -447,6 +446,23 @@ impl Weather {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixed_preview_weather_keeps_wind_and_cloud_motion() {
+        let mut weather = Weather::default();
+        let mut clouds = Clouds::default();
+        let mut clear = weather.current;
+        clear.coverage = 0.3;
+        weather.current = clear;
+        weather.set_target(clear);
+        let start = clouds.displacement;
+        for _ in 0..10_000 {
+            weather.advance_one(&mut clouds);
+        }
+        assert_eq!(weather.current, clear);
+        assert_eq!(weather.current.rain, 0.);
+        assert_ne!(clouds.displacement, start);
+    }
 
     #[cfg(feature = "debug-tools")]
     #[test]

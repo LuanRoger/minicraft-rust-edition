@@ -88,6 +88,16 @@ pub(crate) fn spawn(
     ));
 }
 
+pub(crate) fn reset_menu(
+    mut controls: ResMut<Controls>,
+    mut buttons: ResMut<Buttons>,
+    mut pause: ResMut<gameplay::pause::PauseMenu>,
+) {
+    controls.paused = false;
+    buttons.reset_all();
+    *pause = default();
+}
+
 fn tile_at(stream: &Stream, pixels: IVec2) -> Option<Tile> {
     stream.tile(pixels.div_euclid(IVec2::splat(TILE)))
 }
@@ -401,7 +411,8 @@ pub(crate) fn draw(
 ) {
     let (player, mut frame, mut transform, mut visibility) = player.into_inner();
     let feet = player.feet.round().as_ivec2();
-    if game.dead()
+    if !game.enabled
+        || game.dead()
         || player.revision != Some(stream.revision)
         || player.facing == IVec2::ZERO
         || tile_at(&stream, feet).is_none()

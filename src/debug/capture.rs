@@ -25,6 +25,14 @@ use std::{
 #[derive(Resource)]
 pub(crate) struct Capture(PathBuf, pub(crate) Option<UVec2>);
 
+pub(crate) fn menu_replay() -> bool {
+    std::env::var("MINICRAFT_PLAY").is_ok_and(|mode| mode.starts_with("menu"))
+}
+
+pub(crate) fn gameplay_replay(capture: Option<Res<Capture>>) -> bool {
+    capture.is_some() && !menu_replay()
+}
+
 impl Capture {
     pub(crate) fn from_env() -> Option<Self> {
         let dir = PathBuf::from(std::env::var_os("MINICRAFT_CAPTURE")?);
@@ -39,11 +47,13 @@ impl Capture {
         let size = std::env::var("MINICRAFT_PLAY")
             .ok()
             .map(|mode| match mode.as_str() {
-                "inventory-native" | "gamepad-native" | "progression-native" => {
+                "inventory-native" | "gamepad-native" | "progression-native" | "menu-native" => {
                     UVec2::new(480, 270)
                 }
                 "inventory-small" => UVec2::new(640, 360),
-                "inventory-large" | "gamepad-large" | "progression-large" => UVec2::new(1920, 1080),
+                "inventory-large" | "gamepad-large" | "progression-large" | "menu-large" => {
+                    UVec2::new(1920, 1080)
+                }
                 "small" | "build-small" => UVec2::new(640, 360),
                 "large" | "build-large" => UVec2::new(1920, 1080),
                 _ => UVec2::new(1280, 720),
@@ -70,7 +80,10 @@ pub(super) fn install(app: &mut App) {
             .add_systems(Last, field::record);
         return;
     }
-    app.add_systems(PostStartup, setup);
+    app.add_systems(
+        PostStartup,
+        setup.before(crate::player::gameplay::frontend::enter),
+    );
     if app.world().resource::<Capture>().1.is_some() {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_nanos(
             16_666_667,
@@ -110,6 +123,33 @@ pub(super) fn install(app: &mut App) {
             }
             Ok("inventory" | "inventory-small" | "inventory-large" | "inventory-native") => {
                 app.add_systems(PreUpdate, build::inventory.after(bevy::input::InputSystems));
+            }
+            Ok("settings") => {
+                app.add_systems(PreUpdate, build::settings.after(bevy::input::InputSystems));
+            }
+            Ok("menu" | "menu-native" | "menu-large") => {
+                app.init_resource::<menu::Run>()
+                    .add_systems(PreUpdate, menu::drive.after(bevy::input::InputSystems));
+            }
+            Ok("menu-gamepad") => {
+                app.init_resource::<menu::Run>()
+                    .add_systems(PreUpdate, menu::controller.after(bevy::input::InputSystems));
+            }
+            Ok("menu-restart") => {
+                app.init_resource::<menu::Run>()
+                    .add_systems(PreUpdate, menu::restart.after(bevy::input::InputSystems));
+            }
+            Ok("menu-video") => {
+                app.init_resource::<menu::Run>()
+                    .add_systems(PreUpdate, menu::video.after(bevy::input::InputSystems));
+            }
+            Ok("menu-bench") => {
+                app.init_resource::<menu::Run>()
+                    .add_systems(PreUpdate, menu::measure.after(bevy::input::InputSystems));
+            }
+            Ok("menu-error") => {
+                app.init_resource::<menu::Run>()
+                    .add_systems(PreUpdate, menu::error.after(bevy::input::InputSystems));
             }
             Ok("construction") => {
                 app.init_resource::<construction::Run>()
@@ -166,6 +206,7 @@ mod field;
 mod gamepad;
 mod layers;
 mod materials;
+mod menu;
 mod motion;
 mod play;
 mod progression;
@@ -239,7 +280,9 @@ fn sample(diagnostics: &DiagnosticsStore, tick: u64, elapsed: Duration) {
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn setup(
+    mut commands: Commands,
     output: Res<Capture>,
     mut game: ResMut<crate::player::gameplay::Game>,
     mut time: ResMut<Time<Virtual>>,
@@ -248,6 +291,21 @@ fn setup(
     mut clouds: ResMut<Clouds>,
     mut particles: ResMut<particles::Settings>,
 ) {
+    if menu_replay() {
+        if std::env::var("MINICRAFT_PLAY").as_deref() != Ok("menu-restart") {
+            if std::env::var("MINICRAFT_PLAY").as_deref() == Ok("menu-error") {
+                std::fs::create_dir_all(output.0.join("saves")).unwrap();
+                std::fs::write(output.0.join("saves/world.ron"), b"corrupt replay save").unwrap();
+            }
+            commands.insert_resource(crate::save::SaveStore(Ok(crate::save::SavePaths::in_dir(
+                output.0.join("saves"),
+            ))));
+            commands.insert_resource(crate::settings::Store::open(Ok(output
+                .0
+                .join("settings.ron"))));
+        }
+        return;
+    }
     game.enabled = output.1.is_some();
     if !game.enabled {
         time.pause();

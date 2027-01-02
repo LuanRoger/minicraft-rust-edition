@@ -291,6 +291,7 @@ struct MusicInstance {
     source: Handle<AudioSource>,
     instance: Handle<AudioInstance>,
     stopping: bool,
+    pending_stop: Option<f32>,
 }
 
 struct EffectInstance {
@@ -317,6 +318,7 @@ pub(crate) struct Runtime {
     active_effects: Vec<EffectInstance>,
     layer: Option<Layer>,
     revision: Option<u32>,
+    title_mode: Option<bool>,
     simulation_paused: bool,
     reverb_wait: f32,
     last_track: Option<usize>,
@@ -360,6 +362,7 @@ impl Default for Runtime {
             active_effects: Vec::new(),
             layer: None,
             revision: None,
+            title_mode: None,
             simulation_paused: false,
             reverb_wait: 0.0,
             last_track: None,
@@ -549,9 +552,12 @@ fn mix(settings: &Settings, mixer: &mut Mixer, layer: Layer, reverb_ready: bool)
 fn stop_music(runtime: &mut Runtime, instances: &mut Assets<AudioInstance>, fade: f32) {
     runtime.desired = None;
     for music in &mut runtime.music {
+        music.stopping = true;
         if let Some(mut instance) = instances.get_mut(&music.instance) {
             instance.stop(AudioTween::linear(duration(fade)));
-            music.stopping = true;
+            music.pending_stop = None;
+        } else {
+            music.pending_stop = Some(fade);
         }
     }
 }
@@ -582,7 +588,7 @@ fn update(
     mut radius: ResMut<DefaultSpatialRadius>,
     real: Res<Time<Real>>,
     virtual_time: Res<Time<Virtual>>,
-    stream: Res<Stream>,
+    (stream, app_state): (Res<Stream>, Option<Res<State<crate::lifecycle::AppState>>>),
     mut game: ResMut<Game>,
     player: Option<Single<&Player>>,
     mut emitters: Query<(&EmitterPosition, &mut Transform)>,
@@ -703,7 +709,13 @@ fn update(
             true
         }
     });
-    runtime.music.retain(|music| {
+    runtime.music.retain_mut(|music| {
+        if let Some(fade) = music.pending_stop
+            && let Some(mut instance) = instances.get_mut(&music.instance)
+        {
+            instance.stop(AudioTween::linear(duration(fade)));
+            music.pending_stop = None;
+        }
         if matches!(music_channel.state(&music.instance), PlaybackState::Stopped) {
             instances.remove(&music.instance);
             false
@@ -716,6 +728,18 @@ fn update(
     let reset = runtime
         .revision
         .is_some_and(|revision| revision != stream.revision);
+    let title = app_state.as_ref().is_some_and(|state| {
+        matches!(
+            state.get(),
+            crate::lifecycle::AppState::Title | crate::lifecycle::AppState::Loading
+        )
+    });
+    let mode_changed = if app_state.is_some() {
+        let previous = runtime.title_mode.replace(title);
+        previous.is_some_and(|previous| previous != title) || previous.is_none() && title
+    } else {
+        false
+    };
     let paused = virtual_time.is_paused() || game.modal();
     let reverb_was_ready = runtime.reverb_wait <= 0.0 && !runtime.simulation_paused;
     if changed_layer || reset || paused {
@@ -741,7 +765,7 @@ fn update(
             }
         }
         game.audio.clear();
-        if changed_layer {
+        if changed_layer && !title && !mode_changed {
             let was_playing = !runtime.music.is_empty() || runtime.loading.is_some();
             stop_music(&mut runtime, &mut instances, settings.crossfade.min(4.0));
             if runtime.automatic
@@ -752,7 +776,7 @@ fn update(
             } else if !was_playing {
                 runtime.countdown = runtime.delay(settings.initial_min, settings.initial_max);
             }
-        } else if reset {
+        } else if reset && !title && !mode_changed {
             stop_music(&mut runtime, &mut instances, settings.fade_out);
             runtime.countdown = runtime.delay(settings.initial_min, settings.initial_max);
         }
@@ -762,6 +786,20 @@ fn update(
     }
     runtime.layer = Some(stream.layer);
     runtime.revision = Some(stream.revision);
+    if mode_changed {
+        world_channel.stop();
+        stop_music(&mut runtime, &mut instances, settings.crossfade.min(4.0));
+        if runtime.automatic {
+            let track = if title {
+                (!runtime.failed[1]).then_some(1)
+            } else {
+                runtime.select_track(stream.layer)
+            };
+            if let Some(track) = track {
+                request_music(&mut runtime, &assets, track);
+            }
+        }
+    }
 
     if paused && !runtime.simulation_paused {
         world_channel.stop();
@@ -838,6 +876,7 @@ fn update(
                     source,
                     instance,
                     stopping: false,
+                    pending_stop: None,
                 });
                 runtime.loading = None;
                 runtime.desired = None;
@@ -860,7 +899,16 @@ fn update(
     {
         request_music(&mut runtime, &assets, track);
     }
-    if runtime.automatic
+    if title
+        && runtime.automatic
+        && !runtime.failed[1]
+        && runtime.loading.is_none()
+        && runtime.desired.is_none()
+        && runtime.music.is_empty()
+    {
+        request_music(&mut runtime, &assets, 1);
+    } else if !title
+        && runtime.automatic
         && runtime.loading.is_none()
         && runtime.desired.is_none()
         && runtime.music.is_empty()

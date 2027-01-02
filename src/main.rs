@@ -1,12 +1,14 @@
 mod audio;
 #[cfg(feature = "debug-tools")]
 mod debug;
+mod lifecycle;
 mod lighting;
 mod player;
 mod rendering;
 #[cfg(test)]
 mod rendering_benchmarks;
 mod save;
+mod settings;
 mod shaders;
 mod streaming;
 
@@ -39,6 +41,7 @@ fn main() {
     };
 
     app.add_plugins(plugins)
+        .init_state::<lifecycle::AppState>()
         .add_plugins((
             lighting::LightingPlugin,
             rendering::WaterPlugin,
@@ -47,6 +50,8 @@ fn main() {
         .init_resource::<WorldConfig>()
         .init_resource::<Stream>()
         .insert_resource(save::SaveStore::from_current_exe())
+        .insert_resource(settings::Store::from_current_exe())
+        .add_systems(Startup, settings::apply)
         .add_systems(Startup, rendering::presentation::setup)
         .init_resource::<rendering::presentation::Zoom>()
         .add_systems(Startup, rendering::load_tileset)
@@ -60,17 +65,34 @@ fn main() {
                 .chain(),
         );
     #[cfg(feature = "debug-tools")]
-    app.add_plugins(debug::DebugPlugin);
+    {
+        if app.world().contains_resource::<debug::capture::Capture>()
+            && !debug::capture::menu_replay()
+        {
+            app.insert_state(lifecycle::AppState::Gameplay);
+        }
+        app.add_plugins(debug::DebugPlugin);
+    }
     rendering::install_particles(&mut app);
     player::gameplay::install(&mut app);
     app.add_plugins(bevy::sprite_render::Material2dPlugin::<
         player::PlayerMaterial,
     >::default())
+        .add_systems(PostStartup, player::spawn)
         .add_systems(
-            PostStartup,
-            (player::spawn, player::gameplay::startup_load).chain(),
+            Update,
+            player::control
+                .run_if(in_state(lifecycle::AppState::Gameplay))
+                .before(stream_chunks),
         )
-        .add_systems(Update, player::control.before(stream_chunks))
         .add_systems(Update, player::draw.after(stream_chunks));
+    #[cfg(feature = "debug-tools")]
+    app.add_systems(
+        PostStartup,
+        player::gameplay::startup_load
+            .after(player::spawn)
+            .run_if(debug::capture::gameplay_replay),
+    );
+    lifecycle::install(&mut app);
     app.run();
 }

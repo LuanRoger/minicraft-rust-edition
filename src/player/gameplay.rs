@@ -7,9 +7,13 @@ mod crafting;
 pub(crate) mod creatures;
 mod effects;
 mod farming;
+pub(crate) mod frontend;
 mod hud;
 mod items;
+mod loading;
 pub(super) mod pause;
+mod text;
+#[cfg(feature = "debug-tools")]
 pub(crate) use pause::startup_load;
 #[cfg(test)]
 mod tests;
@@ -43,15 +47,44 @@ pub(crate) fn install(app: &mut App) {
         .init_resource::<Controls>()
         .init_resource::<ToolShadow>()
         .init_resource::<pause::PauseMenu>()
+        .init_resource::<frontend::Menu>()
+        .init_resource::<loading::Loading>()
+        .init_resource::<loading::Fade>()
         .add_systems(PostStartup, (hud::setup, effects::setup))
+        .add_systems(PostStartup, frontend::setup)
+        .add_systems(PostStartup, loading::setup_fade)
+        .add_systems(OnEnter(crate::lifecycle::AppState::Title), frontend::enter)
+        .add_systems(
+            PostStartup,
+            frontend::enter
+                .after(crate::player::spawn)
+                .run_if(in_state(crate::lifecycle::AppState::Title)),
+        )
+        .add_systems(
+            OnEnter(crate::lifecycle::AppState::Gameplay),
+            loading::activate,
+        )
         .add_systems(
             Update,
             (input::sample, hud::pointer).chain().before(super::control),
         )
         .add_systems(
             Update,
-            pause::handle.after(input::sample).before(super::control),
+            pause::handle
+                .run_if(in_state(crate::lifecycle::AppState::Pause))
+                .after(input::sample)
+                .before(super::control),
         )
+        .add_systems(Update, frontend::input.after(input::sample))
+        .add_systems(
+            Update,
+            loading::poll
+                .after(streaming::stream_chunks)
+                .before(super::draw)
+                .before(frontend::draw),
+        )
+        .add_systems(Update, frontend::draw.after(input::sample))
+        .add_systems(Update, loading::fade)
         .add_systems(
             Update,
             (

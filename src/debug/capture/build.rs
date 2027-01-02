@@ -5,6 +5,34 @@ use crate::{
     world::{Feature, Structure, Terrain},
 };
 
+pub(super) fn settings(
+    mut frame: Local<u32>,
+    mut commands: Commands,
+    (screen, output): (
+        Single<&RenderTarget, With<crate::rendering::presentation::Screen>>,
+        Res<Capture>,
+    ),
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    stream: Res<Stream>,
+    mut settings: ResMut<crate::settings::Store>,
+) {
+    keys.reset_all();
+    if stream.loaded.len() != CAPACITY {
+        return;
+    }
+    *frame += 1;
+    match *frame {
+        1 => *settings = crate::settings::Store::open(Ok(output.0.join("settings.ron"))),
+        8 => keys.press(KeyCode::Escape),
+        16 => save_screen(&mut commands, &screen, output.0.join("pause.png"), false),
+        18 | 21 => keys.press(KeyCode::ArrowDown),
+        24 => keys.press(KeyCode::Enter),
+        28 => keys.press(KeyCode::ArrowLeft),
+        36 => save_screen(&mut commands, &screen, output.0.join("settings.png"), true),
+        _ => {}
+    }
+}
+
 pub(super) fn inventory(
     mut frame: Local<u32>,
     mut commands: Commands,

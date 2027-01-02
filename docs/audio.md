@@ -19,8 +19,10 @@ The files are under `resources/assets/sound/musics/`.
 | Lava | `lava.mp3` |
 | Dungeon | `dungeon.mp3` |
 
-The default initial delay is 5–15 seconds, followed by 60–180 seconds of
-silence between tracks. Music fades in over three seconds; layer changes fade
+The title requests `surface-home.mp3` through the music channel. Entering a
+world crossfades to the gameplay scheduler. For gameplay startup without a
+title transition, the default initial delay is 5–15 seconds, followed by
+60–180 seconds of silence between tracks. Music fades in over three seconds; layer changes fade
 out over at most four seconds. If decoding takes longer, a transition can
 include silence. Surface tracks alternate rather than immediately repeating.
 
@@ -51,15 +53,16 @@ a suitable supplied recording remain silent.
 
 ## Mixer and debugger
 
-The `Settings` resource in `src/audio.rs` is the integration point for future
-settings UI. Defaults are master 100%, music 65%, effects 80%, ambience 60%,
+The title and pause Settings screens persist master and music volume separately
+from world saves; see [player settings](settings.md). Defaults are master 100%, music 65%, effects 80%, ambience 60%,
 and interface 75%, with additional mix headroom. Volume and mute changes
 affect active playback. No audio settings are written to a world save.
 
 With `--features debug-tools`, **F10** opens Audio. It shows playback, asset
 states, decoded music size, active effects and recent events. It also provides
 track and sound audition, playback controls, automatic scheduling, mixer
-controls, spatial range, cave reverb and timing defaults. Manual music
+controls, spatial range, cave reverb and timing defaults. These edits remain
+runtime-only and do not rewrite player preferences. Manual music
 audition disables automatic scheduling. The displayed backend status confirms
 that Kira accepted playback, not that speakers are connected or audible.
 Backend availability is checked at startup; device disconnection afterward

@@ -72,6 +72,9 @@ macro_rules! bindings {
         const BINDINGS: &[(Action, KeyCode, GamepadButton)] = &[
             $((Action::$action, KeyCode::$key, GamepadButton::$button),)+
         ];
+        pub(super) fn known_prompt(tag: &str) -> bool {
+            matches!(tag, $(stringify!($action) |)+ "Move" | "Aim")
+        }
         pub(super) fn prompt(tag: &str) -> (&'static str, u32) {
             use GamepadButton::*;
             let (label, button) = match tag {
@@ -134,13 +137,15 @@ pub(super) enum Context {
     Craft,
     Storage,
     Pause,
+    Title,
 }
 
 impl Context {
     fn accepts(self, action: Action, gamepad: bool) -> bool {
         use Action::*;
-        if self == Self::Pause {
-            return matches!(action, Pause | Up | Down | Confirm | Cancel);
+        if matches!(self, Self::Pause | Self::Title) {
+            return matches!(action, Up | Down | Left | Right | Confirm | Cancel)
+                || self == Self::Pause && action == Pause;
         }
         match action {
             Pause => true,
@@ -196,6 +201,8 @@ pub(crate) struct Controls {
     pub(super) device: Device,
     pub(super) paused: bool,
     pub(super) context: Context,
+    menu_context: u8,
+    wait_for_world_neutral: bool,
     active: Option<Entity>,
     repeat: Repeat,
 }
@@ -270,12 +277,22 @@ const ARROWS: [KeyCode; 4] = [
 ];
 const DIRECTIONS: [IVec2; 4] = [IVec2::Y, IVec2::NEG_Y, IVec2::NEG_X, IVec2::X];
 
+#[allow(clippy::type_complexity)]
 pub(super) fn sample(
     keys: Res<ButtonInput<KeyCode>>,
     pads: Query<(Entity, &Gamepad, Option<&Name>)>,
     mut sticks: Local<HashMap<Entity, [Vec2; 2]>>,
-    game: Res<Game>,
-    (time, mut clock): (Res<Time<Real>>, ResMut<Time<Virtual>>),
+    (game, pause, app_state, menu): (
+        Res<Game>,
+        Option<Res<super::gameplay::pause::PauseMenu>>,
+        Option<Res<State<crate::lifecycle::AppState>>>,
+        Option<Res<super::gameplay::frontend::Menu>>,
+    ),
+    (time, mut clock, mut next): (
+        Res<Time<Real>>,
+        ResMut<Time<Virtual>>,
+        Option<ResMut<NextState<crate::lifecycle::AppState>>>,
+    ),
     (mut state, mut buttons): (ResMut<Controls>, ResMut<Buttons>),
     #[cfg(feature = "debug-tools")] egui: Res<bevy_egui::input::EguiWantsInput>,
 ) {
@@ -283,13 +300,32 @@ pub(super) fn sample(
     use GamepadButton as Pad;
     use KeyCode as Key;
     buttons.clear();
-    let context = if state.paused {
+    let context = if app_state.as_ref().is_some_and(|app| {
+        matches!(
+            app.get(),
+            crate::lifecycle::AppState::Title | crate::lifecycle::AppState::Loading
+        )
+    }) {
+        Context::Title
+    } else if state.paused {
         Context::Pause
     } else {
         game.context()
     };
-    let changed = state.context != context;
+    let menu_context = match context {
+        Context::Title => menu.as_ref().map_or(0, |menu| menu.input_context()),
+        Context::Pause => pause.as_ref().map_or(0, |pause| {
+            u8::from(pause.settings) + 2 * u8::from(pause.help) + 4 * u8::from(pause.error_visible)
+        }),
+        _ => 0,
+    };
+    let previous_context = state.context;
+    let changed = previous_context != context || state.menu_context != menu_context;
+    if context == Context::World && previous_context != Context::World {
+        state.wait_for_world_neutral = true;
+    }
     state.context = context;
+    state.menu_context = menu_context;
     let old = state.active;
     sticks.retain(|id, _| pads.contains(*id));
     let mut choice = None;
@@ -332,7 +368,13 @@ pub(super) fn sample(
     if changed || old != state.active {
         state.repeat = default();
         // Walking into a menu must not move the selection until the stick returns.
-        state.repeat.wait_for_center = changed && state.movement.length() >= 0.55;
+        state.repeat.wait_for_center = changed
+            && (state.movement.length() >= 0.55
+                || pad.as_ref().is_some_and(|(_, pad, _)| {
+                    [Pad::DPadUp, Pad::DPadDown, Pad::DPadLeft, Pad::DPadRight]
+                        .into_iter()
+                        .any(|button| pad.pressed(button))
+                }));
         buttons.release_all();
     }
     let pad = pad.map(|(_, p, _)| p);
@@ -349,9 +391,6 @@ pub(super) fn sample(
             f32::from(p.pressed(Pad::DPadRight)) - f32::from(p.pressed(Pad::DPadLeft)),
             f32::from(p.pressed(Pad::DPadUp)) - f32::from(p.pressed(Pad::DPadDown)),
         );
-        if dpad != Vec2::ZERO {
-            state.repeat.wait_for_center = false;
-        }
         state.repeat.step(
             if dpad == Vec2::ZERO {
                 p.left_stick()
@@ -405,7 +444,7 @@ pub(super) fn sample(
     }
     for (i, key) in SLOTS.into_iter().enumerate() {
         buttons.reset(Slot(i));
-        if pad.is_none() && keys.just_pressed(key) {
+        if context != Context::Title && pad.is_none() && keys.just_pressed(key) {
             buttons.press(Slot(i));
         }
     }
@@ -415,12 +454,24 @@ pub(super) fn sample(
             buttons.press(action);
         }
     }
-    if buttons.just_pressed(Pause) && (state.paused || (game.enabled && !clock.is_paused())) {
+    if buttons.just_pressed(Pause)
+        && !pause
+            .as_ref()
+            .is_some_and(|pause| pause.settings || pause.help || pause.error_visible)
+        && (state.paused || (game.enabled && !clock.is_paused()))
+    {
         state.paused = !state.paused;
         if state.paused {
             clock.pause();
         } else {
             clock.unpause();
+        }
+        if let Some(next) = &mut next {
+            next.set(if state.paused {
+                crate::lifecycle::AppState::Pause
+            } else {
+                crate::lifecycle::AppState::Gameplay
+            });
         }
         buttons.reset_all();
     }
@@ -439,6 +490,19 @@ pub(super) fn sample(
             .rev()
             .find_map(|(key, dir)| keys.pressed(key).then_some(dir))
             .unwrap_or_default();
+    }
+    if state.wait_for_world_neutral {
+        let sprint = pad.map_or_else(
+            || keys.pressed(Key::ShiftLeft),
+            |p| p.pressed(Pad::LeftTrigger2),
+        );
+        if state.movement == Vec2::ZERO && state.aim == IVec2::ZERO && !sprint {
+            state.wait_for_world_neutral = false;
+        } else {
+            state.movement = Vec2::ZERO;
+            state.aim = IVec2::ZERO;
+            buttons.reset(Sprint);
+        }
     }
 }
 
@@ -718,6 +782,151 @@ mod tests {
         assert!(!app.world().resource::<Time<Virtual>>().is_paused());
         app.update();
         assert!(!app.world().resource::<Buttons>().pressed(Action::Use));
+    }
+
+    #[test]
+    fn settings_cancel_does_not_resume_and_gamepad_can_adjust() {
+        let mut app = app();
+        let mut pause = super::super::gameplay::pause::PauseMenu::default();
+        pause.settings = true;
+        app.insert_resource(pause);
+        app.world_mut().resource_mut::<Controls>().paused = true;
+        app.world_mut().resource_mut::<Time<Virtual>>().pause();
+        app.add_systems(
+            PreUpdate,
+            (|mut keys: ResMut<ButtonInput<KeyCode>>, mut frame: Local<u8>| {
+                *frame += 1;
+                if *frame == 1 {
+                    keys.press(KeyCode::Escape);
+                }
+            })
+            .after(bevy::input::InputSystems),
+        );
+        app.update();
+        assert!(app.world().resource::<Controls>().paused);
+        assert!(app.world().resource::<Time<Virtual>>().is_paused());
+        assert!(
+            app.world()
+                .resource::<Buttons>()
+                .just_pressed(Action::Cancel)
+        );
+        let id = app.world_mut().spawn_empty().id();
+        connect(&mut app, id, None);
+        button(&mut app, id, Pad::DPadRight, 1.);
+        app.update();
+        assert_eq!(app.world().resource::<Controls>().device, Device::Xbox);
+        assert!(
+            app.world()
+                .resource::<Buttons>()
+                .just_pressed(Action::Right)
+        );
+        assert!(app.world().resource::<Controls>().paused);
+    }
+
+    #[test]
+    fn held_dpad_does_not_repeat_into_nested_pause_menu() {
+        let mut app = app();
+        app.init_resource::<super::super::gameplay::pause::PauseMenu>();
+        app.world_mut().resource_mut::<Controls>().paused = true;
+        let id = app.world_mut().spawn_empty().id();
+        connect(&mut app, id, None);
+        button(&mut app, id, Pad::DPadDown, 1.);
+        app.update();
+        assert!(app.world().resource::<Buttons>().just_pressed(Action::Down));
+        app.world_mut()
+            .resource_mut::<super::super::gameplay::pause::PauseMenu>()
+            .settings = true;
+        app.update();
+        assert!(!app.world().resource::<Buttons>().just_pressed(Action::Down));
+        app.world_mut()
+            .resource_mut::<Time<Real>>()
+            .advance_by(std::time::Duration::from_secs(1));
+        app.update();
+        assert!(!app.world().resource::<Buttons>().just_pressed(Action::Down));
+        button(&mut app, id, Pad::DPadDown, 0.);
+        app.update();
+        button(&mut app, id, Pad::DPadDown, 1.);
+        app.update();
+        assert!(app.world().resource::<Buttons>().just_pressed(Action::Down));
+    }
+
+    #[test]
+    fn numeric_slots_remain_available_in_inventory() {
+        let mut app = app();
+        app.world_mut().resource_mut::<Game>().bag.open = true;
+        app.add_systems(
+            PreUpdate,
+            (|mut keys: ResMut<ButtonInput<KeyCode>>, mut frame: Local<u8>| {
+                *frame += 1;
+                if *frame == 1 {
+                    keys.press(KeyCode::Digit3);
+                }
+            })
+            .after(bevy::input::InputSystems),
+        );
+        app.update();
+        assert!(
+            app.world()
+                .resource::<Buttons>()
+                .just_pressed(Action::Slot(2))
+        );
+    }
+
+    #[test]
+    fn title_context_never_emits_gameplay_actions() {
+        let mut app = app();
+        app.insert_resource(State::new(crate::lifecycle::AppState::Title));
+        app.add_systems(
+            PreUpdate,
+            (|mut keys: ResMut<ButtonInput<KeyCode>>, mut frame: Local<u8>| {
+                *frame += 1;
+                if *frame == 1 {
+                    keys.press(KeyCode::Space);
+                    keys.press(KeyCode::Digit1);
+                    keys.press(KeyCode::Escape);
+                }
+            })
+            .after(bevy::input::InputSystems),
+        );
+        app.update();
+        let buttons = app.world().resource::<Buttons>();
+        assert!(!buttons.pressed(Action::Use));
+        assert!(!buttons.pressed(Action::Slot(0)));
+        assert!(buttons.just_pressed(Action::Cancel));
+        assert!(!app.world().resource::<Controls>().paused);
+    }
+
+    #[test]
+    fn held_movement_and_sprint_wait_for_neutral_after_menu() {
+        let mut app = app();
+        app.insert_resource(State::new(crate::lifecycle::AppState::Title));
+        app.add_systems(
+            PreUpdate,
+            (|mut keys: ResMut<ButtonInput<KeyCode>>, mut frame: Local<u8>| {
+                *frame += 1;
+                match *frame {
+                    1 | 4 => {
+                        keys.press(KeyCode::KeyW);
+                        keys.press(KeyCode::ShiftLeft);
+                    }
+                    3 => {
+                        keys.release(KeyCode::KeyW);
+                        keys.release(KeyCode::ShiftLeft);
+                    }
+                    _ => {}
+                }
+            })
+            .after(bevy::input::InputSystems),
+        );
+        app.update();
+        app.insert_resource(State::new(crate::lifecycle::AppState::Gameplay));
+        app.update();
+        assert_eq!(app.world().resource::<Controls>().movement, Vec2::ZERO);
+        assert!(!app.world().resource::<Buttons>().pressed(Action::Sprint));
+        app.update();
+        app.update();
+        assert_eq!(app.world().resource::<Controls>().movement, Vec2::Y);
+        assert!(app.world().resource::<Buttons>().pressed(Action::Sprint));
     }
 
     #[test]

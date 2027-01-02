@@ -1,5 +1,7 @@
 # Benchmarks
 
+- [Application menus](menu/README.md): lifecycle replay, native captures, loading and resource observations.
+
 - [Audio](audio/audio.md): native playback capture, soundtrack memory and limitations.
 
 - [Survival progression](progression/README.md): empty start, six layers, Sky encounter, retry and combat footage.

@@ -499,7 +499,7 @@ pub(crate) fn load_from_paths(paths: &SavePaths) -> Result<Option<LoadedSave>, S
     }
 }
 
-fn write_synced(path: &Path, bytes: &[u8]) -> Result<(), SaveError> {
+pub(crate) fn write_synced(path: &Path, bytes: &[u8]) -> Result<(), SaveError> {
     let result = (|| -> io::Result<()> {
         let mut file = OpenOptions::new()
             .create(true)
@@ -516,12 +516,12 @@ fn write_synced(path: &Path, bytes: &[u8]) -> Result<(), SaveError> {
 }
 
 #[cfg(unix)]
-fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
 }
 
 #[cfg(windows)]
-fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -546,7 +546,7 @@ fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
     match fs::metadata(to) {
         Ok(_) => Err(io::Error::new(
             io::ErrorKind::Unsupported,
@@ -557,7 +557,7 @@ fn replace_file(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
-fn sync_dir_best_effort(dir: &Path) {
+pub(crate) fn sync_dir_best_effort(dir: &Path) {
     #[cfg(unix)]
     if let Ok(handle) = File::open(dir) {
         let _ = handle.sync_all();

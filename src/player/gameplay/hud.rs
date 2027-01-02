@@ -10,14 +10,14 @@ use bevy::{
 use image::{Rgba, RgbaImage, imageops};
 use input::Device;
 
-const INK: Rgba<u8> = Rgba([14, 21, 35, 240]);
-const EDGE: Rgba<u8> = Rgba([89, 114, 142, 255]);
-const SLOT: Rgba<u8> = Rgba([36, 55, 80, 255]);
-const GOLD: Rgba<u8> = Rgba([255, 206, 106, 255]);
-const TEXT: Rgba<u8> = Rgba([247, 250, 244, 255]);
-const DIM: Rgba<u8> = Rgba([173, 201, 220, 255]);
-const RED: Rgba<u8> = Rgba([255, 105, 92, 255]);
-const GREEN: Rgba<u8> = Rgba([126, 229, 163, 255]);
+pub(super) const INK: Rgba<u8> = Rgba([14, 21, 35, 240]);
+pub(super) const EDGE: Rgba<u8> = Rgba([89, 114, 142, 255]);
+pub(super) const SLOT: Rgba<u8> = Rgba([36, 55, 80, 255]);
+pub(super) const GOLD: Rgba<u8> = Rgba([255, 206, 106, 255]);
+pub(super) const TEXT: Rgba<u8> = Rgba([247, 250, 244, 255]);
+pub(super) const DIM: Rgba<u8> = Rgba([173, 201, 220, 255]);
+pub(super) const RED: Rgba<u8> = Rgba([255, 105, 92, 255]);
+pub(super) const GREEN: Rgba<u8> = Rgba([126, 229, 163, 255]);
 const GLYPHS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,!?'\"-+=/\\%()<>:";
 
 #[derive(Resource)]
@@ -28,12 +28,12 @@ pub(super) struct Art {
     floating: Handle<Image>,
     keys: RgbaImage,
     pad: RgbaImage,
-    device: Device,
+    pub(super) device: Device,
     icons: Vec<RgbaImage>,
     sprites: Vec<Handle<Image>>,
 }
 
-fn texture(pixels: RgbaImage) -> Image {
+pub(super) fn texture(pixels: RgbaImage) -> Image {
     let mut result = Image::new(
         Extent3d {
             width: pixels.width(),
@@ -49,7 +49,7 @@ fn texture(pixels: RgbaImage) -> Image {
     result
 }
 
-fn decode(bytes: &[u8]) -> RgbaImage {
+pub(super) fn decode(bytes: &[u8]) -> RgbaImage {
     image::load_from_memory(bytes)
         .expect("embedded pixel art")
         .into_rgba8()
@@ -89,6 +89,23 @@ impl Art {
         blit(out, &self.hud, (0, 0), (0, 32, 88, 8));
         let width = (84 * u32::from(hp)).div_ceil(u32::from(bosses::HEALTH));
         blit(out, &self.hud, (2, 0), (2, 40, width, 8));
+    }
+
+    pub(super) fn loading_bar(
+        &self,
+        out: &mut RgbaImage,
+        x: u32,
+        y: u32,
+        done: usize,
+        total: usize,
+    ) {
+        blit(out, &self.hud, (x, y), (0, 32, 88, 8));
+        let width = done
+            .min(total)
+            .saturating_mul(84)
+            .checked_div(total)
+            .unwrap_or(0) as u32;
+        blit(out, &self.hud, (x + 2, y), (2, 40, width, 8));
     }
 
     fn menu(&self, out: &mut RgbaImage, view: &View) {
@@ -287,14 +304,96 @@ impl Art {
     }
 
     fn pause(&self, out: &mut RgbaImage, view: &View) {
-        panel(out, 0, 0, 344, 204);
-        fill(out, 2, 1, 340, 202, Rgba([14, 21, 35, 252]));
+        let height = out.height();
+        let width = out.width();
+        panel(out, 0, 0, width, height);
+        fill(out, 2, 1, width - 4, height - 2, Rgba([14, 21, 35, 252]));
+        if view.pause.error_visible {
+            self.text(out, 12, 10, "ERROR", RED);
+            fill(out, 10, 23, width - 20, 1, EDGE);
+            let lines = wrap_text(&view.pause.feedback, 40, usize::MAX);
+            let count = lines.len().div_ceil(7).max(1);
+            let page = view.pause.error_page.min(count - 1);
+            for (i, line) in lines.iter().skip(page * 7).take(7).enumerate() {
+                self.text(out, 12, 31 + i as u32 * 14, line, TEXT);
+            }
+            if count > 1 {
+                self.text(
+                    out,
+                    12,
+                    height - 18,
+                    "[Left] [Right] PAGE  [Cancel] BACK",
+                    DIM,
+                );
+                let counter = format!("{}/{}", page + 1, count);
+                self.text(
+                    out,
+                    width - 12 - counter.len() as u32 * 8,
+                    height - 18,
+                    &counter,
+                    GOLD,
+                );
+            } else {
+                self.text(out, 12, height - 18, "[Cancel] BACK", DIM);
+            }
+            return;
+        }
+        if view.pause.help {
+            let pages = super::text::pages(super::text::HELP, self.device, 320, 11);
+            let page = view.pause.help_page.min(pages.len() - 1);
+            super::text::draw(self, out, &pages[page], 12, 12);
+            self.text(out, 12, 207, "[Left] [Right] PAGE  [Cancel] BACK", DIM);
+            self.text(
+                out,
+                294,
+                207,
+                &format!("{}/{}", page + 1, pages.len()),
+                GOLD,
+            );
+            return;
+        }
+        if view.pause.settings {
+            self.text(out, 12, 9, "SETTINGS", GOLD);
+            fill(out, 10, 23, 260, 1, EDGE);
+            let labels = [
+                format!("MASTER  {:3}%", (view.pause.master * 100.).round() as u32),
+                format!("MUSIC   {:3}%", (view.pause.music * 100.).round() as u32),
+                "RESTORE DEFAULTS".to_owned(),
+            ];
+            for (i, label) in labels.iter().enumerate() {
+                let y = 32 + i as u32 * 16;
+                let active = i == view.pause.settings_selected;
+                if active {
+                    fill(out, 9, y - 3, 200, 14, SLOT);
+                    fill(out, 9, y - 3, 2, 14, GOLD);
+                }
+                self.text(out, 20, y, label, if active { GOLD } else { TEXT });
+            }
+            let message = &view.pause.feedback;
+            for (i, line) in wrap_text(message, 32, 3).iter().enumerate() {
+                self.text(
+                    out,
+                    12,
+                    84 + i as u32 * 12,
+                    line,
+                    if view.pause.ok { GREEN } else { RED },
+                );
+            }
+            self.text(
+                out,
+                12,
+                height - 18,
+                "[Left] [Right] CHANGE   [Cancel] BACK",
+                DIM,
+            );
+            return;
+        }
         self.text(out, 12, 9, "PAUSED", GOLD);
-        fill(out, 10, 23, 324, 1, EDGE);
+        fill(out, 10, 23, 260, 1, EDGE);
         for (i, label) in super::pause::LABELS.iter().enumerate() {
-            let y = 34 + i as u32 * 20;
+            let y = 32 + i as u32 * 16;
             let active = i == view.pause.selected;
-            let disabled = view.pause.error.is_some() && (i == 1 || i == 2);
+            let disabled = view.pause.error.is_some() && (i == 1 || i == 4);
             if active {
                 fill(out, 9, y - 3, 160, 14, SLOT);
                 fill(out, 9, y - 3, 2, 14, GOLD);
@@ -308,23 +407,24 @@ impl Art {
             };
             self.text(out, 20, y, label, tint);
         }
-        fill(out, 10, 114, 324, 1, EDGE);
-        if view.pause.confirm_new {
-            self.text(out, 12, 124, "CONFIRM NEW WORLD?", GOLD);
-            self.text(out, 12, 138, "OLD SAVES WILL BE ARCHIVED", DIM);
-        } else if !view.pause.feedback.is_empty() {
-            let tint = if view.pause.ok { GREEN } else { RED };
-            for (i, line) in wrap_text(&view.pause.feedback, 40, 3).iter().enumerate() {
-                self.text(out, 12, 124 + i as u32 * 12, line, tint);
-            }
-        } else if let Some(error) = &view.pause.error {
-            self.text(out, 12, 124, "SAVE LOAD FAILED", RED);
-            for (i, line) in wrap_text(error, 40, 2).iter().enumerate() {
-                self.text(out, 12, 138 + i as u32 * 12, line, DIM);
-            }
+        if !view.pause.feedback.is_empty() || view.pause.error.is_some() {
+            fill(out, 10, 110, 260, 1, EDGE);
         }
-        self.text(out, 12, 168, "[Up] [Down] SELECT", DIM);
-        self.text(out, 12, 184, "[Confirm] SELECT   [Cancel] RESUME", TEXT);
+        if !view.pause.feedback.is_empty() {
+            let tint = if view.pause.ok { GREEN } else { RED };
+            for (i, line) in wrap_text(&view.pause.feedback, 32, 3).iter().enumerate() {
+                self.text(out, 12, 119 + i as u32 * 12, line, tint);
+            }
+        } else if view.pause.error.is_some() {
+            self.text(out, 12, 119, "SAVING DISABLED", RED);
+        }
+        self.text(
+            out,
+            12,
+            height - 18,
+            "[Confirm] SELECT   [Cancel] RESUME",
+            TEXT,
+        );
     }
 
     pub(super) fn sprite(&self, item: Item) -> Sprite {
@@ -342,7 +442,11 @@ impl Art {
     }
 
     // Measurement and drawing use the same advances. Only changed panels run this.
-    fn layout(&self, mut text: &str, mut emit: impl FnMut(u32, &str, Option<u32>)) -> u32 {
+    pub(super) fn layout(
+        &self,
+        mut text: &str,
+        mut emit: impl FnMut(u32, &str, Option<u32>),
+    ) -> u32 {
         let mut x = 0;
         while let Some((before, rest)) = text.split_once('[') {
             emit(x, before, None);
@@ -362,7 +466,7 @@ impl Art {
         x + text.len() as u32 * 8
     }
 
-    fn text(&self, out: &mut RgbaImage, x: u32, y: u32, text: &str, tint: Rgba<u8>) {
+    pub(super) fn text(&self, out: &mut RgbaImage, x: u32, y: u32, text: &str, tint: Rgba<u8>) {
         self.layout(text, |offset, letters, glyph| {
             if let Some(column) = glyph {
                 let row = u32::from(self.device == Device::PlayStation);
@@ -565,7 +669,7 @@ fn description(held: Option<Stack>, device: Device) -> String {
     )
 }
 
-fn fill(out: &mut RgbaImage, x: u32, y: u32, w: u32, h: u32, color: Rgba<u8>) {
+pub(super) fn fill(out: &mut RgbaImage, x: u32, y: u32, w: u32, h: u32, color: Rgba<u8>) {
     for j in y..y + h {
         for i in x..x + w {
             out.put_pixel(i, j, color);
@@ -587,13 +691,13 @@ fn blit(
     );
 }
 
-fn panel(out: &mut RgbaImage, x: u32, y: u32, w: u32, h: u32) {
+pub(super) fn panel(out: &mut RgbaImage, x: u32, y: u32, w: u32, h: u32) {
     fill(out, x + 2, y, w - 4, h, INK);
     fill(out, x, y + 2, w, h - 4, INK);
     fill(out, x + 2, y, w - 4, 1, EDGE);
 }
 
-fn safe_text(text: &str) -> String {
+pub(super) fn safe_text(text: &str) -> String {
     text.chars()
         .map(|c| {
             let c = c.to_ascii_uppercase();
@@ -608,7 +712,7 @@ fn safe_text(text: &str) -> String {
         .collect()
 }
 
-fn wrap_text(text: &str, width: usize, max_lines: usize) -> Vec<String> {
+pub(super) fn wrap_text(text: &str, width: usize, max_lines: usize) -> Vec<String> {
     let text = safe_text(text);
     let mut lines = Vec::new();
     let mut line = String::new();
@@ -785,7 +889,7 @@ impl Panel {
             Self::Pack => (268, 216),
             Self::Message => (352, 17),
             Self::Menu => (344, 228),
-            Self::Pause => (344, 204),
+            Self::Pause => (280, 176),
         }
     }
 }
@@ -896,7 +1000,14 @@ struct PauseView {
     feedback: String,
     ok: bool,
     error: Option<String>,
-    confirm_new: bool,
+    settings: bool,
+    help: bool,
+    help_page: usize,
+    error_visible: bool,
+    error_page: usize,
+    settings_selected: usize,
+    master: f32,
+    music: f32,
 }
 
 #[derive(PartialEq)]
@@ -943,6 +1054,7 @@ pub(super) fn draw(
     (player, stream): (Single<&Player>, Res<Stream>),
     (mut art, controls): (ResMut<Art>, Res<Controls>),
     pause_menu: Res<super::pause::PauseMenu>,
+    settings: Res<crate::settings::Store>,
     grid: crate::rendering::presentation::Grid,
     mut last: Local<Option<View>>,
     mut images: ResMut<Assets<Image>>,
@@ -988,7 +1100,14 @@ pub(super) fn draw(
             },
             ok: pause_menu.ok,
             error: pause_menu.load_error.clone(),
-            confirm_new: pause_menu.confirm_new,
+            settings: pause_menu.settings,
+            help: pause_menu.help,
+            help_page: pause_menu.help_page,
+            error_visible: pause_menu.error_visible,
+            error_page: pause_menu.error_page,
+            settings_selected: pause_menu.settings_selected,
+            master: settings.preferences.master,
+            music: settings.preferences.music,
         },
         armor: game.armor,
         menu: game.menu,
@@ -1051,7 +1170,32 @@ pub(super) fn draw(
         }) {
             continue;
         }
-        let (w, h) = kind.size();
+        let (w, h) = if matches!(kind, Panel::Pause) && view.pause.error_visible {
+            let lines = wrap_text(&view.pause.feedback, 40, usize::MAX);
+            let count = lines.len().div_ceil(7).max(1);
+            let page = view.pause.error_page.min(count - 1);
+            let visible = lines.len().saturating_sub(page * 7).clamp(1, 7);
+            (344, 52 + visible as u32 * 14)
+        } else if matches!(kind, Panel::Pause) && view.pause.help {
+            (344, 228)
+        } else if matches!(kind, Panel::Pause) {
+            let notice = if view.pause.settings {
+                !view.pause.feedback.is_empty()
+            } else {
+                !view.pause.feedback.is_empty() || view.pause.error.is_some()
+            };
+            (
+                280,
+                match (view.pause.settings, notice) {
+                    (true, true) => 156,
+                    (true, false) => 112,
+                    (false, true) => 176,
+                    (false, false) => 132,
+                },
+            )
+        } else {
+            kind.size()
+        };
         let visible = if controls.paused {
             matches!(kind, Panel::Pause)
         } else {
@@ -1240,7 +1384,15 @@ pub(super) fn draw(
                 }
             }
         }
-        images.get_mut(&image.image).unwrap().data = Some(out.into_raw());
+        let mut image = images.get_mut(&image.image).unwrap();
+        if image.width() != w || image.height() != h {
+            image.resize(Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            });
+        }
+        image.data = Some(out.into_raw());
     }
     *last = Some(view);
 }

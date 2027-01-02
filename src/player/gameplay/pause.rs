@@ -1,14 +1,16 @@
 //! Pause menu, manual save and startup restore.
 use super::*;
+#[cfg(any(test, feature = "debug-tools"))]
+use crate::rendering::TerrainCamera;
 use crate::{
     lighting::{Clouds, Weather, WorldClock},
-    rendering::TerrainCamera,
     save::{self, SaveError, SaveStore},
     streaming::{Stream, WorldConfig},
 };
 
-pub(super) const OPTIONS: usize = 4;
-pub(super) const LABELS: [&str; OPTIONS] = ["RESUME", "SAVE", "SAVE AND QUIT", "NEW WORLD"];
+pub(super) const OPTIONS: usize = 5;
+pub(super) const LABELS: [&str; OPTIONS] =
+    ["RESUME", "SAVE", "SETTINGS", "HOW TO PLAY", "SAVE AND EXIT"];
 
 #[derive(Resource)]
 pub(crate) struct PauseMenu {
@@ -16,8 +18,13 @@ pub(crate) struct PauseMenu {
     pub(super) feedback: String,
     pub(super) ok: bool,
     pub(super) feedback_time: f32,
+    pub(crate) error_visible: bool,
+    pub(super) error_page: usize,
     pub(super) load_error: Option<String>,
-    pub(super) confirm_new: bool,
+    pub(crate) settings: bool,
+    pub(crate) help: bool,
+    pub(super) help_page: usize,
+    pub(super) settings_selected: usize,
     was_paused: bool,
 }
 
@@ -28,34 +35,45 @@ impl Default for PauseMenu {
             feedback: String::new(),
             ok: false,
             feedback_time: 0.,
+            error_visible: false,
+            error_page: 0,
             load_error: None,
-            confirm_new: false,
+            settings: false,
+            help: false,
+            help_page: 0,
+            settings_selected: 0,
             was_paused: false,
         }
     }
 }
 
 impl PauseMenu {
-    fn feedback(&mut self, ok: bool, message: impl Into<String>, seconds: f32) {
+    pub(super) fn feedback(&mut self, ok: bool, message: impl Into<String>, seconds: f32) {
         self.ok = ok;
         self.feedback = message.into();
-        self.feedback_time = seconds;
+        self.feedback_time = if ok { seconds } else { f32::INFINITY };
+        self.error_visible = !ok;
+        self.error_page = 0;
     }
 }
 
+#[cfg(feature = "debug-tools")]
 fn lock_error(
     error: impl ToString,
     pause: &mut PauseMenu,
     controls: &mut input::Controls,
     time: &mut Time<Virtual>,
 ) {
-    pause.load_error = Some(error.to_string());
+    let error = error.to_string();
+    pause.load_error = Some(error.clone());
+    pause.feedback(false, format!("LOAD FAILED: {error}"), 0.);
     pause.selected = 0;
     controls.paused = true;
     time.pause();
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg(feature = "debug-tools")]
 pub(crate) fn startup_load(
     mut commands: Commands,
     store: Res<SaveStore>,
@@ -70,6 +88,7 @@ pub(crate) fn startup_load(
     mut controls: ResMut<input::Controls>,
     mut time: ResMut<Time<Virtual>>,
     mut pause: ResMut<PauseMenu>,
+    mut next: ResMut<NextState<crate::lifecycle::AppState>>,
 ) {
     let loaded = match store.paths() {
         Ok(paths) => save::load_from_paths(paths),
@@ -92,32 +111,40 @@ pub(crate) fn startup_load(
             );
             if let Err(error) = result {
                 lock_error(error, &mut pause, &mut controls, &mut time);
+                next.set(crate::lifecycle::AppState::Pause);
             } else if loaded.from_backup {
                 pause.feedback(true, "LOADED BACKUP SAVE", 4.);
             }
         }
-        Err(error) => lock_error(error, &mut pause, &mut controls, &mut time),
+        Err(error) => {
+            lock_error(error, &mut pause, &mut controls, &mut time);
+            next.set(crate::lifecycle::AppState::Pause);
+        }
     }
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn handle(
     keys: Res<input::Buttons>,
-    mut controls: ResMut<input::Controls>,
-    mut time: ResMut<Time<Virtual>>,
-    real: Res<Time<Real>>,
+    (mut controls, mut time, real): (
+        ResMut<input::Controls>,
+        ResMut<Time<Virtual>>,
+        Res<Time<Real>>,
+    ),
     mut pause: ResMut<PauseMenu>,
     store: Res<SaveStore>,
-    mut commands: Commands,
-    mut config: ResMut<WorldConfig>,
-    mut stream: ResMut<Stream>,
-    mut player: Single<&mut Player>,
+    config: Res<WorldConfig>,
+    stream: Res<Stream>,
+    player: Single<&Player>,
     mut game: ResMut<Game>,
-    mut clock: ResMut<WorldClock>,
-    mut weather: ResMut<Weather>,
-    mut clouds: ResMut<Clouds>,
-    mut camera: Single<&mut Transform, With<TerrainCamera>>,
-    mut exit: MessageWriter<AppExit>,
+    clock: Res<WorldClock>,
+    weather: Res<Weather>,
+    clouds: Res<Clouds>,
+    mut next: ResMut<NextState<crate::lifecycle::AppState>>,
+    (mut settings, mut audio_settings): (
+        ResMut<crate::settings::Store>,
+        ResMut<crate::audio::Settings>,
+    ),
 ) {
     if pause.feedback_time > 0. {
         pause.feedback_time = (pause.feedback_time - real.delta_secs()).max(0.);
@@ -127,29 +154,90 @@ pub(super) fn handle(
     }
     if controls.paused && !pause.was_paused {
         pause.selected = 0;
-        pause.confirm_new = false;
     }
     pause.was_paused = controls.paused;
     if !controls.paused {
         return;
     }
+    if pause.error_visible {
+        let pages = super::hud::wrap_text(&pause.feedback, 40, usize::MAX)
+            .len()
+            .div_ceil(7)
+            .max(1);
+        let change = i32::from(keys.just_pressed(input::Action::Right))
+            - i32::from(keys.just_pressed(input::Action::Left));
+        pause.error_page = (pause.error_page as i32 + change).clamp(0, pages as i32 - 1) as usize;
+        if keys.just_pressed(input::Action::Confirm) || keys.just_pressed(input::Action::Cancel) {
+            pause.error_visible = false;
+            pause.feedback.clear();
+            pause.feedback_time = 0.;
+        }
+        return;
+    }
+    if pause.help {
+        if keys.just_pressed(input::Action::Cancel) {
+            pause.help = false;
+            return;
+        }
+        let change = i32::from(
+            keys.just_pressed(input::Action::Right) || keys.just_pressed(input::Action::Down),
+        ) - i32::from(
+            keys.just_pressed(input::Action::Left) || keys.just_pressed(input::Action::Up),
+        );
+        if change != 0 {
+            let count = super::text::pages(super::text::HELP, controls.device, 320, 11).len();
+            pause.help_page = (pause.help_page as i32 + change).clamp(0, count as i32 - 1) as usize;
+            game.sound(crate::audio::Sound::Select, None);
+        }
+        return;
+    }
+    if pause.settings {
+        if keys.just_pressed(input::Action::Cancel) {
+            pause.settings = false;
+            pause.feedback.clear();
+            pause.feedback_time = 0.;
+            return;
+        }
+        if keys.just_pressed(input::Action::Up) {
+            pause.settings_selected = (pause.settings_selected + 2) % 3;
+            game.sound(crate::audio::Sound::Select, None);
+        }
+        if keys.just_pressed(input::Action::Down) {
+            pause.settings_selected = (pause.settings_selected + 1) % 3;
+            game.sound(crate::audio::Sound::Select, None);
+        }
+        let direction = i32::from(keys.just_pressed(input::Action::Right))
+            - i32::from(keys.just_pressed(input::Action::Left));
+        let restore = pause.settings_selected == 2 && keys.just_pressed(input::Action::Confirm);
+        if direction != 0 && pause.settings_selected < 2 || restore {
+            match crate::settings::change_audio(
+                &mut settings,
+                &mut audio_settings,
+                pause.settings_selected,
+                direction,
+                restore,
+            ) {
+                Ok(()) => {
+                    pause.feedback(true, "SETTINGS SAVED", 2.);
+                    game.sound(crate::audio::Sound::Confirm, None);
+                }
+                Err(error) => pause.feedback(false, format!("SETTINGS FAILED: {error}"), 8.),
+            }
+        }
+        return;
+    }
     if keys.just_pressed(input::Action::Up) {
         pause.selected = (pause.selected + OPTIONS - 1) % OPTIONS;
-        pause.confirm_new = false;
         game.sound(crate::audio::Sound::Select, None);
     }
     if keys.just_pressed(input::Action::Down) {
         pause.selected = (pause.selected + 1) % OPTIONS;
-        pause.confirm_new = false;
         game.sound(crate::audio::Sound::Select, None);
     }
     if keys.just_pressed(input::Action::Cancel) {
-        if pause.confirm_new {
-            pause.confirm_new = false;
-            return;
-        }
         controls.paused = false;
         time.unpause();
+        next.set(crate::lifecycle::AppState::Gameplay);
         return;
     }
     if !keys.just_pressed(input::Action::Confirm) {
@@ -160,8 +248,9 @@ pub(super) fn handle(
         0 => {
             controls.paused = false;
             time.unpause();
+            next.set(crate::lifecycle::AppState::Gameplay);
         }
-        1 | 2 => {
+        1 | 4 => {
             let save = if pause.load_error.is_some() {
                 Err(SaveError::Invalid(
                     "saving is disabled after a failed startup load".into(),
@@ -174,51 +263,23 @@ pub(super) fn handle(
                     .and_then(|paths| save::save_to_paths(paths, &data))
             };
             match save {
-                Ok(()) if pause.selected == 2 => {
-                    exit.write(AppExit::Success);
-                }
+                Ok(()) if pause.selected == 4 => next.set(crate::lifecycle::AppState::Title),
                 Ok(()) => pause.feedback(true, "SAVED", 2.),
                 Err(error) => pause.feedback(false, format!("SAVE FAILED: {error}"), 4.),
             }
         }
+        2 => {
+            pause.settings = true;
+            pause.settings_selected = 0;
+            pause.feedback.clear();
+            pause.feedback_time = 0.;
+            if let Some(error) = &settings.error {
+                pause.feedback(false, format!("SETTINGS FAILED: {error}"), 0.);
+            }
+        }
         3 => {
-            if !pause.confirm_new {
-                pause.confirm_new = true;
-                return;
-            }
-            pause.confirm_new = false;
-            let result = store.paths().and_then(save::archive_world).and_then(|()| {
-                let data = save::snapshot(
-                    &Game::default(),
-                    &Player::default(),
-                    &Stream::default(),
-                    &WorldConfig::default(),
-                    &WorldClock::default(),
-                    &Weather::default(),
-                    &Clouds::default(),
-                );
-                save::apply_save(
-                    &data,
-                    &mut commands,
-                    &mut config,
-                    &mut stream,
-                    &mut player,
-                    &mut game,
-                    &mut clock,
-                    &mut weather,
-                    &mut clouds,
-                    &mut camera,
-                )
-            });
-            match result {
-                Ok(()) => {
-                    pause.load_error = None;
-                    pause.feedback(true, "NEW WORLD - OLD SAVE ARCHIVED", 4.);
-                    controls.paused = false;
-                    time.unpause();
-                }
-                Err(error) => pause.feedback(false, format!("NEW WORLD FAILED: {error}"), 8.),
-            }
+            pause.help = true;
+            pause.help_page = 0;
         }
         _ => unreachable!(),
     }
@@ -234,6 +295,7 @@ mod tests {
             .init_resource::<input::Controls>()
             .init_resource::<input::Buttons>()
             .init_resource::<PauseMenu>()
+            .init_resource::<NextState<crate::lifecycle::AppState>>()
             .init_resource::<Time<Real>>()
             .init_resource::<Time<Virtual>>()
             .init_resource::<WorldConfig>()
@@ -242,6 +304,10 @@ mod tests {
             .init_resource::<WorldClock>()
             .init_resource::<Weather>()
             .init_resource::<Clouds>()
+            .insert_resource(crate::settings::Store::open(Err(
+                "test directory unavailable".into(),
+            )))
+            .init_resource::<crate::audio::Settings>()
             .insert_resource(SaveStore(Err("test directory unavailable".into())))
             .add_systems(Update, handle);
         app.world_mut().spawn(Player::default());
@@ -254,7 +320,7 @@ mod tests {
     #[test]
     fn failed_save_and_quit_keeps_session_running() {
         let mut app = app();
-        app.world_mut().resource_mut::<PauseMenu>().selected = 2;
+        app.world_mut().resource_mut::<PauseMenu>().selected = 4;
         app.world_mut()
             .resource_mut::<input::Buttons>()
             .press(input::Action::Confirm);
@@ -270,7 +336,7 @@ mod tests {
         let mut app = app();
         {
             let mut pause = app.world_mut().resource_mut::<PauseMenu>();
-            pause.selected = 2;
+            pause.selected = 4;
             pause.load_error = Some("corrupt".into());
         }
         app.world_mut()
@@ -287,27 +353,103 @@ mod tests {
     }
 
     #[test]
-    fn new_world_requires_confirmation_and_failure_preserves_session() {
+    fn successful_save_and_exit_requests_title_without_quitting() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let root =
+            std::env::var_os("TMPDIR").map_or_else(std::env::temp_dir, std::path::PathBuf::from);
+        let dir = root.join(format!(
+            "minicraft-pause-save-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let paths = save::SavePaths::in_dir(dir.join("saves"));
         let mut app = app();
-        app.world_mut().resource_mut::<PauseMenu>().selected = 3;
+        app.insert_resource(SaveStore(Ok(paths.clone())));
+        app.world_mut().resource_mut::<PauseMenu>().selected = 4;
         app.world_mut()
             .resource_mut::<input::Buttons>()
             .press(input::Action::Confirm);
         app.update();
-        assert!(app.world().resource::<PauseMenu>().confirm_new);
+        assert!(matches!(
+            app.world()
+                .resource::<NextState<crate::lifecycle::AppState>>(),
+            NextState::Pending(crate::lifecycle::AppState::Title)
+        ));
+        assert!(app.world().resource::<input::Controls>().paused);
+        assert!(save::load_from_paths(&paths).unwrap().is_some());
+        assert!(app.world().resource::<Messages<AppExit>>().is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn settings_back_preserves_pause_and_failed_write_preserves_mixer() {
+        let mut app = app();
+        app.world_mut().resource_mut::<PauseMenu>().selected = 2;
+        app.world_mut()
+            .resource_mut::<input::Buttons>()
+            .press(input::Action::Confirm);
+        app.update();
+        assert!(app.world().resource::<PauseMenu>().settings);
+        assert!(app.world().resource::<PauseMenu>().error_visible);
         {
             let mut keys = app.world_mut().resource_mut::<input::Buttons>();
             keys.reset_all();
-            keys.press(input::Action::Confirm);
+            keys.press(input::Action::Cancel);
+        }
+        app.update();
+        assert!(!app.world().resource::<PauseMenu>().error_visible);
+        {
+            let mut keys = app.world_mut().resource_mut::<input::Buttons>();
+            keys.reset_all();
+            keys.press(input::Action::Left);
         }
         app.update();
         assert!(
             app.world()
                 .resource::<PauseMenu>()
                 .feedback
-                .starts_with("NEW WORLD FAILED")
+                .starts_with("SETTINGS FAILED")
         );
+        assert_eq!(app.world().resource::<crate::audio::Settings>().master, 1.);
+        {
+            let mut keys = app.world_mut().resource_mut::<input::Buttons>();
+            keys.reset_all();
+            keys.press(input::Action::Cancel);
+        }
+        app.update();
+        assert!(app.world().resource::<PauseMenu>().settings);
+        assert!(!app.world().resource::<PauseMenu>().error_visible);
+        {
+            let mut keys = app.world_mut().resource_mut::<input::Buttons>();
+            keys.reset_all();
+            keys.press(input::Action::Cancel);
+        }
+        app.update();
+        let pause = app.world().resource::<PauseMenu>();
+        assert!(!pause.settings);
+        assert_eq!(pause.selected, 2);
         assert!(app.world().resource::<input::Controls>().paused);
-        assert!(app.world().resource::<Messages<AppExit>>().is_empty());
+    }
+
+    #[test]
+    fn long_errors_are_paginated_without_resuming() {
+        let mut app = app();
+        app.world_mut()
+            .resource_mut::<PauseMenu>()
+            .feedback(false, "ERROR ".repeat(100), 0.);
+        app.world_mut()
+            .resource_mut::<input::Buttons>()
+            .press(input::Action::Right);
+        app.update();
+        assert_eq!(app.world().resource::<PauseMenu>().error_page, 1);
+        assert!(app.world().resource::<input::Controls>().paused);
+        let mut keys = app.world_mut().resource_mut::<input::Buttons>();
+        keys.reset_all();
+        keys.press(input::Action::Cancel);
+        app.update();
+        assert!(!app.world().resource::<PauseMenu>().error_visible);
+        assert!(app.world().resource::<input::Controls>().paused);
     }
 }

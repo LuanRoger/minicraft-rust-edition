@@ -1,12 +1,15 @@
 <h1 align="center"><img alt="Minicraft Rust Edition" src="assets/title.png" width="400"></h1>
 
-An independent Rust and Bevy experiment in top-down procedural terrain. Explore six connected layers, gather resources, forge equipment and defend a furnished camp.
+An independent Rust and Bevy top-down game. Explore six connected layers, gather resources, forge equipment and defend a furnished camp.
 
 ## Run
 
 ```sh
 cargo run --locked --release
 ```
+
+The game starts at the title screen. Continue a saved world or create a new
+world with a random or numeric seed.
 
 On a controller, move and aim with the two sticks. Use **RT/R2** for tools
 and attacks, **A/Cross** to interact, **X/Square** to craft, and **Y/Triangle**
@@ -21,7 +24,7 @@ from two stone and one wood. Tools break on their last use. Use **E** to open
 the bag for bearings to nearby stairs. Walk onto a stair
 and press **F** to travel. **Q** drops one item. Keep clear of lava.
 Edits and uncollected items stay on their own layer. Use the pause menu to
-save, save and quit, or start a new world. See [saving and portability](docs/saving.md).
+save or save and return to the title. See [saving and portability](docs/saving.md).
 
 Aim with the **arrow keys** while moving. **Space** attacks with a sword,
 tool or empty hand; a bow draws arrows from your pack. Craft a stone sword
@@ -91,6 +94,8 @@ and [GPLv3 license](https://github.com/MinicraftPlus/minicraft-plus-revived/blob
 - [Survival route](docs/progression.md) and [playtest evidence](docs/benchmark/progression/README.md)
 - [Sky and Lava: native comparisons, rendering and transition memory](docs/benchmark/sky-lava/README.md)
 - [Plan and milestones](docs/plan.md)
+- [Application lifecycle and text resources](docs/application.md)
+- [Portable player settings](docs/settings.md)
 - [Terrain design and validation](docs/terrain.md)
 - [Water rendering stages](docs/water.md)
 - [Environment plan and visual checks](docs/environment.md)

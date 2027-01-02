@@ -20,7 +20,7 @@ pub(crate) const RADIUS: i32 = 2;
 pub(crate) const CAPACITY: usize = (2 * RADIUS + 1).pow(2) as usize;
 pub(crate) const CAMERA_LIMIT: f32 = (world::CHUNK_LIMIT - RADIUS) as f32 * CHUNK_SIZE;
 
-#[derive(Resource, Default, Clone, Copy)]
+#[derive(Resource, Default, Clone, Copy, PartialEq)]
 pub(crate) struct WorldConfig {
     pub(crate) layer: world::Layer,
     pub(crate) settings: world::Settings,
@@ -35,6 +35,7 @@ pub(crate) struct Stream {
     pub(crate) loaded: HashMap<IVec2, (Entity, world::Chunk)>,
     pending: HashMap<IVec2, Task<Result<PreparedChunk, world::GenerationError>>>,
     settings: Option<world::Settings>,
+    preloaded_config: Option<WorldConfig>,
     pub(crate) layer: world::Layer,
     cleared: HashMap<(world::Layer, IVec2), Vec<IVec2>>,
     built: HashMap<(world::Layer, IVec2), HashMap<IVec2, Placement>>,
@@ -156,8 +157,10 @@ pub(crate) fn stream_chunks(
             "Applying world settings"
         );
     }
-    if stream.center != Some(center) || config.is_changed() {
-        if config.is_changed() {
+    let preloaded = stream.preloaded_config.take() == Some(*config);
+    let reset = config.is_changed() && !preloaded;
+    if stream.center != Some(center) || reset {
+        if reset {
             stream.layer = config.layer;
             stream.revision = stream.revision.wrapping_add(1);
             if stream.settings.replace(config.settings) != Some(config.settings) {
@@ -166,7 +169,7 @@ pub(crate) fn stream_chunks(
                 stream.cultivated.clear();
             }
         }
-        stream.evict(&mut commands, center, config.is_changed());
+        stream.evict(&mut commands, center, reset);
         // Recenter infrequently, in whole particle page rings. Keep resident
         // meshes and pending global generation jobs across this transition.
         let span = 25 * (2 * RADIUS + 1);
@@ -306,6 +309,7 @@ impl Stream {
         self.layer = layer;
         self.revision = self.revision.wrapping_add(1);
         self.settings = Some(settings);
+        self.preloaded_config = None;
         self.cleared.clear();
         self.built.clear();
         self.cultivated.clear();
@@ -630,24 +634,149 @@ impl Stream {
         }
         missing.sort_by_key(|p| ((p.as_vec2() + 0.5).distance_squared(focus) * 1000.0) as u32);
         for p in missing.into_iter().take(MAX_PENDING - self.pending.len()) {
-            let cleared = self
-                .cleared
-                .get(&(self.layer, p))
-                .cloned()
-                .unwrap_or_default();
-            let built = self
-                .built
-                .get(&(self.layer, p))
-                .cloned()
-                .unwrap_or_default();
-            let cultivated = self
-                .cultivated
-                .get(&(self.layer, p))
-                .cloned()
-                .unwrap_or_default();
-            let task = AsyncComputeTaskPool::get()
-                .spawn(async move { prepare(config, p, revision, &cleared, &built, &cultivated) });
+            let task = self.prepare_task(p, config, revision);
             self.pending.insert(p, task);
+        }
+    }
+
+    fn prepare_task(
+        &self,
+        p: IVec2,
+        config: WorldConfig,
+        revision: Option<u32>,
+    ) -> Task<Result<PreparedChunk, world::GenerationError>> {
+        let cleared = self
+            .cleared
+            .get(&(self.layer, p))
+            .cloned()
+            .unwrap_or_default();
+        let built = self
+            .built
+            .get(&(self.layer, p))
+            .cloned()
+            .unwrap_or_default();
+        let cultivated = self
+            .cultivated
+            .get(&(self.layer, p))
+            .cloned()
+            .unwrap_or_default();
+        AsyncComputeTaskPool::get()
+            .spawn(async move { prepare(config, p, revision, &cleared, &built, &cultivated) })
+    }
+}
+
+/// Prepare a complete initial view without changing the displayed stream.
+pub(crate) struct Preload {
+    stream: Stream,
+    config: WorldConfig,
+    center: IVec2,
+    revision: u32,
+    remaining: Vec<IVec2>,
+    pending: HashMap<IVec2, Task<Result<PreparedChunk, world::GenerationError>>>,
+    ready: Vec<(IVec2, PreparedChunk)>,
+}
+
+impl Preload {
+    pub(crate) fn new(
+        commands: &mut Commands,
+        data: &crate::save::SaveData,
+        preview_revision: u32,
+    ) -> Self {
+        let config = WorldConfig {
+            layer: data.layer,
+            settings: data.settings,
+            elevation_view: false,
+        };
+        let feet = bevy::math::DVec2::from_array(data.player.feet)
+            .round()
+            .as_ivec2();
+        let center = feet.div_euclid(IVec2::splat(CHUNK_SIZE as i32));
+        let focus = feet.as_vec2() / CHUNK_SIZE;
+        let mut remaining: Vec<_> = (-RADIUS..=RADIUS)
+            .flat_map(|y| (-RADIUS..=RADIUS).map(move |x| center + IVec2::new(x, y)))
+            .collect();
+        // Pop nearest first.
+        remaining.sort_by_key(|p| {
+            std::cmp::Reverse(((p.as_vec2() + 0.5).distance_squared(focus) * 1000.) as u32)
+        });
+        let mut stream = Stream::default();
+        stream.restore_edits(commands, data.layer, data.settings, &data.edits);
+        Self {
+            stream,
+            config,
+            center,
+            revision: preview_revision.wrapping_add(1),
+            remaining,
+            pending: HashMap::new(),
+            ready: Vec::with_capacity(CAPACITY),
+        }
+    }
+
+    pub(crate) fn preview_revision(&self) -> u32 {
+        self.revision.wrapping_sub(1)
+    }
+
+    pub(crate) fn progress(&self) -> (usize, usize) {
+        (self.ready.len(), CAPACITY)
+    }
+
+    pub(crate) fn poll(&mut self) -> Result<bool, world::GenerationError> {
+        let mut failure = None;
+        self.pending.retain(|&p, task| match check_ready(task) {
+            None => true,
+            Some(Ok(chunk)) => {
+                self.ready.push((p, chunk));
+                false
+            }
+            Some(Err(error)) => {
+                failure = Some(error);
+                false
+            }
+        });
+        if let Some(error) = failure {
+            return Err(error);
+        }
+        while self.pending.len() < MAX_PENDING {
+            let Some(p) = self.remaining.pop() else {
+                break;
+            };
+            self.pending.insert(
+                p,
+                self.stream
+                    .prepare_task(p, self.config, Some(self.revision)),
+            );
+        }
+        Ok(self.ready.len() == CAPACITY)
+    }
+
+    pub(crate) fn install(
+        self,
+        commands: &mut Commands,
+        stream: &mut Stream,
+        renderer: &mut rendering::ChunkRenderer,
+        camera: &mut Transform,
+        clouds: &mut crate::lighting::Clouds,
+        feet: IVec2,
+    ) {
+        debug_assert_eq!(self.ready.len(), CAPACITY);
+        debug_assert_eq!(stream.revision, self.revision);
+        let span = 25 * (2 * RADIUS + 1);
+        stream.origin = (self.center + span / 2).div_euclid(IVec2::splat(span)) * span;
+        stream.center = Some(self.center);
+        stream.preloaded_config = Some(self.config);
+        camera.translation = (feet - stream.origin_pixels()).as_vec2().extend(0.);
+        clouds.origin = stream.origin_pixels();
+        for (p, mut ready) in self.ready {
+            let origin = ((p - stream.origin).as_vec2() + 0.5) * CHUNK_SIZE;
+            let entity = renderer.spawn(commands, origin, ready.tiles, ready.water);
+            ready.shore.shift(stream.origin);
+            commands.entity(entity).insert(ready.shore);
+            if let Some(mut sites) = ready.sites {
+                sites.shift(stream.origin);
+                commands.entity(entity).insert(sites);
+            }
+            stream.loaded.insert(p, (entity, ready.chunk));
+            stream.generated += 1;
         }
     }
 }

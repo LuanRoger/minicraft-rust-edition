@@ -231,3 +231,52 @@ fn rapid_requests_keep_only_one_decode_in_flight() {
     assert!(runtime.desired.is_none());
     assert_eq!(runtime.loading.as_ref().unwrap().1.id(), first);
 }
+
+#[test]
+fn title_music_and_gameplay_scheduler_do_not_compete() {
+    use crate::lifecycle::AppState;
+    let mut app = app();
+    app.insert_resource(State::new(AppState::Title));
+    app.world_mut().resource_mut::<Runtime>().output = Output::Available;
+    app.update();
+    {
+        let runtime = app.world().resource::<Runtime>();
+        assert_eq!(runtime.title_mode, Some(true));
+        assert!(runtime.desired == Some(1) || runtime.last_track == Some(1));
+        assert!(runtime.music.len() <= 2);
+    }
+    app.insert_resource(State::new(AppState::Gameplay));
+    app.update();
+    {
+        let runtime = app.world().resource::<Runtime>();
+        assert_eq!(runtime.title_mode, Some(false));
+        assert!(runtime.desired.is_some() || runtime.last_track.is_some());
+        assert!(runtime.music.len() <= 2);
+    }
+    app.insert_resource(State::new(AppState::Pause));
+    app.update();
+    assert_eq!(app.world().resource::<Runtime>().title_mode, Some(false));
+    app.insert_resource(State::new(AppState::Title));
+    app.update();
+    let runtime = app.world().resource::<Runtime>();
+    assert_eq!(runtime.title_mode, Some(true));
+    assert!(runtime.desired == Some(1) || runtime.last_track == Some(1));
+    assert!(runtime.music.len() <= 2);
+}
+
+#[test]
+fn queued_music_stop_is_remembered_until_instance_arrives() {
+    let mut runtime = Runtime::default();
+    runtime.music.push(MusicInstance {
+        #[cfg(feature = "debug-tools")]
+        track: 1,
+        source: Handle::default(),
+        instance: Handle::default(),
+        stopping: false,
+        pending_stop: None,
+    });
+    let mut instances = Assets::default();
+    stop_music(&mut runtime, &mut instances, 0.5);
+    assert!(runtime.music[0].stopping);
+    assert_eq!(runtime.music[0].pending_stop, Some(0.5));
+}
