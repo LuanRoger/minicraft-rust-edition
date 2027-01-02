@@ -61,3 +61,80 @@ rose from 604,236 KiB at the first title sample to 714,644 KiB after three
 world entries. Audio sources rose from 10 to 12 during crossfades; their decoded
 sample total reached about 140 MB. RSS includes allocator and driver effects,
 is not GPU memory, and this short run cannot prove long-term memory stability.
+
+## Settings Part II interim measurements
+
+On 2027-01-02, the `menu-bench` replay above was run before and after the
+interim audio and title-camera changes, using an optimized `debug-tools`
+build, seed 42, 1280×720 offscreen output and the RTX 5060 / Ryzen 7 5700X
+system described above. Each sample has 120 host frame intervals.
+
+- Before: title median 1.128 ms, p95 1.309 ms; gameplay median 1.102 ms,
+  p95 1.228 ms; loading 20.54 ms; process RSS 696,816 KiB.
+- After: title median 16.666 ms, p95 16.706 ms; gameplay median 16.666 ms,
+  p95 16.702 ms; loading 133.34 ms; process RSS 749,340 KiB.
+
+The latter run was apparently presentation-paced while the first was not;
+these single runs are not a reliable performance comparison. They do not
+measure GPU time or GPU memory and did not compare presets.
+
+## Settings Part II preset measurements
+
+On 2027-01-02, `menu-quality-bench` used the same Linux/Vulkan RTX 5060,
+driver 620.85.02 and Ryzen 7 5700X, with `--release --features debug-tools`.
+Each run used seed 42, the spawn camera, zoom 0, 1280×720 offscreen output,
+fixed 13:00 lighting and weather (rain 0.4), 45 warmup frames and 120 frame
+intervals. The scene contains water, vegetation, shadows and rain. Each row
+is one run; the host frame intervals include scheduling and presentation.
+Camera CPU/GPU values are Bevy diagnostic spans, not total application or
+GPU frame times. GPU samples were deduplicated by diagnostic timestamp.
+
+| Preset | Host frame p50 / p95 / p99 ms | Camera CPU p50 / p95 / p99 ms | Camera GPU p50 / p95 / p99 ms | RSS KiB | Particle slots |
+| --- | --- | --- | --- | ---: | ---: |
+| Low | 16.668 / 16.728 / 16.748 | 0.199 / 0.237 / 0.273 | 0.261 / 0.285 / 0.290 | 675896 | 8192 |
+| Medium | 16.666 / 16.728 / 16.755 | 0.241 / 0.279 / 0.298 | 0.384 / 0.835 / 0.898 | 745172 | 32768 |
+| High | 1.229 / 1.573 / 2.720 | 0.232 / 0.280 / 0.305 | 0.337 / 0.356 / 0.377 | 700020 | 65536 |
+
+Despite requesting VSync off, Low and Medium were presentation-paced while
+High was not; host frame intervals and loading times are therefore not
+directly comparable. Camera diagnostic samples numbered 120, 119 and 115.
+High's water trace GPU span had p50/p95/p99 of 0.011/0.012/0.013 ms.
+One GI bounce dispatch was recorded at 0.333 ms; the cached GI result was
+reused, so that is not a per-frame percentile. GPU memory and total GPU frame
+time were not reliably available. RSS includes allocator, audio and driver
+state and is not GPU memory.
+
+The shader-cache-disabled asynchronous run measured 896.78 ms for its first
+world entry and 25.74/24.25 ms on two subsequent entries. A warm asynchronous
+run measured 28.76/27.99/25.08 ms; these are individual observations, not
+general loading guarantees. Shader cache disabling does not guarantee that all
+OS and driver caches are cold. The first-world captures and full run output
+were generated under `/tmp/opencode/minicraft-part2-async-{cold,warm}-20270102`.
+Simulated missing ray-query and GI capabilities also completed repeated entry
+under `/tmp/opencode/minicraft-part2-async-fallback-20270102`.
+
+Two Low/Medium/High switches returned image counts to 143/143/145 and particle
+capacities to 8192/32768/65536; the High reflection and GI targets disappeared
+on Low and returned on High. One 480×270 run observed RSS of 567616, 582200
+and 596204 KiB on the first cycle and 603924 KiB after the second High.
+These short samples do not establish long-term memory stability.
+
+Scripted keyboard and injected gamepad replays covered title and pause
+settings, preset changes, world entry, Continue and Save & Exit. A copied
+executable restarted with the saved audio, graphics and control preferences.
+The `menu-music` replay observed the same `menu.mp3` instance through a
+submenu and Loading, no more than two music instances, its removal after
+the gameplay fade, and a new menu instance after Save & Exit. This checks
+reported playback state, not what a person heard. The controller input was
+injected, not a physical-controller test. Representative captures are under
+`/tmp/opencode/minicraft-part2-verified-settings-20270102`,
+`/tmp/opencode/minicraft-part2-verified-gamepad-20270102`, and
+`/tmp/opencode/minicraft-part2-native-music-20270102`.
+
+Reproduce in an empty directory by setting `MINICRAFT_PRESET` to `low`,
+`medium` or `high`:
+
+```sh
+MINICRAFT_PLAY=menu-quality-bench MINICRAFT_PRESET=high \
+  MINICRAFT_CAPTURE=/path/to/empty-dir cargo run --locked --release --features debug-tools
+```

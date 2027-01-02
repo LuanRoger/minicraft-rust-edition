@@ -33,7 +33,8 @@ fn main() {
     let plugins = if let Some(output) = debug::capture::Capture::from_env() {
         app.insert_resource(output);
         plugins.set(bevy::render::RenderPlugin {
-            synchronous_pipeline_compilation: true,
+            synchronous_pipeline_compilation: std::env::var_os("MINICRAFT_TEST_ASYNC_PIPELINES")
+                .is_none(),
             ..default()
         })
     } else {
@@ -51,9 +52,11 @@ fn main() {
         .init_resource::<Stream>()
         .insert_resource(save::SaveStore::from_current_exe())
         .insert_resource(settings::Store::from_current_exe())
+        .init_resource::<settings::DisplayTest>()
         .add_systems(Startup, settings::apply)
         .add_systems(Startup, rendering::presentation::setup)
         .init_resource::<rendering::presentation::Zoom>()
+        .add_systems(Last, settings::limit_frames)
         .add_systems(Startup, rendering::load_tileset)
         .add_systems(
             Update,
@@ -74,6 +77,7 @@ fn main() {
         app.add_plugins(debug::DebugPlugin);
     }
     rendering::install_particles(&mut app);
+    rendering::readiness::install(&mut app);
     player::gameplay::install(&mut app);
     app.add_plugins(bevy::sprite_render::Material2dPlugin::<
         player::PlayerMaterial,

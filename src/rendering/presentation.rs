@@ -7,6 +7,8 @@ use bevy::{
 };
 
 const SIZE: UVec2 = UVec2::new(480, 270);
+// One extra world pixel on each side keeps the shifted title canvas covered.
+const CANVAS_PADDING: UVec2 = UVec2::new(2, 0);
 
 #[derive(Resource, Default)]
 pub(crate) struct Zoom(pub i32);
@@ -81,7 +83,7 @@ pub fn fit_floor(
     mut materials: ResMut<Assets<super::WaterMaterial>>,
 ) {
     let (_, view) = grid.layout();
-    let size = view + UVec2::splat(2 * FLOOR_PADDING);
+    let size = view + CANVAS_PADDING + UVec2::splat(2 * FLOOR_PADDING);
     if size == floor.size {
         return;
     }
@@ -158,7 +160,8 @@ pub fn setup(
     }
     #[cfg(not(feature = "debug-tools"))]
     let _ = screen;
-    let mut target = Image::new_target_texture(SIZE.x, SIZE.y, TextureFormat::Bgra8UnormSrgb, None);
+    let size = SIZE + CANVAS_PADDING;
+    let mut target = Image::new_target_texture(size.x, size.y, TextureFormat::Bgra8UnormSrgb, None);
     target.sampler = ImageSampler::nearest();
     // Bevy copies the existing render target when its dimensions change.
     target.texture_descriptor.usage |= TextureUsages::COPY_SRC;
@@ -219,7 +222,8 @@ pub fn fit_canvas(
 ) {
     let size = grid.screen().0;
     if *last != Some(size) || grid.zoom.is_changed() {
-        let (scale, target) = grid.layout();
+        let (scale, view) = grid.layout();
+        let target = view + CANVAS_PADDING;
         lighting.detail_limit = if scale < grid_layout(size, 0).0 {
             22.
         } else {
@@ -269,7 +273,7 @@ fn floor_camera_tracks_grid_resizes_without_accumulating_views() {
             surface: super::WaterSettings::default().uniform(),
         });
     let mut previous = None;
-    for (width, expected) in [(1050, 534), (803, 812), (1050, 534)] {
+    for (width, expected) in [(1050, 536), (803, 814), (1050, 536)] {
         app.world_mut()
             .get_mut::<Window>(window)
             .unwrap()
@@ -325,10 +329,10 @@ fn zoom_resizes_the_logical_canvas_without_a_window_resize() {
         .spawn((Canvas, Sprite::from_image(image)))
         .id();
     for (level, width, rank) in [
-        (0, 480., 44.),
-        (-1, 960., 22.),
-        (1, 320., 44.),
-        (0, 480., 44.),
+        (0, 482., 44.),
+        (-1, 962., 22.),
+        (1, 322., 44.),
+        (0, 482., 44.),
     ] {
         app.world_mut().resource_mut::<Zoom>().0 = level;
         app.update();
@@ -406,6 +410,7 @@ fn integer_fit_uses_physical_pixels_even_at_fractional_dpi() {
                     .all()
             );
             let images = app.world().resource::<Assets<Image>>();
+            let target = target + CANVAS_PADDING;
             assert_eq!(images.get(&image).unwrap().size(), target);
             assert_eq!(
                 app.world().get::<Sprite>(canvas).unwrap().custom_size,

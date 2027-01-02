@@ -70,11 +70,145 @@ fn report_frames(name: &str, samples: &mut [f64]) {
     samples.sort_by(f64::total_cmp);
     let n = samples.len();
     println!(
-        "menu benchmark {name}: n={n} frame_ms_p50={:.3} p95={:.3} max={:.3}",
+        "menu benchmark {name}: n={n} ms_p50={:.3} p95={:.3} p99={:.3} max={:.3}",
         samples[n / 2],
         samples[(n * 95 / 100).min(n - 1)],
+        samples[(n * 99 / 100).min(n - 1)],
         samples[n - 1]
     );
+}
+
+fn report_optional(name: &str, samples: &mut [f64]) {
+    if samples.is_empty() {
+        println!("menu benchmark {name}: unavailable");
+    } else {
+        report_frames(name, samples);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn settings(
+    mut run: ResMut<Run>,
+    mut commands: Commands,
+    state: Res<State<AppState>>,
+    output: Res<Capture>,
+    screen: Single<&RenderTarget, With<Screen>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    stream: Res<Stream>,
+    ready: Res<crate::rendering::readiness::Readiness>,
+    preferences: Res<crate::settings::Store>,
+    audio: Res<crate::audio::Settings>,
+    particles: Res<crate::rendering::particles::Settings>,
+    reflection: Res<crate::rendering::reflection::Frame>,
+    gi: Res<crate::lighting::gi::Frame>,
+    assets: AssetsUsed,
+) {
+    use crate::settings::Preset;
+    keys.reset_all();
+    if *state.get() != AppState::Title
+        || stream.loaded.len() != CAPACITY
+        || !ready.ready(stream.revision)
+    {
+        return;
+    }
+    run.frame += 1;
+    let mut capture = |name: &str, end| {
+        save_screen(
+            &mut commands,
+            &screen,
+            output.0.join(format!("{name}.png")),
+            end,
+        )
+    };
+    match run.frame {
+        1 | 37 | 69 | 105 | 109 | 125 | 129 | 133 | 149 | 153 | 157 | 161 | 177 | 181 | 185
+        | 189 | 193 | 213 | 217 | 221 | 237 | 241 | 251 | 269 | 273 => {
+            keys.press(KeyCode::ArrowDown)
+        }
+        5 | 13 | 41 | 73 | 113 | 137 | 165 | 197 | 225 | 253 | 277 => keys.press(KeyCode::Enter),
+        9 => capture("settings", false),
+        17 => capture("display", false),
+        21 | 49 | 57 | 65 | 81 | 93 | 97 | 101 | 233 | 245 => keys.press(KeyCode::ArrowRight),
+        25 => capture("display-confirmation", false),
+        29 | 33 | 85 | 121 | 145 | 173 | 205 | 209 | 261 | 265 | 373 | 377 => {
+            keys.press(KeyCode::Escape)
+        }
+        45 => capture("graphics-high", false),
+        53 => {
+            assert_eq!(preferences.preferences.graphics.named(), Preset::Low);
+            assert_eq!(particles.capacity(), 8_192);
+            println!(
+                "preset low: reflection_target={} gi_target={} rss_kib={:?}",
+                reflection.reflection_active(),
+                gi.target.is_some(),
+                rss_kib()
+            );
+            assets.report();
+            capture("graphics-low", false);
+        }
+        61 => {
+            assert_eq!(preferences.preferences.graphics.named(), Preset::Medium);
+            assert_eq!(particles.capacity(), 32_768);
+            println!(
+                "preset medium: reflection_target={} gi_target={} rss_kib={:?}",
+                reflection.reflection_active(),
+                gi.target.is_some(),
+                rss_kib()
+            );
+            assets.report();
+        }
+        67 => {
+            assert_eq!(preferences.preferences.graphics.named(), Preset::High);
+            assert_eq!(particles.capacity(), 65_536);
+            println!(
+                "preset high: reflection_target={} gi_target={} rss_kib={:?}",
+                reflection.reflection_active(),
+                gi.target.is_some(),
+                rss_kib()
+            );
+            assets.report();
+        }
+        77 => capture("water", false),
+        89 => {
+            assert_eq!(preferences.preferences.graphics.named(), Preset::Custom);
+            capture("graphics-custom", false);
+        }
+        104 => {
+            assert_eq!(particles.capacity(), 65_536);
+            assert_eq!(reflection.reflection_active(), reflection.supported);
+            assert_eq!(gi.target.is_some(), gi.supported);
+            assert!(
+                assets.images.len() <= 145,
+                "preset switches retained obsolete images"
+            );
+            println!(
+                "second preset cycle: reflection_target={} gi_target={} rss_kib={:?}",
+                reflection.reflection_active(),
+                gi.target.is_some(),
+                rss_kib()
+            );
+            assets.report();
+        }
+        117 => capture("lighting", false),
+        141 => capture("environment", false),
+        169 => capture("particles", false),
+        201 => capture("post", false),
+        229 => capture("controls", false),
+        249 => capture("controls-custom", false),
+        257 => capture("bindings", false),
+        281 => capture("audio", false),
+        frame if (285..=361).contains(&frame) && (frame - 285).is_multiple_of(4) => {
+            keys.press(KeyCode::ArrowLeft)
+        }
+        369 => {
+            assert_eq!(preferences.preferences.master, 0.);
+            assert_eq!(audio.master, 0.);
+            assert_eq!(preferences.preferences.graphics.named(), Preset::High);
+            assert_eq!(preferences.preferences.controls.movement_deadzone, 27);
+        }
+        381 => capture("returned", true),
+        _ => {}
+    }
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
@@ -113,6 +247,14 @@ pub(super) struct Run {
     loading_start: Option<std::time::Instant>,
     title_ms: Vec<f64>,
     gameplay_ms: Vec<f64>,
+    gpu_ms: Vec<f64>,
+    cpu_ms: Vec<f64>,
+    water_ms: Vec<f64>,
+    shadow_ms: Vec<f64>,
+    gi_ms: Vec<f64>,
+    diagnostic_times: [Option<bevy::platform::time::Instant>; 5],
+    menu_music: Option<bevy::asset::AssetId<bevy_kira_audio::AudioInstance>>,
+    music_start: Option<std::time::Instant>,
 }
 
 impl Run {
@@ -130,6 +272,7 @@ pub(super) fn drive(
     state: Res<State<AppState>>,
     output: Res<Capture>,
     screen: Single<&RenderTarget, With<Screen>>,
+    world_screen: Single<&RenderTarget, With<TerrainCamera>>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut text: MessageWriter<KeyboardInput>,
     stream: Res<Stream>,
@@ -146,7 +289,11 @@ pub(super) fn drive(
     let mut capture = |name: &str, end| {
         save_screen(
             &mut commands,
-            &screen,
+            if name.starts_with("first-world") {
+                &world_screen
+            } else {
+                &screen
+            },
             output.0.join(format!("{name}.png")),
             end,
         );
@@ -165,16 +312,17 @@ pub(super) fn drive(
                     assets.report();
                 }
                 8 => capture("main", false),
-                12 | 28 | 44 => keys.press(KeyCode::ArrowDown),
-                16 | 32 | 48 | 72 | 88 | 96 => keys.press(KeyCode::Enter),
+                12 | 24 | 28 | 52 | 68 | 124 | 128 => keys.press(KeyCode::ArrowDown),
+                16 | 32 | 56 | 72 | 96 | 112 | 120 => keys.press(KeyCode::Enter),
                 20 => capture("settings", false),
-                22 => keys.press(KeyCode::ArrowLeft),
-                24 | 40 | 56 => keys.press(KeyCode::Escape),
-                36 => capture("help", false),
-                52 => capture("credits", false),
-                60 | 64 | 68 | 80 | 84 => keys.press(KeyCode::ArrowUp),
-                76 => capture("new-world", false),
-                92 => {
+                36 => capture("audio-settings", false),
+                40 => keys.press(KeyCode::ArrowLeft),
+                44 | 48 | 64 | 80 => keys.press(KeyCode::Escape),
+                60 => capture("help", false),
+                76 => capture("credits", false),
+                84 | 88 | 92 | 104 | 108 => keys.press(KeyCode::ArrowUp),
+                100 => capture("new-world", false),
+                116 => {
                     for (key_code, digit) in [(KeyCode::Digit4, "4"), (KeyCode::Digit2, "2")] {
                         text.write(KeyboardInput {
                             key_code,
@@ -186,8 +334,7 @@ pub(super) fn drive(
                         });
                     }
                 }
-                100 | 104 => keys.press(KeyCode::ArrowDown),
-                108 => {
+                132 => {
                     keys.press(KeyCode::Enter);
                     run.next(1);
                 }
@@ -196,12 +343,22 @@ pub(super) fn drive(
         }
         1 | 4 | 7 => match state.get() {
             AppState::Loading => {
+                run.loading_start
+                    .get_or_insert_with(std::time::Instant::now);
                 run.loading_frames += 1;
                 if run.loading_frames == 6 && run.phase == 1 {
                     capture("loading", false);
                 }
             }
             AppState::Gameplay => {
+                if let Some(start) = run.loading_start.take() {
+                    println!(
+                        "menu replay entry {} loading_ms={:.2}",
+                        run.phase,
+                        start.elapsed().as_secs_f64() * 1000.
+                    );
+                }
+                capture(&format!("first-world-{}", run.phase), false);
                 let next = match run.phase {
                     1 => 2,
                     4 => 5,
@@ -350,6 +507,7 @@ pub(super) fn controller(
     mut pads: Query<(&Name, &mut Gamepad)>,
     stream: Res<Stream>,
     game: Res<Game>,
+    settings: Res<crate::settings::Store>,
 ) {
     use GamepadButton::*;
     keys.reset_all();
@@ -382,12 +540,21 @@ pub(super) fn controller(
                 18 => press("Replay Xbox", DPadDown),
                 22 => capture("xbox-menu", false),
                 25 => press("Replay Xbox", South),
-                28 => press("Replay Xbox", DPadLeft),
-                31 => press("Replay Xbox", East),
-                35 => press("Replay Xbox", DPadUp),
-                39 => press("Replay Xbox", South),
-                43 => capture("xbox-new-world", false),
-                47 => {
+                28 => press("Replay Xbox", DPadDown),
+                31 => press("Replay Xbox", South),
+                34 => press("Replay Xbox", DPadRight),
+                37 => {
+                    assert_eq!(
+                        settings.preferences.graphics.named(),
+                        crate::settings::Preset::Low
+                    );
+                    capture("xbox-graphics", false);
+                }
+                40 | 43 => press("Replay Xbox", East),
+                47 => press("Replay Xbox", DPadUp),
+                51 => press("Replay Xbox", South),
+                55 => capture("xbox-new-world", false),
+                59 => {
                     press("Replay Xbox", South);
                     run.next(1);
                 }
@@ -400,8 +567,19 @@ pub(super) fn controller(
             match run.frame {
                 35 => press("Replay Xbox", Start),
                 42 => capture("xbox-pause", false),
-                46 => press("Replay Xbox", DPadUp),
-                50 => {
+                46 | 50 | 62 | 86 | 90 => press("Replay Xbox", DPadDown),
+                54 | 66 => press("Replay Xbox", South),
+                58 => capture("xbox-pause-settings", false),
+                70 => press("Replay Xbox", DPadRight),
+                74 => {
+                    assert_eq!(
+                        settings.preferences.graphics.named(),
+                        crate::settings::Preset::Medium
+                    );
+                    capture("xbox-pause-graphics", false);
+                }
+                78 | 82 => press("Replay Xbox", East),
+                94 => {
                     press("Replay Xbox", South);
                     run.next(3);
                 }
@@ -414,6 +592,119 @@ pub(super) fn controller(
             run.frame += 1;
             if run.frame == 10 {
                 capture("xbox-return-title", true);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn music(
+    mut run: ResMut<Run>,
+    mut commands: Commands,
+    state: Res<State<AppState>>,
+    output: Res<Capture>,
+    screen: Single<&RenderTarget, With<Screen>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    stream: Res<Stream>,
+    ready: Res<crate::rendering::readiness::Readiness>,
+    runtime: Res<crate::audio::Runtime>,
+    channel: Res<bevy_kira_audio::AudioChannel<crate::audio::MusicChannel>>,
+    sources: Res<Assets<AudioSource>>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    use bevy_kira_audio::PlaybackState;
+    keys.reset_all();
+    let (instances, _, _) = runtime.music_inspection(&sources);
+    assert!(instances <= 2);
+    if runtime.output == crate::audio::Output::Unavailable {
+        println!("menu music replay: output unavailable");
+        exit.write(AppExit::Success);
+        return;
+    }
+    match run.phase {
+        0 if *state.get() == AppState::Title && ready.ready(stream.revision) => {
+            if let Some((id, PlaybackState::Playing { .. })) = runtime.menu_instance(&channel) {
+                run.menu_music = Some(id);
+                println!(
+                    "menu music replay: title playing {:?}",
+                    runtime.music_states(&channel)
+                );
+                run.next(1);
+            }
+        }
+        1 if *state.get() == AppState::Title => {
+            run.frame += 1;
+            assert_eq!(
+                runtime.menu_instance(&channel).map(|(id, _)| id),
+                run.menu_music
+            );
+            match run.frame {
+                4 => keys.press(KeyCode::ArrowDown),
+                8 | 24 => keys.press(KeyCode::Enter),
+                16 => keys.press(KeyCode::Escape),
+                20 => keys.press(KeyCode::ArrowUp),
+                28 => {
+                    keys.press(KeyCode::Enter);
+                    run.next(2);
+                }
+                _ => {}
+            }
+        }
+        2 if *state.get() == AppState::Loading => {
+            run.loading_frames += 1;
+            assert_eq!(
+                runtime.menu_instance(&channel).map(|(id, _)| id),
+                run.menu_music
+            );
+        }
+        2 if *state.get() == AppState::Gameplay => {
+            assert!(run.loading_frames > 0);
+            println!(
+                "menu music replay: gameplay transition {:?}",
+                runtime.music_states(&channel)
+            );
+            run.next(3);
+            run.music_start = Some(std::time::Instant::now());
+        }
+        3 if *state.get() == AppState::Gameplay => {
+            if run.music_start.unwrap().elapsed().as_secs_f32() >= 4. {
+                assert!(runtime.menu_instance(&channel).is_none());
+                assert!(
+                    runtime
+                        .music_states(&channel)
+                        .iter()
+                        .all(|(name, _)| *name != "menu.mp3")
+                );
+                keys.press(KeyCode::Escape);
+                run.next(4);
+            }
+        }
+        4 if *state.get() == AppState::Pause => {
+            run.frame += 1;
+            match run.frame {
+                4 => keys.press(KeyCode::ArrowUp),
+                8 => {
+                    keys.press(KeyCode::Enter);
+                    run.next(5);
+                }
+                _ => {}
+            }
+        }
+        5 if *state.get() == AppState::Title && ready.ready(stream.revision) => {
+            if let Some((id, PlaybackState::Playing { .. })) = runtime.menu_instance(&channel) {
+                assert_ne!(Some(id), run.menu_music);
+                println!(
+                    "menu music replay: restored {:?}",
+                    runtime.music_states(&channel)
+                );
+                save_screen(
+                    &mut commands,
+                    &screen,
+                    output.0.join("menu-music-return.png"),
+                    true,
+                );
+                run.next(6);
             }
         }
         _ => {}
@@ -459,6 +750,51 @@ pub(super) fn restart(
             }
         }
         _ => {}
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn settings_restart(
+    mut run: ResMut<Run>,
+    mut commands: Commands,
+    state: Res<State<AppState>>,
+    output: Res<Capture>,
+    screen: Single<&RenderTarget, With<Screen>>,
+    stream: Res<Stream>,
+    ready: Res<crate::rendering::readiness::Readiness>,
+    settings: Res<crate::settings::Store>,
+    audio: Res<crate::audio::Settings>,
+    water: Res<crate::rendering::WaterSettings>,
+    gi: Res<crate::lighting::gi::Settings>,
+    gi_frame: Res<crate::lighting::gi::Frame>,
+) {
+    if *state.get() != AppState::Title || !ready.ready(stream.revision) {
+        return;
+    }
+    assert_eq!(settings.preferences.master, 0.);
+    assert_eq!(audio.master, 0.);
+    assert_eq!(settings.preferences.controls.movement_deadzone, 27);
+    assert_eq!(
+        settings.preferences.controls.glyphs,
+        crate::settings::Glyphs::Xbox
+    );
+    assert_eq!(
+        settings.preferences.graphics.named(),
+        crate::settings::Preset::High
+    );
+    assert_eq!(
+        water.reflections.mode,
+        crate::rendering::reflection::Mode::Hardware
+    );
+    assert_eq!(gi.mode, if gi_frame.supported { 2 } else { 0 });
+    run.frame += 1;
+    if run.frame == 10 {
+        save_screen(
+            &mut commands,
+            &screen,
+            output.0.join("restart-title.png"),
+            true,
+        );
     }
 }
 
@@ -514,12 +850,23 @@ pub(super) fn video(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn measure(
     mut run: ResMut<Run>,
+    mut commands: Commands,
+    (output, screen): (Res<Capture>, Single<&RenderTarget, With<Screen>>),
     state: Res<State<AppState>>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut text: MessageWriter<KeyboardInput>,
     stream: Res<Stream>,
+    mut weather: ResMut<Weather>,
+    mut clouds: ResMut<Clouds>,
+    mut clock: ResMut<WorldClock>,
+    diagnostics: Res<DiagnosticsStore>,
+    particles: Res<crate::rendering::particles::Settings>,
+    reflection: Res<crate::rendering::reflection::Frame>,
+    gi: Res<crate::lighting::gi::Frame>,
+    assets: AssetsUsed,
     mut exit: MessageWriter<AppExit>,
 ) {
     let now = std::time::Instant::now();
@@ -570,16 +917,72 @@ pub(super) fn measure(
         }
         2 if *state.get() == AppState::Gameplay => {
             run.frame += 1;
+            if run.frame == 1
+                && std::env::var("MINICRAFT_PLAY").as_deref() == Ok("menu-quality-bench")
+            {
+                let mut conditions = weather.current;
+                conditions.coverage = 0.6;
+                conditions.thickness = 0.9;
+                conditions.wind = 7.;
+                conditions.rain = 0.4;
+                conditions.humidity = 0.75;
+                weather.current = conditions;
+                weather.set_target(conditions);
+                weather.paused = true;
+                clouds.coverage = conditions.coverage;
+                clouds.paused = true;
+                clock.seek(13.);
+                clock.paused = true;
+                println!(
+                    "quality fixture: seed=42 time=13:00 rain=0.4 camera=spawn resolution=1280x720 zoom=0 particles={} ray_query={} gi_supported={}",
+                    particles.capacity(),
+                    reflection.supported,
+                    gi.supported
+                );
+            }
             if (46..=165).contains(&run.frame)
                 && let Some(ms) = elapsed
             {
                 run.gameplay_ms.push(ms);
+                let run = &mut *run;
+                for (index, (path, samples)) in [
+                    ("render/cameras/elapsed_cpu", &mut run.cpu_ms),
+                    ("render/cameras/elapsed_gpu", &mut run.gpu_ms),
+                    ("render/water_trace/elapsed_gpu", &mut run.water_ms),
+                    ("render/object_shadows/elapsed_gpu", &mut run.shadow_ms),
+                    ("render/gi_bounce/elapsed_gpu", &mut run.gi_ms),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    if let Some(measurement) = diagnostics
+                        .iter()
+                        .find(|d| d.path().as_str() == path)
+                        .and_then(|d| d.measurement())
+                        .filter(|m| {
+                            m.value.is_finite() && Some(m.time) != run.diagnostic_times[index]
+                        })
+                    {
+                        run.diagnostic_times[index] = Some(measurement.time);
+                        samples.push(measurement.value);
+                    }
+                }
             }
             if run.frame == 166 {
                 report_frames("title", &mut run.title_ms);
                 report_frames("gameplay", &mut run.gameplay_ms);
+                report_optional("camera_cpu", &mut run.cpu_ms);
+                report_optional("camera_gpu", &mut run.gpu_ms);
+                report_optional("water_trace_gpu", &mut run.water_ms);
+                report_optional("object_shadows_gpu", &mut run.shadow_ms);
+                report_optional("gi_bounce_gpu", &mut run.gi_ms);
                 println!("menu benchmark rss_kib={:?}", rss_kib());
-                exit.write(AppExit::Success);
+                assets.report();
+                if std::env::var("MINICRAFT_PLAY").as_deref() == Ok("menu-quality-bench") {
+                    save_screen(&mut commands, &screen, output.0.join("scene.png"), true);
+                } else {
+                    exit.write(AppExit::Success);
+                }
                 run.phase = 3;
             }
         }

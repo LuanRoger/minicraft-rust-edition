@@ -64,7 +64,12 @@ pub(super) fn install(app: &mut App) {
     );
 }
 
-fn configure(device: Res<RenderDevice>, adapter: Res<RenderAdapter>, mut frame: ResMut<Frame>) {
+fn configure(
+    device: Res<RenderDevice>,
+    adapter: Res<RenderAdapter>,
+    mut frame: ResMut<Frame>,
+    #[cfg(feature = "debug-tools")] capture: Option<Res<crate::debug::capture::Capture>>,
+) {
     let limits = device.limits();
     frame.supported = adapter
         .get_downlevel_capabilities()
@@ -81,6 +86,10 @@ fn configure(device: Res<RenderDevice>, adapter: Res<RenderAdapter>, mut frame: 
         && limits.max_storage_buffers_per_shader_stage >= 4
         && limits.max_storage_textures_per_shader_stage >= 1
         && limits.max_storage_buffer_binding_size >= 768 * 768 * 8 * 16;
+    #[cfg(feature = "debug-tools")]
+    if capture.is_some() && std::env::var_os("MINICRAFT_TEST_NO_GI").is_some() {
+        frame.supported = false;
+    }
 }
 
 impl LightingTargets<'_> {

@@ -4,8 +4,6 @@ use bevy::prelude::*;
 use std::collections::HashMap;
 
 pub(super) type Buttons = ButtonInput<Action>;
-const MOVE_DEADZONE: f32 = 0.22;
-const AIM_DEADZONE: f32 = 0.30;
 
 #[cfg(target_os = "linux")]
 pub(super) fn install_receiver_fix(app: &mut App) {
@@ -282,11 +280,12 @@ pub(super) fn sample(
     keys: Res<ButtonInput<KeyCode>>,
     pads: Query<(Entity, &Gamepad, Option<&Name>)>,
     mut sticks: Local<HashMap<Entity, [Vec2; 2]>>,
-    (game, pause, app_state, menu): (
+    (game, pause, app_state, menu, preferences): (
         Res<Game>,
         Option<Res<super::gameplay::pause::PauseMenu>>,
         Option<Res<State<crate::lifecycle::AppState>>>,
         Option<Res<super::gameplay::frontend::Menu>>,
+        Option<Res<crate::settings::Store>>,
     ),
     (time, mut clock, mut next): (
         Res<Time<Real>>,
@@ -299,6 +298,13 @@ pub(super) fn sample(
     use Action::*;
     use GamepadButton as Pad;
     use KeyCode as Key;
+    let preferences = preferences
+        .as_ref()
+        .map_or_else(crate::settings::Controls::default, |s| {
+            s.preferences.controls
+        });
+    let movement_deadzone = f32::from(preferences.movement_deadzone) / 100.;
+    let aim_deadzone = f32::from(preferences.aim_deadzone) / 100.;
     buttons.clear();
     let context = if app_state.as_ref().is_some_and(|app| {
         matches!(
@@ -315,7 +321,11 @@ pub(super) fn sample(
     let menu_context = match context {
         Context::Title => menu.as_ref().map_or(0, |menu| menu.input_context()),
         Context::Pause => pause.as_ref().map_or(0, |pause| {
-            u8::from(pause.settings) + 2 * u8::from(pause.help) + 4 * u8::from(pause.error_visible)
+            if pause.settings {
+                16 + pause.settings_context()
+            } else {
+                2 * u8::from(pause.help) + 4 * u8::from(pause.error_visible)
+            }
         }),
         _ => 0,
     };
@@ -333,8 +343,8 @@ pub(super) fn sample(
         let last = sticks.entry(id).or_default();
         let mut moved = false;
         for (prev, (axis, deadzone)) in last.iter_mut().zip([
-            (pad.left_stick(), MOVE_DEADZONE),
-            (pad.right_stick(), AIM_DEADZONE),
+            (pad.left_stick(), movement_deadzone),
+            (pad.right_stick(), aim_deadzone),
         ]) {
             if axis.length() <= deadzone {
                 *prev = Vec2::ZERO;
@@ -362,9 +372,13 @@ pub(super) fn sample(
     };
     let pad = state.active.and_then(|id| pads.get(id).ok());
     if old != state.active {
-        state.device = pad.map_or(Device::Keyboard, |(_, p, name)| family(p, name));
         state.aim = IVec2::ZERO;
     }
+    state.device = pad.map_or(Device::Keyboard, |(_, p, name)| match preferences.glyphs {
+        crate::settings::Glyphs::Automatic => family(p, name),
+        crate::settings::Glyphs::Xbox => Device::Xbox,
+        crate::settings::Glyphs::PlayStation => Device::PlayStation,
+    });
     if changed || old != state.active {
         state.repeat = default();
         // Walking into a menu must not move the selection until the stick returns.
@@ -476,8 +490,8 @@ pub(super) fn sample(
         buttons.reset_all();
     }
     if let Some(p) = pad {
-        state.movement = stick(p.left_stick(), MOVE_DEADZONE);
-        state.aim = cardinal(stick(p.right_stick(), AIM_DEADZONE), state.aim);
+        state.movement = stick(p.left_stick(), movement_deadzone);
+        state.aim = cardinal(stick(p.right_stick(), aim_deadzone), state.aim);
     } else {
         let down = |key| f32::from(keys.pressed(key));
         state.movement = Vec2::new(
@@ -675,6 +689,39 @@ mod tests {
                 .resource::<Buttons>()
                 .just_pressed(Action::Interact)
         );
+    }
+
+    #[test]
+    fn player_deadzones_and_glyph_override_affect_active_controller() {
+        let mut app = app();
+        let mut store = crate::settings::Store::open(Err("test only".into()));
+        store.preferences.controls.movement_deadzone = 50;
+        store.preferences.controls.aim_deadzone = 60;
+        store.preferences.controls.glyphs = crate::settings::Glyphs::PlayStation;
+        app.insert_resource(store);
+        let id = app.world_mut().spawn_empty().id();
+        connect(&mut app, id, None);
+        button(&mut app, id, Pad::South, 1.);
+        axis(&mut app, id, GamepadAxis::LeftStickX, 0.4);
+        axis(&mut app, id, GamepadAxis::RightStickX, 0.5);
+        app.update();
+        let controls = app.world().resource::<Controls>();
+        assert_eq!(controls.device, Device::PlayStation);
+        assert_eq!(controls.movement, Vec2::ZERO);
+        assert_eq!(controls.aim, IVec2::ZERO);
+        axis(&mut app, id, GamepadAxis::LeftStickX, 0.9);
+        axis(&mut app, id, GamepadAxis::RightStickX, 0.9);
+        app.update();
+        let controls = app.world().resource::<Controls>();
+        assert!(controls.movement.x > 0.);
+        assert_eq!(controls.aim, IVec2::X);
+        app.world_mut()
+            .resource_mut::<crate::settings::Store>()
+            .preferences
+            .controls
+            .glyphs = crate::settings::Glyphs::Xbox;
+        app.update();
+        assert_eq!(app.world().resource::<Controls>().device, Device::Xbox);
     }
 
     #[test]

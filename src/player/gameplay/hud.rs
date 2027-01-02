@@ -353,39 +353,28 @@ impl Art {
             return;
         }
         if view.pause.settings {
-            self.text(out, 12, 9, "SETTINGS", GOLD);
-            fill(out, 10, 23, 260, 1, EDGE);
-            let labels = [
-                format!("MASTER  {:3}%", (view.pause.master * 100.).round() as u32),
-                format!("MUSIC   {:3}%", (view.pause.music * 100.).round() as u32),
-                "RESTORE DEFAULTS".to_owned(),
-            ];
+            let (heading, labels) = view.pause.settings_menu.labels(
+                view.pause.preferences,
+                view.pause.reflection_supported,
+                view.pause.gi_supported,
+                view.pause.particle_capacity,
+                &view.pause.display_test,
+            );
+            self.text(out, 12, 9, heading, GOLD);
+            fill(out, 10, 23, width - 20, 1, EDGE);
             for (i, label) in labels.iter().enumerate() {
                 let y = 32 + i as u32 * 16;
-                let active = i == view.pause.settings_selected;
+                let active = view.pause.display_test.pending.is_none()
+                    && i == view.pause.settings_menu.selected;
                 if active {
-                    fill(out, 9, y - 3, 200, 14, SLOT);
+                    fill(out, 9, y - 3, width - 18, 14, SLOT);
                     fill(out, 9, y - 3, 2, 14, GOLD);
                 }
                 self.text(out, 20, y, label, if active { GOLD } else { TEXT });
+                if active && view.pause.settings_menu.adjustable() {
+                    self.text(out, width - 32, y, "< >", DIM);
+                }
             }
-            let message = &view.pause.feedback;
-            for (i, line) in wrap_text(message, 32, 3).iter().enumerate() {
-                self.text(
-                    out,
-                    12,
-                    84 + i as u32 * 12,
-                    line,
-                    if view.pause.ok { GREEN } else { RED },
-                );
-            }
-            self.text(
-                out,
-                12,
-                height - 18,
-                "[Left] [Right] CHANGE   [Cancel] BACK",
-                DIM,
-            );
             return;
         }
         self.text(out, 12, 9, "PAUSED", GOLD);
@@ -1005,9 +994,12 @@ struct PauseView {
     help_page: usize,
     error_visible: bool,
     error_page: usize,
-    settings_selected: usize,
-    master: f32,
-    music: f32,
+    settings_menu: super::settings_menu::Menu,
+    preferences: crate::settings::Preferences,
+    reflection_supported: bool,
+    gi_supported: bool,
+    particle_capacity: u32,
+    display_test: crate::settings::DisplayTest,
 }
 
 #[derive(PartialEq)]
@@ -1028,6 +1020,7 @@ pub(super) struct View {
     boss: Option<u8>,
     size: UVec2,
     scale: f32,
+    hud_scale: u8,
     enabled: bool,
 }
 
@@ -1055,6 +1048,10 @@ pub(super) fn draw(
     (mut art, controls): (ResMut<Art>, Res<Controls>),
     pause_menu: Res<super::pause::PauseMenu>,
     settings: Res<crate::settings::Store>,
+    display_test: Res<crate::settings::DisplayTest>,
+    reflection: Option<Res<crate::rendering::reflection::Frame>>,
+    gi: Option<Res<crate::lighting::gi::Frame>>,
+    particles: Option<Res<crate::rendering::particles::Settings>>,
     grid: crate::rendering::presentation::Grid,
     mut last: Local<Option<View>>,
     mut images: ResMut<Assets<Image>>,
@@ -1105,9 +1102,12 @@ pub(super) fn draw(
             help_page: pause_menu.help_page,
             error_visible: pause_menu.error_visible,
             error_page: pause_menu.error_page,
-            settings_selected: pause_menu.settings_selected,
-            master: settings.preferences.master,
-            music: settings.preferences.music,
+            settings_menu: pause_menu.settings_menu.clone(),
+            preferences: settings.preferences,
+            reflection_supported: reflection.as_ref().is_some_and(|frame| frame.supported),
+            gi_supported: gi.as_ref().is_some_and(|frame| frame.supported),
+            particle_capacity: particles.as_ref().map_or(0, |p| p.effective_capacity()),
+            display_test: *display_test,
         },
         armor: game.armor,
         menu: game.menu,
@@ -1126,6 +1126,7 @@ pub(super) fn draw(
         boss: game.encounter.filter(|b| b.engaged).map(|b| b.hp),
         size,
         scale,
+        hud_scale: settings.preferences.display.hud_scale,
         enabled: game.enabled,
     };
     if last.as_ref() == Some(&view) {
@@ -1134,9 +1135,7 @@ pub(super) fn draw(
     if art.device != view.device {
         art.device = view.device;
     }
-    let scale = (view.size.x / 480).min(view.size.y / 270).max(1);
-    let logical = view.size / scale;
-    let unit = |v: u32| px((v * scale) as f32 / view.scale);
+    let base_scale = (view.size.x / 480).min(view.size.y / 270).max(1);
     let bag = &view.bag;
     for (kind, mut node, image) in &mut nodes {
         if last.as_ref().is_some_and(|old| {
@@ -1146,6 +1145,7 @@ pub(super) fn draw(
                 && old.menu == view.menu
                 && old.size == view.size
                 && old.scale == view.scale
+                && old.hud_scale == view.hud_scale
                 && match kind {
                     Panel::Message => old.message == message && old.bag.open == bag.open,
                     Panel::Boss => old.boss == view.boss && old.bag.open == bag.open,
@@ -1178,21 +1178,23 @@ pub(super) fn draw(
             (344, 52 + visible as u32 * 14)
         } else if matches!(kind, Panel::Pause) && view.pause.help {
             (344, 228)
+        } else if matches!(kind, Panel::Pause) && view.pause.settings {
+            let rows = view
+                .pause
+                .settings_menu
+                .labels(
+                    view.pause.preferences,
+                    view.pause.reflection_supported,
+                    view.pause.gi_supported,
+                    view.pause.particle_capacity,
+                    &view.pause.display_test,
+                )
+                .1
+                .len();
+            (344, 40 + rows as u32 * 16)
         } else if matches!(kind, Panel::Pause) {
-            let notice = if view.pause.settings {
-                !view.pause.feedback.is_empty()
-            } else {
-                !view.pause.feedback.is_empty() || view.pause.error.is_some()
-            };
-            (
-                280,
-                match (view.pause.settings, notice) {
-                    (true, true) => 156,
-                    (true, false) => 112,
-                    (false, true) => 176,
-                    (false, false) => 132,
-                },
-            )
+            let notice = !view.pause.feedback.is_empty() || view.pause.error.is_some();
+            (280, if notice { 176 } else { 132 })
         } else {
             kind.size()
         };
@@ -1214,6 +1216,17 @@ pub(super) fn draw(
             continue;
         }
         node.display = Display::Flex;
+        let scale = if matches!(
+            kind,
+            Panel::Status | Panel::Belt | Panel::Boss | Panel::Message
+        ) {
+            (base_scale * u32::from(view.hud_scale))
+                .min((view.size.x / 280).min(view.size.y / 120).max(1))
+        } else {
+            base_scale
+        };
+        let logical = view.size / scale;
+        let unit = |v: u32| px((v * scale) as f32 / view.scale);
         let center = logical.x.saturating_sub(w) / 2;
         let bottom = logical.y.saturating_sub(h + 7);
         let (x, y) = match kind {

@@ -305,6 +305,9 @@ pub(crate) struct Lighting {
     pub slopes: bool,
     pub strength: f32,
     pub sprite_normals: bool,
+    pub cloud_shadows: bool,
+    pub mist: bool,
+    pub scattering: bool,
     pub sprite_strength: f32,
     pub sprite_view: SpriteView,
     pub variation: bool,
@@ -364,6 +367,9 @@ impl Default for Lighting {
             slopes: true,
             strength: 1.65,
             sprite_normals: true,
+            cloud_shadows: true,
+            mist: true,
+            scattering: true,
             sprite_strength: 1.,
             sprite_view: SpriteView::Lit,
             variation: true,
@@ -490,7 +496,12 @@ fn extract_sky(
     } = &*environment;
     commands.insert_resource(**sky);
     commands.insert_resource(**lighting);
-    let (visible_clouds, conditions) = sky.visible_weather(**clouds, **weather);
+    let (mut visible_clouds, mut conditions) = sky.visible_weather(**clouds, **weather);
+    if !sky.layer.underground() {
+        visible_clouds.enabled &= lighting.cloud_shadows;
+        conditions.mist = lighting.mist;
+        conditions.scattering = lighting.scattering;
+    }
     commands.insert_resource(visible_clouds);
     commands.insert_resource(conditions);
     commands.insert_resource((**map).clone());

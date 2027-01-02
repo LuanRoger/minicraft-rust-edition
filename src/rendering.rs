@@ -1,6 +1,7 @@
 mod atlas;
 pub(crate) mod particles;
 pub mod presentation;
+pub(crate) mod readiness;
 pub mod reflection;
 #[cfg(feature = "debug-tools")]
 pub(crate) use particles::WindSettings;

@@ -47,13 +47,17 @@ impl Capture {
         let size = std::env::var("MINICRAFT_PLAY")
             .ok()
             .map(|mode| match mode.as_str() {
-                "inventory-native" | "gamepad-native" | "progression-native" | "menu-native" => {
-                    UVec2::new(480, 270)
-                }
+                "inventory-native"
+                | "gamepad-native"
+                | "progression-native"
+                | "menu-native"
+                | "menu-settings-native" => UVec2::new(480, 270),
                 "inventory-small" => UVec2::new(640, 360),
-                "inventory-large" | "gamepad-large" | "progression-large" | "menu-large" => {
-                    UVec2::new(1920, 1080)
-                }
+                "inventory-large"
+                | "gamepad-large"
+                | "progression-large"
+                | "menu-large"
+                | "menu-settings-large" => UVec2::new(1920, 1080),
                 "small" | "build-small" => UVec2::new(640, 360),
                 "large" | "build-large" => UVec2::new(1920, 1080),
                 _ => UVec2::new(1280, 720),
@@ -135,15 +139,29 @@ pub(super) fn install(app: &mut App) {
                 app.init_resource::<menu::Run>()
                     .add_systems(PreUpdate, menu::controller.after(bevy::input::InputSystems));
             }
+            Ok("menu-music") => {
+                app.init_resource::<menu::Run>()
+                    .add_systems(PreUpdate, menu::music.after(bevy::input::InputSystems));
+            }
+            Ok("menu-settings" | "menu-settings-native" | "menu-settings-large") => {
+                app.init_resource::<menu::Run>()
+                    .add_systems(PreUpdate, menu::settings.after(bevy::input::InputSystems));
+            }
             Ok("menu-restart") => {
                 app.init_resource::<menu::Run>()
                     .add_systems(PreUpdate, menu::restart.after(bevy::input::InputSystems));
+            }
+            Ok("menu-settings-restart") => {
+                app.init_resource::<menu::Run>().add_systems(
+                    PreUpdate,
+                    menu::settings_restart.after(bevy::input::InputSystems),
+                );
             }
             Ok("menu-video") => {
                 app.init_resource::<menu::Run>()
                     .add_systems(PreUpdate, menu::video.after(bevy::input::InputSystems));
             }
-            Ok("menu-bench") => {
+            Ok("menu-bench" | "menu-quality-bench") => {
                 app.init_resource::<menu::Run>()
                     .add_systems(PreUpdate, menu::measure.after(bevy::input::InputSystems));
             }
@@ -292,7 +310,10 @@ fn setup(
     mut particles: ResMut<particles::Settings>,
 ) {
     if menu_replay() {
-        if std::env::var("MINICRAFT_PLAY").as_deref() != Ok("menu-restart") {
+        if !matches!(
+            std::env::var("MINICRAFT_PLAY").as_deref(),
+            Ok("menu-restart" | "menu-settings-restart")
+        ) {
             if std::env::var("MINICRAFT_PLAY").as_deref() == Ok("menu-error") {
                 std::fs::create_dir_all(output.0.join("saves")).unwrap();
                 std::fs::write(output.0.join("saves/world.ron"), b"corrupt replay save").unwrap();
@@ -300,9 +321,22 @@ fn setup(
             commands.insert_resource(crate::save::SaveStore(Ok(crate::save::SavePaths::in_dir(
                 output.0.join("saves"),
             ))));
-            commands.insert_resource(crate::settings::Store::open(Ok(output
-                .0
-                .join("settings.ron"))));
+            let mut settings = crate::settings::Store::open(Ok(output.0.join("settings.ron")));
+            if std::env::var("MINICRAFT_PLAY").as_deref() == Ok("menu-quality-bench") {
+                settings.preferences.display.vsync = false;
+                settings.preferences.graphics = crate::settings::Graphics::preset(
+                    match std::env::var("MINICRAFT_PRESET").as_deref() {
+                        Ok("low") => crate::settings::Preset::Low,
+                        Ok("medium") => crate::settings::Preset::Medium,
+                        _ => crate::settings::Preset::High,
+                    },
+                );
+                if std::env::var("MINICRAFT_REFLECTION").as_deref() == Ok("environment") {
+                    settings.preferences.graphics.reflection =
+                        crate::settings::Reflection::Environment;
+                }
+            }
+            commands.insert_resource(settings);
         }
         return;
     }

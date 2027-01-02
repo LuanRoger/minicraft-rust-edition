@@ -36,11 +36,17 @@ pub(crate) struct Menu {
     editing: bool,
     previous_seed: String,
     page: usize,
+    settings_menu: super::settings_menu::Menu,
 }
 
 impl Menu {
     pub(crate) fn input_context(&self) -> u8 {
-        self.screen as u8 * 4 + 2 * u8::from(self.editing) + u8::from(!self.error.is_empty())
+        self.screen as u8 * 16
+            + if self.screen == Screen::Settings {
+                self.settings_menu.context()
+            } else {
+                2 * u8::from(self.editing) + u8::from(!self.error.is_empty())
+            }
     }
 
     pub(super) fn fail(&mut self, error: impl Into<String>) {
@@ -89,6 +95,7 @@ pub(super) fn setup(
     commands.spawn((
         Frontend,
         UiTargetCamera(*screen),
+        GlobalZIndex(200),
         ImageNode::new(images.add(hud::texture(RgbaImage::new(480, 270)))),
         Node {
             position_type: PositionType::Absolute,
@@ -103,6 +110,22 @@ pub(crate) fn enter(mut menu: ResMut<Menu>, store: Res<SaveStore>) {
     menu.selected = usize::from(!menu.can_continue);
     menu.screen = Screen::Main;
     menu.editing = false;
+}
+
+pub(super) fn render_failure(
+    state: Res<State<AppState>>,
+    stream: Res<crate::streaming::Stream>,
+    ready: Res<crate::rendering::readiness::Readiness>,
+    mut menu: ResMut<Menu>,
+    mut reported: Local<Option<u32>>,
+) {
+    if *state.get() == AppState::Title
+        && ready.failed(stream.revision)
+        && *reported != Some(stream.revision)
+    {
+        menu.fail("Renderer initialization failed; check the graphics settings");
+        *reported = Some(stream.revision);
+    }
 }
 
 fn has_save(store: &SaveStore) -> bool {
@@ -123,6 +146,7 @@ pub(super) fn input(
     mut loading: ResMut<super::loading::Loading>,
     mut settings: ResMut<crate::settings::Store>,
     mut audio: ResMut<crate::audio::Settings>,
+    mut display_test: ResMut<crate::settings::DisplayTest>,
     mut typed: MessageReader<KeyboardInput>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -169,6 +193,20 @@ pub(super) fn input(
         }
         return;
     }
+    if menu.screen == Screen::Settings {
+        match menu
+            .settings_menu
+            .input(&keys, &mut settings, &mut audio, &mut display_test)
+        {
+            Ok(super::settings_menu::Outcome::Close) => menu.screen = Screen::Main,
+            Ok(super::settings_menu::Outcome::Changed) => {
+                game.sound(crate::audio::Sound::Select, None)
+            }
+            Ok(super::settings_menu::Outcome::None) => {}
+            Err(error) => menu.error = error,
+        }
+        return;
+    }
     let direction =
         i32::from(keys.just_pressed(Action::Down)) - i32::from(keys.just_pressed(Action::Up));
     if direction != 0 {
@@ -180,9 +218,10 @@ pub(super) fn input(
                     break;
                 }
             },
-            Screen::NewWorld | Screen::Settings => {
+            Screen::NewWorld => {
                 menu.sub_selected = (menu.sub_selected as i32 + direction).rem_euclid(4) as usize;
             }
+            Screen::Settings => unreachable!(),
             Screen::Confirm => menu.sub_selected = 1 - menu.sub_selected,
             Screen::Help | Screen::Credits => {
                 let documents = if menu.screen == Screen::Help {
@@ -222,24 +261,6 @@ pub(super) fn input(
         }
         return;
     }
-    if menu.screen == Screen::Settings {
-        let change = i32::from(keys.just_pressed(Action::Right))
-            - i32::from(keys.just_pressed(Action::Left));
-        let restore = menu.sub_selected == 2 && keys.just_pressed(Action::Confirm);
-        if change != 0 && menu.sub_selected < 2 || restore {
-            match crate::settings::change_audio(
-                &mut settings,
-                &mut audio,
-                menu.sub_selected,
-                change,
-                restore,
-            ) {
-                Ok(()) => menu.error.clear(),
-                Err(error) => menu.error = error,
-            }
-            return;
-        }
-    }
     if keys.just_pressed(Action::Confirm) {
         game.sound(crate::audio::Sound::Confirm, None);
         match menu.screen {
@@ -258,7 +279,7 @@ pub(super) fn input(
                     menu.error.clear();
                 }
                 2 => {
-                    menu.sub_selected = 0;
+                    menu.settings_menu = default();
                     menu.screen = Screen::Settings;
                     menu.error = settings.error.clone().unwrap_or_default();
                 }
@@ -309,9 +330,8 @@ pub(super) fn input(
                 menu.screen = Screen::NewWorld;
                 menu.sub_selected = 2;
             }
-            Screen::Settings if menu.sub_selected == 3 => menu.screen = Screen::Main,
+            Screen::Settings => unreachable!(),
             Screen::Help | Screen::Credits => {}
-            _ => {}
         }
     }
 }
@@ -323,7 +343,12 @@ type RenderSnapshot = (
     f32,
     AppState,
     (usize, usize),
+    bool,
     crate::settings::Preferences,
+    bool,
+    bool,
+    u32,
+    Option<u32>,
 );
 
 #[allow(clippy::too_many_arguments)]
@@ -333,6 +358,10 @@ pub(super) fn draw(
     controls: Res<Controls>,
     loading: Res<super::loading::Loading>,
     settings: Res<crate::settings::Store>,
+    display_test: Res<crate::settings::DisplayTest>,
+    reflection: Option<Res<crate::rendering::reflection::Frame>>,
+    gi: Option<Res<crate::lighting::gi::Frame>>,
+    particles: Option<Res<crate::rendering::particles::Settings>>,
     grid: crate::rendering::presentation::Grid,
     mut art: ResMut<hud::Art>,
     mut images: ResMut<Assets<Image>>,
@@ -348,7 +377,14 @@ pub(super) fn draw(
         dpi,
         *state.get(),
         loading.progress,
+        loading.committed,
         settings.preferences,
+        reflection.as_ref().is_some_and(|frame| frame.supported),
+        gi.as_ref().is_some_and(|frame| frame.supported),
+        particles.as_ref().map_or(0, |p| p.effective_capacity()),
+        display_test
+            .pending
+            .map(|_| display_test.seconds.ceil() as u32),
     );
     if last.as_ref() == Some(&snapshot) {
         return;
@@ -379,14 +415,20 @@ pub(super) fn draw(
     imageops::overlay(&mut out, logo, 120, 16);
     if *state.get() == AppState::Loading {
         hud::panel(&mut out, 140, 90, 200, 64);
-        let label = if loading.progress.1 == 0 {
+        let label = if loading.committed {
+            "PREPARING GRAPHICS"
+        } else if loading.progress.1 == 0 {
             "LOADING WORLD"
         } else {
             "GENERATING WORLD"
         };
         art.text(&mut out, 155, 101, label, hud::GOLD);
-        art.loading_bar(&mut out, 196, 120, loading.progress.0, loading.progress.1);
-        if loading.progress.1 != 0 {
+        if loading.committed {
+            art.text(&mut out, 155, 124, "[Cancel] BACK", hud::DIM);
+        } else {
+            art.loading_bar(&mut out, 196, 120, loading.progress.0, loading.progress.1);
+        }
+        if loading.progress.1 != 0 && !loading.committed {
             art.text(
                 &mut out,
                 211,
@@ -450,42 +492,55 @@ pub(super) fn draw(
                 }
                 art.text(&mut out, 164, 212, "[Confirm] SELECT", hud::DIM);
             }
-            Screen::NewWorld | Screen::Settings => {
+            Screen::Settings => {
+                let (heading, labels) = menu.settings_menu.labels(
+                    settings.preferences,
+                    reflection.as_ref().is_some_and(|frame| frame.supported),
+                    gi.as_ref().is_some_and(|frame| frame.supported),
+                    particles.as_ref().map_or(0, |p| p.effective_capacity()),
+                    &display_test,
+                );
+                let height = 38 + labels.len() as u32 * 17;
+                hud::panel(&mut out, 64, 73, 352, height);
+                art.text(&mut out, 76, 82, heading, hud::GOLD);
+                hud::fill(&mut out, 74, 94, 332, 1, hud::EDGE);
+                for (i, label) in labels.iter().enumerate() {
+                    let y = 103 + i as u32 * 17;
+                    let active = display_test.pending.is_none() && i == menu.settings_menu.selected;
+                    if active {
+                        hud::fill(&mut out, 73, y - 3, 334, 14, hud::SLOT);
+                        hud::fill(&mut out, 73, y - 3, 2, 14, hud::GOLD);
+                    }
+                    art.text(
+                        &mut out,
+                        83,
+                        y,
+                        label,
+                        if active { hud::GOLD } else { hud::TEXT },
+                    );
+                    if active && menu.settings_menu.adjustable() {
+                        art.text(&mut out, 376, y, "< >", hud::DIM);
+                    }
+                }
+            }
+            Screen::NewWorld => {
                 hud::panel(&mut out, 100, 73, 280, 132);
-                let (heading, labels) = if menu.screen == Screen::NewWorld {
-                    (
-                        "NEW WORLD",
-                        vec![
-                            format!(
-                                "SEED  {}",
-                                if menu.editing && menu.seed.is_empty() {
-                                    "?"
-                                } else {
-                                    &menu.seed
-                                }
-                            ),
-                            "RANDOMIZE SEED".to_owned(),
-                            "CREATE WORLD".to_owned(),
-                            "BACK".to_owned(),
-                        ],
-                    )
-                } else {
-                    (
-                        "SETTINGS",
-                        vec![
-                            format!(
-                                "MASTER  {:3}%",
-                                (settings.preferences.master * 100.).round() as u32
-                            ),
-                            format!(
-                                "MUSIC   {:3}%",
-                                (settings.preferences.music * 100.).round() as u32
-                            ),
-                            "RESTORE DEFAULTS".to_owned(),
-                            "BACK".to_owned(),
-                        ],
-                    )
-                };
+                let (heading, labels) = (
+                    "NEW WORLD",
+                    vec![
+                        format!(
+                            "SEED  {}",
+                            if menu.editing && menu.seed.is_empty() {
+                                "?"
+                            } else {
+                                &menu.seed
+                            }
+                        ),
+                        "RANDOMIZE SEED".to_owned(),
+                        "CREATE WORLD".to_owned(),
+                        "BACK".to_owned(),
+                    ],
+                );
                 art.text(&mut out, 112, 82, heading, hud::GOLD);
                 hud::fill(&mut out, 110, 94, 260, 1, hud::EDGE);
                 for (i, label) in labels.iter().enumerate() {
@@ -505,8 +560,6 @@ pub(super) fn draw(
                 }
                 let prompt = if menu.editing {
                     "ENTER NUMERIC SEED"
-                } else if menu.screen == Screen::Settings {
-                    "[Left] [Right] CHANGE  [Cancel] BACK"
                 } else {
                     "[Confirm] SELECT  [Cancel] BACK"
                 };
@@ -622,6 +675,7 @@ mod tests {
             .init_resource::<Buttons>()
             .init_resource::<super::super::loading::Loading>()
             .init_resource::<crate::audio::Settings>()
+            .init_resource::<crate::settings::DisplayTest>()
             .insert_resource(crate::settings::Store::open(Ok(dir.0.join("settings.ron"))))
             .insert_resource(SaveStore(Ok(crate::save::SavePaths::in_dir(
                 dir.0.join("saves"),

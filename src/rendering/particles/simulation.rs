@@ -75,10 +75,8 @@ impl Default for Capacity {
 impl Capacity {
     pub(super) const MIN: Self = Self(2);
     pub(super) const DEFAULT: Self = Self(65_536);
-    #[cfg(any(test, feature = "debug-tools"))]
     pub(super) const MAX: Self = Self(262_144);
 
-    #[cfg(any(test, feature = "debug-tools"))]
     pub(super) fn new(count: u32) -> Option<Self> {
         ((Self::MIN.0..=Self::MAX.0).contains(&count) && count.is_multiple_of(2))
             .then_some(Self(count))

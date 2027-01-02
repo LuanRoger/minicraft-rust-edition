@@ -128,11 +128,12 @@ pub(super) fn panel(ui: &mut egui::Ui, live: LiveSettings) {
                 ui.checkbox(&mut weather.wave_wind, "Wind on water");
                 ui.checkbox(&mut particles.streaks, "Rain streaks");
                 ui.checkbox(&mut particles.impacts, "Rain impacts and ripples");
-                ui.checkbox(&mut weather.mist, "Ground mist");
-                ui.checkbox(&mut weather.scattering, "Sun shafts · four height slices");
+                ui.checkbox(&mut lighting.mist, "Ground mist");
+                ui.checkbox(&mut lighting.scattering, "Sun shafts · four height slices");
                 ui.checkbox(&mut weather.moisture, "Surface wetness");
                 ui.checkbox(&mut weather.pools, "Temporary pools");
                 let mut next = *clouds;
+                ui.checkbox(&mut lighting.cloud_shadows, "Cloud shadows");
                 cloud_controls(ui, &mut next);
                 clouds.set_if_neq(next);
             });
@@ -161,7 +162,7 @@ pub(super) fn panel(ui: &mut egui::Ui, live: LiveSettings) {
     ui.collapsing("Shadows · live", |ui| {
         shadow_controls(ui, &mut shadows, &rays);
     });
-    ui.collapsing("Global illumination · experimental", |ui| {
+    ui.collapsing("Global illumination", |ui| {
                 if !transport.supported {
                     ui.label("Compute unavailable · direct only");
                     return;
@@ -404,7 +405,6 @@ pub(super) fn controls(ui: &mut egui::Ui, clock: &mut WorldClock, sky: &Sky, lig
 }
 
 pub(super) fn cloud_controls(ui: &mut egui::Ui, clouds: &mut Clouds) {
-    ui.checkbox(&mut clouds.enabled, "Cloud shadows");
     ui.checkbox(&mut clouds.paused, "Pause cloud motion");
     ui.add(egui::Slider::new(&mut clouds.contrast, 0.5..=2.0).text("Density contrast"));
     ui.add(egui::Slider::new(&mut clouds.scale, 80.0..=768.0).text("Feature size (px)"));

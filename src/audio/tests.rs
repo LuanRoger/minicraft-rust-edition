@@ -20,16 +20,18 @@ fn every_layer_has_a_track_and_surface_has_alternatives() {
         assert!(
             TRACKS
                 .iter()
-                .any(|(_, track_layer, _)| *track_layer == layer)
+                .any(|(_, track_layer, _)| *track_layer == Some(layer))
         );
     }
     assert_eq!(
         TRACKS
             .iter()
-            .filter(|(_, layer, _)| *layer == Layer::Surface)
+            .filter(|(_, layer, _)| *layer == Some(Layer::Surface))
             .count(),
         2
     );
+    assert_eq!(TRACKS[MENU_TRACK].0, "menu.mp3");
+    assert_eq!(TRACKS[MENU_TRACK].1, None);
 }
 
 #[test]
@@ -242,8 +244,15 @@ fn title_music_and_gameplay_scheduler_do_not_compete() {
     {
         let runtime = app.world().resource::<Runtime>();
         assert_eq!(runtime.title_mode, Some(true));
-        assert!(runtime.desired == Some(1) || runtime.last_track == Some(1));
+        assert!(runtime.desired == Some(MENU_TRACK) || runtime.last_track == Some(MENU_TRACK));
         assert!(runtime.music.len() <= 2);
+    }
+    app.insert_resource(State::new(AppState::Loading));
+    app.update();
+    {
+        let runtime = app.world().resource::<Runtime>();
+        assert_eq!(runtime.title_mode, Some(true));
+        assert!(runtime.desired == Some(MENU_TRACK) || runtime.last_track == Some(MENU_TRACK));
     }
     app.insert_resource(State::new(AppState::Gameplay));
     app.update();
@@ -260,7 +269,7 @@ fn title_music_and_gameplay_scheduler_do_not_compete() {
     app.update();
     let runtime = app.world().resource::<Runtime>();
     assert_eq!(runtime.title_mode, Some(true));
-    assert!(runtime.desired == Some(1) || runtime.last_track == Some(1));
+    assert!(runtime.desired == Some(MENU_TRACK) || runtime.last_track == Some(MENU_TRACK));
     assert!(runtime.music.len() <= 2);
 }
 

@@ -309,7 +309,7 @@ pub(crate) fn control(
     (mut config, stream): (ResMut<crate::WorldConfig>, Res<Stream>),
     (mut game, time): (ResMut<gameplay::Game>, Res<Time>),
     mut player: Single<&mut Player>,
-    mut zoom: ResMut<Zoom>,
+    (mut zoom, mut preferences): (ResMut<Zoom>, Option<ResMut<crate::settings::Store>>),
     mut camera: Single<&mut Transform, With<TerrainCamera>>,
     #[cfg(feature = "debug-tools")] input: Res<bevy_egui::input::EguiWantsInput>,
 ) {
@@ -369,12 +369,28 @@ pub(crate) fn control(
             .extend(0.);
         return;
     }
-    if keys.just_pressed(Action::ZoomOut) {
-        zoom.0 = (zoom.0 - 1).max(-1);
+    let next_zoom = if keys.just_pressed(Action::ZoomOut) {
+        Some((zoom.0 - 1).max(-1))
     } else if keys.just_pressed(Action::ZoomIn) {
-        zoom.0 = (zoom.0 + 1).min(2);
+        Some((zoom.0 + 1).min(2))
     } else if keys.just_pressed(Action::ZoomReset) {
-        zoom.0 = 0;
+        Some(0)
+    } else {
+        None
+    };
+    if let Some(next) = next_zoom.filter(|next| *next != zoom.0) {
+        let saved = if let Some(store) = &mut preferences {
+            let mut next_preferences = store.preferences;
+            next_preferences.display.zoom = next;
+            store.save(next_preferences).is_ok()
+        } else {
+            true
+        };
+        if saved {
+            zoom.0 = next;
+        } else {
+            game.notice = "SETTINGS NOT SAVED";
+        }
     }
     let direction = controls.movement.as_dvec2();
     #[cfg(feature = "debug-tools")]

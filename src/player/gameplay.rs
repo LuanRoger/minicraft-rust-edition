@@ -12,6 +12,7 @@ mod hud;
 mod items;
 mod loading;
 pub(super) mod pause;
+mod settings_menu;
 mod text;
 #[cfg(feature = "debug-tools")]
 pub(crate) use pause::startup_load;
@@ -76,6 +77,21 @@ pub(crate) fn install(app: &mut App) {
                 .before(super::control),
         )
         .add_systems(Update, frontend::input.after(input::sample))
+        .add_systems(Update, frontend::render_failure)
+        .add_systems(
+            Update,
+            crate::settings::sync_graphics
+                .after(frontend::input)
+                .after(pause::handle)
+                .before(streaming::stream_chunks),
+        )
+        .add_systems(
+            Update,
+            crate::settings::sync_display
+                .after(frontend::input)
+                .after(pause::handle)
+                .before(streaming::stream_chunks),
+        )
         .add_systems(
             Update,
             loading::poll

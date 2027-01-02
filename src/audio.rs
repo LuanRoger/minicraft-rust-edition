@@ -14,41 +14,47 @@ use std::{collections::VecDeque, path::Path, time::Duration};
 const MAX_EFFECTS: usize = 24;
 const HISTORY: usize = 64;
 const DEFAULT_RADIUS: f32 = 192.0;
-const TRACKS: [(&str, Layer, &[u8]); 7] = [
+const MENU_TRACK: usize = 7;
+const TRACKS: [(&str, Option<Layer>, &[u8]); 8] = [
     (
         "sky.mp3",
-        Layer::Sky,
+        Some(Layer::Sky),
         include_bytes!("../resources/assets/sound/musics/sky.mp3"),
     ),
     (
         "surface-home.mp3",
-        Layer::Surface,
+        Some(Layer::Surface),
         include_bytes!("../resources/assets/sound/musics/surface-home.mp3"),
     ),
     (
         "surface-remember.mp3",
-        Layer::Surface,
+        Some(Layer::Surface),
         include_bytes!("../resources/assets/sound/musics/surface-remember.mp3"),
     ),
     (
         "iron.mp3",
-        Layer::Iron,
+        Some(Layer::Iron),
         include_bytes!("../resources/assets/sound/musics/iron.mp3"),
     ),
     (
         "gold.mp3",
-        Layer::Gold,
+        Some(Layer::Gold),
         include_bytes!("../resources/assets/sound/musics/gold.mp3"),
     ),
     (
         "lava.mp3",
-        Layer::Lava,
+        Some(Layer::Lava),
         include_bytes!("../resources/assets/sound/musics/lava.mp3"),
     ),
     (
         "dungeon.mp3",
-        Layer::Dungeon,
+        Some(Layer::Dungeon),
         include_bytes!("../resources/assets/sound/musics/dungeon.mp3"),
+    ),
+    (
+        "menu.mp3",
+        None,
+        include_bytes!("../resources/assets/sound/musics/menu.mp3"),
     ),
 ];
 const SOUNDS: [(&str, &[u8]); 10] = [
@@ -324,7 +330,7 @@ pub(crate) struct Runtime {
     last_track: Option<usize>,
     countdown: f32,
     random: u64,
-    failed: [bool; 7],
+    failed: [bool; TRACKS.len()],
     pub automatic: bool,
     pub history: VecDeque<String>,
     #[cfg(feature = "debug-tools")]
@@ -368,7 +374,7 @@ impl Default for Runtime {
             last_track: None,
             countdown: 0.0,
             random: 0x8523_6a4b_1f97_31ab,
-            failed: [false; 7],
+            failed: [false; TRACKS.len()],
             automatic: true,
             history: VecDeque::with_capacity(HISTORY),
             #[cfg(feature = "debug-tools")]
@@ -412,6 +418,17 @@ impl Runtime {
     }
 
     #[cfg(feature = "debug-tools")]
+    pub(crate) fn menu_instance(
+        &self,
+        channel: &AudioChannel<MusicChannel>,
+    ) -> Option<(bevy::asset::AssetId<AudioInstance>, PlaybackState)> {
+        self.music
+            .iter()
+            .find(|music| music.track == MENU_TRACK && !music.stopping)
+            .map(|music| (music.instance.id(), channel.state(&music.instance)))
+    }
+
+    #[cfg(feature = "debug-tools")]
     pub(crate) fn effect_count(&self) -> usize {
         self.active_effects.len()
     }
@@ -434,10 +451,10 @@ impl Runtime {
         min + self.random() * (max - min)
     }
     fn select_track(&mut self, layer: Layer) -> Option<usize> {
-        let mut choices = [0; 7];
+        let mut choices = [0; TRACKS.len()];
         let mut count = 0;
         for (i, (_, track_layer, _)) in TRACKS.iter().enumerate() {
-            if *track_layer == layer && !self.failed[i] {
+            if *track_layer == Some(layer) && !self.failed[i] {
                 choices[count] = i;
                 count += 1;
             }
@@ -586,9 +603,9 @@ fn update(
     settings: Res<Settings>,
     mut mixer: ResMut<Mixer>,
     mut radius: ResMut<DefaultSpatialRadius>,
-    real: Res<Time<Real>>,
-    virtual_time: Res<Time<Virtual>>,
+    (real, virtual_time): (Res<Time<Real>>, Res<Time<Virtual>>),
     (stream, app_state): (Res<Stream>, Option<Res<State<crate::lifecycle::AppState>>>),
+    readiness: Option<Res<crate::rendering::readiness::Readiness>>,
     mut game: ResMut<Game>,
     player: Option<Single<&Player>>,
     mut emitters: Query<(&EmitterPosition, &mut Transform)>,
@@ -734,6 +751,9 @@ fn update(
             crate::lifecycle::AppState::Title | crate::lifecycle::AppState::Loading
         )
     });
+    let title_ready = readiness
+        .as_ref()
+        .is_none_or(|ready| ready.ready(stream.revision) || ready.failed(stream.revision));
     let mode_changed = if app_state.is_some() {
         let previous = runtime.title_mode.replace(title);
         previous.is_some_and(|previous| previous != title) || previous.is_none() && title
@@ -788,10 +808,12 @@ fn update(
     runtime.revision = Some(stream.revision);
     if mode_changed {
         world_channel.stop();
-        stop_music(&mut runtime, &mut instances, settings.crossfade.min(4.0));
+        stop_music(&mut runtime, &mut instances, 3.0);
         if runtime.automatic {
-            let track = if title {
-                (!runtime.failed[1]).then_some(1)
+            let track = if title && title_ready {
+                (!runtime.failed[MENU_TRACK]).then_some(MENU_TRACK)
+            } else if title {
+                None
             } else {
                 runtime.select_track(stream.layer)
             };
@@ -866,9 +888,16 @@ fn update(
                 runtime.loading = None;
             }
             LoadState::Loaded if runtime.music.len() < 2 => {
-                let instance = music_channel
-                    .play(source.clone())
-                    .fade_in(AudioTween::linear(duration(settings.fade_in)))
+                let mut playback = music_channel.play(source.clone());
+                if track == MENU_TRACK {
+                    playback.looped();
+                }
+                let instance = playback
+                    .fade_in(AudioTween::linear(duration(if track == MENU_TRACK {
+                        3.0
+                    } else {
+                        settings.fade_in
+                    })))
                     .handle();
                 runtime.music.push(MusicInstance {
                     #[cfg(feature = "debug-tools")]
@@ -900,13 +929,14 @@ fn update(
         request_music(&mut runtime, &assets, track);
     }
     if title
+        && title_ready
         && runtime.automatic
-        && !runtime.failed[1]
+        && !runtime.failed[MENU_TRACK]
         && runtime.loading.is_none()
         && runtime.desired.is_none()
         && runtime.music.is_empty()
     {
-        request_music(&mut runtime, &assets, 1);
+        request_music(&mut runtime, &assets, MENU_TRACK);
     } else if !title
         && runtime.automatic
         && runtime.loading.is_none()

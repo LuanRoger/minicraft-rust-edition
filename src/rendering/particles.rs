@@ -26,6 +26,7 @@ use bevy::{
 #[extract_app(RenderApp)]
 pub(crate) struct Settings {
     capacity: simulation::Capacity,
+    supported: bool,
     pub enabled: bool,
     pub effects: [bool; 4],
     pub density: [f32; 4],
@@ -49,6 +50,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             capacity: simulation::Capacity::DEFAULT,
+            supported: true,
             enabled: true,
             effects: [true; 4],
             density: [1.; 4],
@@ -66,6 +68,37 @@ impl Default for Settings {
             step: false,
             reset: false,
             seed: None,
+        }
+    }
+}
+
+impl Settings {
+    pub(crate) fn set_capacity(
+        &mut self,
+        capacity: u32,
+        device: Option<(&RenderDevice, &RenderAdapter)>,
+    ) {
+        let selected = [65_536, 32_768, 8_192]
+            .into_iter()
+            .filter(|count| *count <= capacity)
+            .filter_map(simulation::Capacity::new)
+            .find(|candidate| {
+                device.is_none_or(|(device, adapter)| candidate.supported(device, adapter))
+            });
+        self.supported = selected.is_some();
+        self.capacity = selected.unwrap_or(simulation::Capacity::new(8_192).unwrap());
+    }
+
+    #[cfg(any(test, feature = "debug-tools"))]
+    pub(crate) fn capacity(&self) -> u32 {
+        self.capacity.get()
+    }
+
+    pub(crate) fn effective_capacity(&self) -> u32 {
+        if self.supported {
+            self.capacity.get()
+        } else {
+            0
         }
     }
 }
@@ -107,6 +140,8 @@ fn setup(
     }
     *previous = Some(capacity);
     if !capacity.supported(&device, &adapter) {
+        commands.remove_resource::<simulation::GpuSimulation>();
+        commands.remove_resource::<drawing::Drawing>();
         warn!(
             "Particles effective mode: off (device cannot simulate {} slots)",
             capacity.get()
@@ -158,7 +193,7 @@ mod tests {
         world.insert_resource(queue);
         world.insert_resource(adapter);
         world.init_resource::<simulation::Frame>();
-        for count in [65_536, 128, 65_536] {
+        for count in [65_536, 8_192, 32_768, 65_536, 128, 65_536] {
             world.resource_mut::<simulation::Frame>().capacity =
                 simulation::Capacity::new(count).unwrap();
             world.run_system_cached(setup).unwrap();

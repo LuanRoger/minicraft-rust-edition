@@ -321,6 +321,11 @@ pub struct Frame {
 
 impl Frame {
     #[cfg(feature = "debug-tools")]
+    pub(crate) fn reflection_active(&self) -> bool {
+        self.target.is_some()
+    }
+
+    #[cfg(feature = "debug-tools")]
     pub fn count(&self) -> usize {
         self.scene.objects.len()
     }
@@ -376,10 +381,18 @@ pub(super) fn install(app: &mut App) {
     }
 }
 
-fn configure(device: Res<RenderDevice>, mut frame: ResMut<Frame>) {
+fn configure(
+    device: Res<RenderDevice>,
+    mut frame: ResMut<Frame>,
+    #[cfg(feature = "debug-tools")] capture: Option<Res<crate::debug::capture::Capture>>,
+) {
     frame.supported = device
         .features()
         .contains(WgpuFeatures::EXPERIMENTAL_RAY_QUERY);
+    #[cfg(feature = "debug-tools")]
+    if capture.is_some() && std::env::var_os("MINICRAFT_TEST_NO_RAY_QUERY").is_some() {
+        frame.supported = false;
+    }
     info!(
         "Water reflections: Environment, device ray query: {}",
         frame.supported
@@ -441,7 +454,8 @@ fn update(
     let hardware = options.effective(frame.supported) == Mode::Hardware;
     let view = floor.size.saturating_sub(UVec2::splat(FLOOR_PADDING * 2));
     let camera = camera.translation.truncate().as_ivec2();
-    if let (Some(shadows), Some(sky), Some(lighting)) = (shadows, sky.as_deref(), lighting)
+    if let (Some(shadows), Some(sky), Some(lighting)) =
+        (shadows, sky.as_deref(), lighting.as_deref())
         && frame.shadows.update(
             &mut targets.images,
             *shadows,
@@ -499,7 +513,9 @@ fn update(
     if weather.as_ref().is_some_and(|w| w.sway) {
         frame.shadows.params.wind = gust;
     }
-    if let (Some(weather), Some(sky)) = (&weather, &sky) {
+    if let (Some(weather), Some(sky), Some(lighting)) = (&weather, &sky, &lighting) {
+        let mut weather = **weather;
+        weather.scattering = lighting.scattering;
         frame.shadows.params.scattering =
             u32::from(frame.shadows.params.sun.w > 0. && weather.shafts(sky));
     }

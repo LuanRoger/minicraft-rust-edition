@@ -165,7 +165,10 @@ pub(super) fn gather(
     shores: Query<&Shore>,
     camera: Single<&Transform, With<TerrainCamera>>,
     floor: Res<FloorTarget>,
-    water: Res<WaterSettings>,
+    (water, reflections): (
+        Res<WaterSettings>,
+        Option<Res<crate::rendering::reflection::Frame>>,
+    ),
     (settings, gi): (Res<Settings>, Option<Res<super::gi::Settings>>),
     mut field: ResMut<Field>,
 ) {
@@ -176,7 +179,10 @@ pub(super) fn gather(
     let center = camera.translation.truncate();
     let half = floor.size.as_vec2() * 0.5;
     // Keep sources whose radii cross the edge, plus possible reflected cores.
-    let hardware = water.reflections.mode == crate::rendering::reflection::Mode::Hardware;
+    let hardware = water
+        .reflections
+        .effective(reflections.as_ref().is_some_and(|r| r.supported))
+        == crate::rendering::reflection::Mode::Hardware;
     let reach = if hardware {
         water.reflections.distance * 16.
     } else {

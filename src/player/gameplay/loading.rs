@@ -51,10 +51,23 @@ pub(super) fn setup_fade(
 pub(super) fn fade(
     mut fade: ResMut<Fade>,
     time: Res<Time<Real>>,
+    state: Res<State<AppState>>,
+    stream: Res<Stream>,
+    loading: Res<Loading>,
+    readiness: Option<Res<crate::rendering::readiness::Readiness>>,
     mut overlay: Single<(&mut Node, &mut BackgroundColor), With<FadeOverlay>>,
 ) {
     let (node, color) = &mut *overlay;
-    if fade.0 <= 0. {
+    let waiting = readiness.as_ref().is_some_and(|ready| {
+        !ready.ready(stream.revision)
+            && !ready.failed(stream.revision)
+            && (*state.get() == AppState::Title
+                || *state.get() == AppState::Loading && loading.committed)
+    });
+    if waiting {
+        node.display = Display::Flex;
+        color.0 = Color::BLACK;
+    } else if fade.0 <= 0. {
         node.display = Display::None;
     } else {
         node.display = Display::Flex;
@@ -158,8 +171,33 @@ pub(super) fn poll(
     (mut clock, mut weather, mut clouds): (ResMut<WorldClock>, ResMut<Weather>, ResMut<Clouds>),
     mut camera: Single<&mut Transform, With<TerrainCamera>>,
     mut pause: ResMut<super::pause::PauseMenu>,
+    readiness: Option<Res<crate::rendering::readiness::Readiness>>,
+    keys: Option<Res<Buttons>>,
 ) {
     if *state.get() != AppState::Loading {
+        return;
+    }
+    if loading.committed {
+        if keys
+            .as_ref()
+            .is_some_and(|keys| keys.just_pressed(Action::Cancel))
+        {
+            loading.committed = false;
+            menu.fail("World loading cancelled");
+            next.set(AppState::Title);
+        } else if readiness
+            .as_ref()
+            .is_some_and(|ready| ready.failed(stream.revision))
+        {
+            loading.committed = false;
+            menu.fail("Cannot initialize the renderer");
+            next.set(AppState::Title);
+        } else if readiness
+            .as_ref()
+            .is_none_or(|ready| ready.ready(stream.revision))
+        {
+            next.set(AppState::Gameplay);
+        }
         return;
     }
     if let Some(task) = &mut loading.task {
@@ -238,7 +276,9 @@ pub(super) fn poll(
         pause.feedback(true, "LOADED BACKUP SAVE", 4.);
     }
     loading.committed = true;
-    next.set(AppState::Gameplay);
+    if readiness.is_none() {
+        next.set(AppState::Gameplay);
+    }
 }
 
 #[cfg(test)]
@@ -397,6 +437,7 @@ mod tests {
             .init_resource::<super::super::pause::PauseMenu>()
             .init_resource::<Loading>()
             .init_resource::<Fade>()
+            .init_resource::<crate::rendering::readiness::Readiness>()
             .add_systems(Startup, crate::rendering::load_tileset)
             .add_systems(Update, (crate::streaming::stream_chunks, poll).chain())
             .add_systems(OnEnter(AppState::Gameplay), activate);
@@ -424,6 +465,7 @@ mod tests {
             .resource_mut::<NextState<AppState>>()
             .set(AppState::Loading);
         let mut saw_progress = false;
+        let mut saw_render_wait = false;
         while *app.world().resource::<State<AppState>>().get() != AppState::Gameplay {
             app.update();
             let loading = app.world().resource::<Loading>();
@@ -439,10 +481,25 @@ mod tests {
                 );
                 assert!(!app.world().resource::<Game>().enabled);
             }
+            if loading.committed {
+                assert_eq!(
+                    *app.world().resource::<State<AppState>>().get(),
+                    AppState::Loading
+                );
+                assert!(!app.world().resource::<Game>().enabled);
+                if saw_render_wait {
+                    let revision = app.world().resource::<Stream>().revision;
+                    app.world()
+                        .resource::<crate::rendering::readiness::Readiness>()
+                        .mark_ready(revision);
+                }
+                saw_render_wait = true;
+            }
             assert!(Instant::now() < deadline, "world did not load");
             std::thread::sleep(Duration::from_millis(1));
         }
         assert!(saw_progress);
+        assert!(saw_render_wait);
         assert_eq!(app.world().resource::<WorldConfig>().settings.seed, -117);
         assert!(app.world().resource::<Game>().enabled);
         assert_eq!(
@@ -495,6 +552,12 @@ mod tests {
         );
         while *app.world().resource::<State<AppState>>().get() != AppState::Gameplay {
             app.update();
+            if app.world().resource::<Loading>().committed {
+                let revision = app.world().resource::<Stream>().revision;
+                app.world()
+                    .resource::<crate::rendering::readiness::Readiness>()
+                    .mark_ready(revision);
+            }
             assert!(Instant::now() < deadline, "restarted load did not finish");
             std::thread::sleep(Duration::from_millis(1));
         }

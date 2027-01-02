@@ -24,7 +24,7 @@ pub(crate) struct PauseMenu {
     pub(crate) settings: bool,
     pub(crate) help: bool,
     pub(super) help_page: usize,
-    pub(super) settings_selected: usize,
+    pub(super) settings_menu: super::settings_menu::Menu,
     was_paused: bool,
 }
 
@@ -41,13 +41,17 @@ impl Default for PauseMenu {
             settings: false,
             help: false,
             help_page: 0,
-            settings_selected: 0,
+            settings_menu: default(),
             was_paused: false,
         }
     }
 }
 
 impl PauseMenu {
+    pub(crate) fn settings_context(&self) -> u8 {
+        self.settings_menu.context()
+    }
+
     pub(super) fn feedback(&mut self, ok: bool, message: impl Into<String>, seconds: f32) {
         self.ok = ok;
         self.feedback = message.into();
@@ -145,6 +149,7 @@ pub(super) fn handle(
         ResMut<crate::settings::Store>,
         ResMut<crate::audio::Settings>,
     ),
+    mut display_test: ResMut<crate::settings::DisplayTest>,
 ) {
     if pause.feedback_time > 0. {
         pause.feedback_time = (pause.feedback_time - real.delta_secs()).max(0.);
@@ -192,37 +197,22 @@ pub(super) fn handle(
         return;
     }
     if pause.settings {
-        if keys.just_pressed(input::Action::Cancel) {
-            pause.settings = false;
-            pause.feedback.clear();
-            pause.feedback_time = 0.;
-            return;
-        }
-        if keys.just_pressed(input::Action::Up) {
-            pause.settings_selected = (pause.settings_selected + 2) % 3;
-            game.sound(crate::audio::Sound::Select, None);
-        }
-        if keys.just_pressed(input::Action::Down) {
-            pause.settings_selected = (pause.settings_selected + 1) % 3;
-            game.sound(crate::audio::Sound::Select, None);
-        }
-        let direction = i32::from(keys.just_pressed(input::Action::Right))
-            - i32::from(keys.just_pressed(input::Action::Left));
-        let restore = pause.settings_selected == 2 && keys.just_pressed(input::Action::Confirm);
-        if direction != 0 && pause.settings_selected < 2 || restore {
-            match crate::settings::change_audio(
-                &mut settings,
-                &mut audio_settings,
-                pause.settings_selected,
-                direction,
-                restore,
-            ) {
-                Ok(()) => {
-                    pause.feedback(true, "SETTINGS SAVED", 2.);
-                    game.sound(crate::audio::Sound::Confirm, None);
-                }
-                Err(error) => pause.feedback(false, format!("SETTINGS FAILED: {error}"), 8.),
+        match pause.settings_menu.input(
+            &keys,
+            &mut settings,
+            &mut audio_settings,
+            &mut display_test,
+        ) {
+            Ok(super::settings_menu::Outcome::Close) => {
+                pause.settings = false;
+                pause.feedback.clear();
+                pause.feedback_time = 0.;
             }
+            Ok(super::settings_menu::Outcome::Changed) => {
+                game.sound(crate::audio::Sound::Select, None)
+            }
+            Ok(super::settings_menu::Outcome::None) => {}
+            Err(error) => pause.feedback(false, format!("SETTINGS FAILED: {error}"), 8.),
         }
         return;
     }
@@ -270,7 +260,7 @@ pub(super) fn handle(
         }
         2 => {
             pause.settings = true;
-            pause.settings_selected = 0;
+            pause.settings_menu = default();
             pause.feedback.clear();
             pause.feedback_time = 0.;
             if let Some(error) = &settings.error {
@@ -308,6 +298,7 @@ mod tests {
                 "test directory unavailable".into(),
             )))
             .init_resource::<crate::audio::Settings>()
+            .init_resource::<crate::settings::DisplayTest>()
             .insert_resource(SaveStore(Err("test directory unavailable".into())))
             .add_systems(Update, handle);
         app.world_mut().spawn(Player::default());
@@ -400,6 +391,16 @@ mod tests {
         }
         app.update();
         assert!(!app.world().resource::<PauseMenu>().error_visible);
+        for action in [
+            input::Action::Down,
+            input::Action::Down,
+            input::Action::Confirm,
+        ] {
+            let mut keys = app.world_mut().resource_mut::<input::Buttons>();
+            keys.reset_all();
+            keys.press(action);
+            app.update();
+        }
         {
             let mut keys = app.world_mut().resource_mut::<input::Buttons>();
             keys.reset_all();
@@ -421,6 +422,13 @@ mod tests {
         app.update();
         assert!(app.world().resource::<PauseMenu>().settings);
         assert!(!app.world().resource::<PauseMenu>().error_visible);
+        {
+            let mut keys = app.world_mut().resource_mut::<input::Buttons>();
+            keys.reset_all();
+            keys.press(input::Action::Cancel);
+        }
+        app.update();
+        assert!(app.world().resource::<PauseMenu>().settings);
         {
             let mut keys = app.world_mut().resource_mut::<input::Buttons>();
             keys.reset_all();
