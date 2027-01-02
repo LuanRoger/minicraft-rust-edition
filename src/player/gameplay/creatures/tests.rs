@@ -397,6 +397,18 @@ fn bare_hands_tools_and_projectile_lifetime() {
 }
 
 #[test]
+fn wooden_hoe_and_shovel_can_attack() {
+    for item in [Item::Hoe, Item::WoodShovel] {
+        let (mut stream, player) = field();
+        let mut game = encounter(Zombie, 20);
+        game.bag.slots[0] = Some(Stack::new(item, 1));
+        press(&mut game, &mut stream, &player);
+        assert_eq!(game.wild.mobs[0].hp, 7);
+        assert_eq!(game.bag.held().unwrap().uses, item.durability() - 1);
+    }
+}
+
+#[test]
 fn enemy_arrows_fuse_escape_and_blast() {
     let (mut stream, mut player) = field();
     let mut game = encounter(Skeleton, 90);

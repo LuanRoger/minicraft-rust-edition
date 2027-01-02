@@ -199,14 +199,19 @@ impl Target {
         use Item::*;
         let held = bag.held()?.item;
         match (self.tool?, held) {
-            (Axe, Axe | IronAxe) | (Pick, Pick | IronPick | GemPick) => Some(held),
+            (Axe, WoodAxe | Axe | IronAxe) | (Pick, WoodPick | Pick | IronPick | GemPick) => {
+                Some(held)
+            }
             _ => None,
         }
     }
 
     fn needs(self, bag: &Bag) -> Option<&'static str> {
         use Item::*;
-        let tier = self.tool(bag).map_or(0, Item::power);
+        let tier = self
+            .tool(bag)
+            .filter(|&item| item != WoodPick)
+            .map_or(0, Item::power);
         match self.loot {
             Iron if tier < 1 => Some("NEED PICKAXE"),
             Gold | Lapis | Gem if tier < 2 => Some("NEED IRON PICK"),
@@ -279,6 +284,7 @@ pub(crate) struct Game {
     chests: HashMap<(Layer, IVec2), items::Chest>,
     seen: u128,
     farm: farming::Farm,
+    grass_tick: u64,
     hint: &'static str,
     pub(crate) drops: Vec<Drop>,
     layer: Layer,
@@ -312,6 +318,7 @@ impl Default for Game {
             chests: default(),
             seen: 0,
             farm: default(),
+            grass_tick: 0,
             hint: "",
             drops: Vec::new(),
             layer: default(),
@@ -480,7 +487,14 @@ impl Game {
             self.notice = "";
         }
         let ordinary = matches!(target.loot, Item::Wood | Item::Stone | Item::Cactus);
-        let power = tool.map_or(1, |item| item.power() * if ordinary { 2 } else { 1 });
+        let power = tool.map_or(1, |item| {
+            item.power()
+                * if ordinary && !matches!(item, Item::WoodAxe | Item::WoodPick) {
+                    2
+                } else {
+                    1
+                }
+        });
         let done = self.hits + power >= target.hits;
         let apple = target.loot == Item::Wood;
         if done && self.drops.len() + 1 + 2 * usize::from(apple) > MAX_DROPS {
@@ -602,11 +616,24 @@ impl Game {
             Some(s)
                 if matches!(
                     s.item,
-                    Item::Hoe | Item::IronHoe | Item::Rod | Item::IronRod | Item::Shears
+                    Item::Hoe
+                        | Item::IronHoe
+                        | Item::Rod
+                        | Item::IronRod
+                        | Item::Shears
+                        | Item::WoodShovel
                 ) =>
             {
                 if pressed {
-                    self.farm_tool(s.item, player, stream);
+                    if matches!(s.item, Item::Hoe | Item::WoodShovel)
+                        && self.melee_target(player, stream)
+                    {
+                        if self.cooldown <= 0. {
+                            self.attack(player, stream, pressed);
+                        }
+                    } else {
+                        self.farm_tool(s.item, player, stream);
+                    }
                 }
             }
             Some(s) if s.item.structure().is_some() => {
@@ -878,6 +905,11 @@ pub(crate) fn play(
             time.delta_secs_f64() * clock.speed,
             weather.current.rain >= 0.15,
         );
+        let tick = (game.farm.now / 2.) as u64;
+        if tick != game.grass_tick {
+            game.grass_tick = tick;
+            stream.regrow_grass(tick);
+        }
     }
     if world_dt > 0. {
         game.refresh_farm(&mut stream, &player);

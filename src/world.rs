@@ -128,6 +128,7 @@ pub enum Terrain {
     Lava,
     Cloud,
     Void,
+    Hole,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -268,6 +269,11 @@ pub struct Chunk {
 }
 
 impl Chunk {
+    /// Replace ground while preserving its elevation, features and surface fields.
+    pub fn set_terrain(&mut self, x: i32, y: i32, terrain: Terrain) {
+        self.rows[(y + 1) as usize].terrain[(x + 1) as usize] = terrain;
+    }
+
     /// Apply a cultivated feature to the owner or its one-cell margin.
     pub fn cultivate(&mut self, x: i32, y: i32, feature: Option<Feature>) {
         let slot = &mut self.rows[(y + 1) as usize].features[(x + 1) as usize];

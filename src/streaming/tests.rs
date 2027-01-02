@@ -12,6 +12,7 @@ fn save_rebuilds_chunk_edge_halos_on_negative_coordinates() {
     stream.build(cell, Some(world::Structure::Torch));
     stream.cultivate(cell + IVec2::Y, Some(world::Feature::Sapling));
     stream.edit(cell + IVec2::X, Edit::Harvest);
+    stream.set_terrain(cell + IVec2::new(0, 2), world::Terrain::Hole);
     let edits = stream.save_edits();
     Stream::validate_edits(&edits).unwrap();
     let mut world = World::new();
@@ -24,6 +25,7 @@ fn save_rebuilds_chunk_edge_halos_on_negative_coordinates() {
     );
     assert_eq!(restored.cleared, stream.cleared);
     assert_eq!(restored.cultivated, stream.cultivated);
+    assert_eq!(restored.terrain, stream.terrain);
     assert_eq!(restored.built.len(), stream.built.len());
     for (key, entries) in &stream.built {
         let other = &restored.built[key];
@@ -33,6 +35,96 @@ fn save_rebuilds_chunk_edge_halos_on_negative_coordinates() {
             assert_eq!(other[local].over_floor, placement.over_floor);
         }
     }
+}
+
+#[test]
+fn old_edits_default_to_no_terrain_and_invalid_replacements_are_rejected() {
+    let old = "(layer:Surface,chunk:(0,0),cleared:[],built:[],cultivated:[])";
+    let edit: ChunkEditsSave = ron::from_str(old).unwrap();
+    assert!(edit.terrain.is_empty());
+    Stream::validate_edits(&[edit]).unwrap();
+    let mut stream = Stream::default();
+    stream.set_terrain(IVec2::ZERO, world::Terrain::Hole);
+    let mut edits = stream.save_edits();
+    edits[0].terrain[0].terrain = world::Terrain::Lava;
+    assert!(Stream::validate_edits(&edits).is_err());
+}
+
+#[test]
+fn terrain_edit_round_trips_and_survives_reconstruction() {
+    let (mut app, camera) = streaming_app();
+    update_until(&mut app, |_, stream| stream.loaded.len() == CAPACITY);
+    let cell = IVec2::new(-1, 0);
+    app.world_mut()
+        .resource_mut::<Stream>()
+        .set_terrain(cell, world::Terrain::Hole);
+    let edits = app.world().resource::<Stream>().save_edits();
+    let encoded = ron::to_string(&edits).unwrap();
+    let edits: Vec<ChunkEditsSave> = ron::from_str(&encoded).unwrap();
+    Stream::validate_edits(&edits).unwrap();
+    app.world_mut()
+        .get_mut::<Transform>(camera)
+        .unwrap()
+        .translation
+        .x = 8. * CHUNK_SIZE;
+    update_until(&mut app, |_, stream| {
+        stream.loaded.len() == CAPACITY && stream.tile(cell).is_none()
+    });
+    app.world_mut()
+        .get_mut::<Transform>(camera)
+        .unwrap()
+        .translation
+        .x = 0.;
+    update_until(&mut app, |_, stream| {
+        stream.loaded.len() == CAPACITY && stream.tile(cell).is_some()
+    });
+    assert_eq!(
+        app.world().resource::<Stream>().tile(cell).unwrap().terrain,
+        world::Terrain::Hole
+    );
+    let settings = app.world().resource::<WorldConfig>().settings;
+    app.world_mut()
+        .resource_scope(|world, mut stream: Mut<Stream>| {
+            stream.restore_edits(
+                &mut world.commands(),
+                world::Layer::Surface,
+                settings,
+                &edits,
+            );
+        });
+    app.world_mut().flush();
+    update_until(&mut app, |_, stream| stream.loaded.len() == CAPACITY);
+    assert_eq!(
+        app.world().resource::<Stream>().tile(cell).unwrap().terrain,
+        world::Terrain::Hole
+    );
+}
+
+#[test]
+fn grass_spreads_to_adjacent_resident_dirt() {
+    let mut stream = Stream::default();
+    let chunk = world::generate(&world::Settings::default(), 0, 0).unwrap();
+    stream
+        .loaded
+        .insert(IVec2::ZERO, (Entity::PLACEHOLDER, chunk));
+    let cell = (1..SIDE - 1)
+        .flat_map(|y| (1..SIDE - 1).map(move |x| IVec2::new(x, y)))
+        .find(|&cell| stream.tile(cell).unwrap().feature.is_none())
+        .unwrap();
+    stream.set_terrain(cell, world::Terrain::Dirt);
+    stream.set_terrain(cell + IVec2::X, world::Terrain::Grass);
+    for tick in 1..10_000 {
+        stream.regrow_grass(tick);
+        if stream.tile(cell).unwrap().terrain == world::Terrain::Grass {
+            break;
+        }
+    }
+    assert_eq!(stream.tile(cell).unwrap().terrain, world::Terrain::Grass);
+    assert!(stream.save_edits().iter().any(|edit| {
+        edit.terrain
+            .iter()
+            .any(|entry| entry.local == cell.to_array() && entry.terrain == world::Terrain::Grass)
+    }));
 }
 
 fn update_until(app: &mut App, done: impl Fn(&World, &Stream) -> bool) {

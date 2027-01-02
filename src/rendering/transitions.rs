@@ -18,6 +18,7 @@ fn material(terrain: Terrain) -> u16 {
         Terrain::Cloud => CLOUD,
         Terrain::Lava => LAVA,
         Terrain::Void => VOID,
+        Terrain::Hole => HOLE,
     }
 }
 

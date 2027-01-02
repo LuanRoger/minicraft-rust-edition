@@ -36,6 +36,53 @@ fn press(game: &mut Game, stream: &mut Stream, player: &Player, key: Action) {
 }
 
 #[test]
+fn shovel_digs_and_wears_without_overwriting_features() {
+    let (mut game, mut stream, player) = field();
+    let cell = Game::facing(&player);
+    game.bag.slots[0] = Some(Stack::new(Item::WoodShovel, 1));
+    stream.set_terrain(cell, Terrain::Grass);
+    let stamina = game.stats.stamina;
+    press(&mut game, &mut stream, &player, Use);
+    assert_eq!(stream.tile(cell).unwrap().terrain, Terrain::Dirt);
+    assert_eq!(game.stats.stamina, stamina - 6.);
+    assert_eq!(
+        game.bag.held().unwrap().uses,
+        Item::WoodShovel.durability() - 1
+    );
+    press(&mut game, &mut stream, &player, Use);
+    assert_eq!(stream.tile(cell).unwrap().terrain, Terrain::Hole);
+    assert!(game.drops.iter().any(|drop| drop.stack.item == Item::Dirt));
+    assert!(!passable(stream.tile(cell).unwrap()));
+    let before = game.bag.held();
+    press(&mut game, &mut stream, &player, Use);
+    assert_eq!(game.bag.held(), before);
+    stream.set_terrain(cell, Terrain::Sand);
+    press(&mut game, &mut stream, &player, Use);
+    assert_eq!(stream.tile(cell).unwrap().terrain, Terrain::Hole);
+    assert!(game.drops.iter().any(|drop| drop.stack.item == Item::Sand));
+}
+
+#[test]
+fn shovel_requires_stamina_and_breaks_on_last_use() {
+    let (mut game, mut stream, player) = field();
+    let cell = Game::facing(&player);
+    stream.set_terrain(cell, Terrain::Grass);
+    game.bag.slots[0] = Some(Stack {
+        uses: 1,
+        ..Stack::new(Item::WoodShovel, 1)
+    });
+    game.stats.stamina = 0.;
+    press(&mut game, &mut stream, &player, Use);
+    assert_eq!(stream.tile(cell).unwrap().terrain, Terrain::Grass);
+    assert_eq!(game.bag.held().unwrap().uses, 1);
+    game.stats.stamina = STAMINA;
+    game.stats.exhausted = false;
+    press(&mut game, &mut stream, &player, Use);
+    assert_eq!(stream.tile(cell).unwrap().terrain, Terrain::Dirt);
+    assert!(game.bag.held().is_none());
+}
+
+#[test]
 fn first_garden_from_empty_bag_generated_ferns_and_normal_survival_ticks() {
     use Item::*;
     let mut s = Stream::default();
@@ -75,7 +122,7 @@ fn first_garden_from_empty_bag_generated_ferns_and_normal_survival_ticks() {
         g.bag = recipe.craft(g.bag, 1, g.seen).unwrap();
     };
     let cells = || (-55..55).flat_map(|y| (-55..55).map(move |x| IVec2::new(x, y)));
-    for item in [Wood, Wood, Stone, Stone, Seeds, Seeds] {
+    for item in [Wood, Wood, Wood, Stone, Stone, Seeds, Seeds] {
         let cell = cells()
             .find(|&p| {
                 Target::at(&s, p).is_some_and(|t| t.loot == item)
@@ -93,7 +140,7 @@ fn first_garden_from_empty_bag_generated_ferns_and_normal_survival_ticks() {
         g.collect(p.feet.as_ivec2(), 1.);
         assert!(g.drops.is_empty());
     }
-    for recipe in ["hoe", "split", "bench", "split"] {
+    for recipe in ["split", "bench", "split"] {
         craft(&mut g, recipe);
     }
     let base = cells()
@@ -107,13 +154,6 @@ fn first_garden_from_empty_bag_generated_ferns_and_normal_survival_ticks() {
         })
         .unwrap();
     let face = |x| ((base + IVec2::new(x, 1)) * TILE + 8).as_dvec2();
-    for x in 0..2 {
-        p.feet = face(x);
-        select(&mut g, Hoe);
-        press(&mut g, &mut s, &p, Use);
-        select(&mut g, Seeds);
-        press(&mut g, &mut s, &p, Interact);
-    }
     p.feet = face(2);
     select(&mut g, Bench);
     press(&mut g, &mut s, &p, Use);
@@ -121,6 +161,14 @@ fn first_garden_from_empty_bag_generated_ferns_and_normal_survival_ticks() {
         s.tile(Game::facing(&p)).unwrap().structure(),
         Some(Structure::Bench)
     );
+    craft(&mut g, "hoe");
+    for x in 0..2 {
+        p.feet = face(x);
+        select(&mut g, Hoe);
+        press(&mut g, &mut s, &p, Use);
+        select(&mut g, Seeds);
+        press(&mut g, &mut s, &p, Interact);
+    }
     craft(&mut g, "oven");
     p.feet = face(3);
     select(&mut g, Oven);

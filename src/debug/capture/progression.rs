@@ -40,6 +40,7 @@ pub(super) fn drive(
     run.wait = 0;
     run.tick += 1;
     let tick = run.tick;
+    let early = std::env::var("MINICRAFT_PLAY").as_deref() == Ok("progression-early");
     if run.visit == 0 && tick == 1 {
         commands.spawn((Name::new(PAD), Gamepad::default()));
     }
@@ -48,9 +49,106 @@ pub(super) fn drive(
             &mut commands,
             &screen,
             output.0.join(format!("{name}.png")),
-            name == "victory",
+            name == "victory" || name == "wood-dig",
         );
     };
+    if early && tick > 460 {
+        match tick {
+            465 => keys.press(Escape),
+            470..=499 | 670..=684 => keys.press(KeyD),
+            510..=660 => {
+                keys.press(ArrowDown);
+                keys.press(Space);
+            }
+            695..=845 => {
+                keys.press(ArrowRight);
+                keys.press(Space);
+            }
+            860 => {
+                let wood: u16 = game
+                    .bag
+                    .slots
+                    .iter()
+                    .flatten()
+                    .filter(|s| s.item == Item::Wood)
+                    .map(|s| u16::from(s.count))
+                    .sum();
+                assert!(wood >= 7, "expected seven wood, found {wood}");
+            }
+            865 => keys.press(KeyC),
+            870 | 880 => keys.press(Enter),
+            875 => keys.press(KeyS),
+            885 | 1033 => keys.press(Escape),
+            890..=950 if tick.is_multiple_of(4) => select_item(&game, &mut keys, Item::Bench),
+            955 => {
+                keys.press(ArrowRight);
+                keys.press(Space);
+            }
+            965 => keys.press(KeyR),
+            970..=1018 if (tick - 970).is_multiple_of(4) => keys.press(KeyS),
+            1023 => save("workbench-recipes"),
+            1028 => keys.press(Enter),
+            1040..=1100 if tick.is_multiple_of(4) => select_item(&game, &mut keys, Item::WoodAxe),
+            1110..=1139 => keys.press(KeyS),
+            1150..=1250 => {
+                keys.press(ArrowRight);
+                keys.press(Space);
+                if tick == 1170 {
+                    save("wood-axe");
+                }
+            }
+            1260 => {
+                assert!(
+                    game.bag
+                        .slots
+                        .iter()
+                        .flatten()
+                        .any(|s| s.item == Item::WoodAxe)
+                );
+                assert!(
+                    stream
+                        .tile(IVec2::new(7, 2))
+                        .is_some_and(|tile| tile.feature.is_none())
+                );
+                save("wood-use");
+            }
+            1270..=1314 => keys.press(KeyD),
+            1325..=1475 => {
+                keys.press(ArrowUp);
+                keys.press(Space);
+            }
+            1490..=1534 => keys.press(KeyA),
+            1540..=1569 => keys.press(KeyW),
+            1575 => keys.press(ArrowRight),
+            1580 => keys.press(KeyR),
+            1585..=1641 if (tick - 1585).is_multiple_of(4) => keys.press(KeyS),
+            1646 => save("shovel-recipe"),
+            1651 => keys.press(Enter),
+            1656 => keys.press(Escape),
+            1660..=1720 if tick.is_multiple_of(4) => {
+                select_item(&game, &mut keys, Item::WoodShovel)
+            }
+            1725 => keys.press(ArrowDown),
+            1730 => keys.press(Space),
+            1734 => {
+                assert!(
+                    stream
+                        .tile(IVec2::new(6, 3))
+                        .is_some_and(|t| t.terrain == crate::world::Terrain::Dirt)
+                );
+                assert!(
+                    game.bag
+                        .slots
+                        .iter()
+                        .flatten()
+                        .any(|s| s.item == Item::WoodShovel)
+                );
+                save("wood-dig");
+            }
+            _ => (),
+        }
+        return;
+    }
     if run.visit == 0 && tick <= 490 {
         // Seed 42: walk from spawn to (2, 0), then to (3, 4). No site skips
         // or supplied items before the first pickaxe.
@@ -90,7 +188,11 @@ pub(super) fn drive(
                 );
                 keys.press(Escape);
             }
-            450 => {
+            420 if early => keys.press(KeyC),
+            425 | 429 | 433 | 437 | 441 if early => keys.press(Tab),
+            445 | 449 | 453 if early => keys.press(KeyS),
+            460 if early => save("wood-recipes"),
+            450 if !early => {
                 for (i, item) in [
                     Item::GemSword,
                     Item::GemArmor,
@@ -263,5 +365,36 @@ pub(super) fn drive(
         }
     } else if game.sky_defeated && local - *run.victory.get_or_insert(local) == 18 {
         save("victory");
+    }
+}
+
+fn select_item(game: &Game, keys: &mut ButtonInput<KeyCode>, item: Item) {
+    use KeyCode::*;
+    let target = game
+        .bag
+        .slots
+        .iter()
+        .position(|s| s.is_some_and(|s| s.item == item))
+        .unwrap_or_else(|| panic!("missing {item:?}: {:?}", game.bag));
+    let selected = game.bag.selected;
+    if selected == target && !game.bag.open {
+        return;
+    }
+    if !game.bag.open {
+        keys.press(KeyE);
+    } else if selected == target {
+        keys.press(Enter);
+    } else if selected % 6 != target % 6 {
+        keys.press(if selected % 6 < target % 6 {
+            KeyD
+        } else {
+            KeyA
+        });
+    } else {
+        keys.press(if selected / 6 < target / 6 {
+            KeyS
+        } else {
+            KeyW
+        });
     }
 }

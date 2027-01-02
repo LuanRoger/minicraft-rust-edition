@@ -231,6 +231,8 @@ impl Art {
                     _ if item.sword() || item.bow() => {
                         format!("DMG {}   {} USES", item.power(), item.durability())
                     }
+                    Item::WoodPick => "STONE ONLY".into(),
+                    Item::WoodShovel => "[Use] DIG SOIL".into(),
                     Item::Pick => "STONE AND IRON".into(),
                     Item::IronPick => "GOLD LAPIS GEM".into(),
                     Item::GemPick => "OBSIDIAN SKY ORE".into(),
@@ -621,7 +623,9 @@ fn description(held: Option<Stack>, device: Device) -> String {
             "WATER"
         } else if item == Item::Shears {
             "SHEAR"
-        } else if matches!(item, Item::Axe | Item::IronAxe) {
+        } else if item == Item::WoodShovel {
+            "DIG"
+        } else if matches!(item, Item::WoodAxe | Item::Axe | Item::IronAxe) {
             "CHOP"
         } else {
             "MINE"

@@ -216,6 +216,33 @@ fn cells() -> impl Iterator<Item = IVec2> {
 }
 
 #[test]
+fn empty_start_reaches_wooden_stone_and_iron_tools() {
+    use Item::*;
+    let mut run = Journey::new(42);
+    run.gather(Wood, None, 30);
+    run.make("split", 1);
+    run.make("bench", 1);
+    run.build(Bench, IVec2::X);
+    for id in ["wood_sword", "wood_axe", "wood_pick", "wood_shovel", "hoe"] {
+        run.make(id, 1);
+    }
+    run.gather(Stone, Some(WoodPick), 9);
+    run.make("pick", 1);
+    run.gather(Stone, Some(Pick), 3);
+    run.make("furnace", 1);
+    run.build(Furnace, IVec2::NEG_X);
+    run.gather(Wood, None, 9);
+    run.load(Layer::Iron);
+    run.gather(Iron, Some(Pick), 4);
+    run.load(Layer::Surface);
+    run.make("smelt_iron", 4);
+    run.make("anvil", 1);
+    run.build(Anvil, IVec2::Y);
+    run.make("iron_pick", 1);
+    assert_eq!(run.game.bag.count(IronPick), 1);
+}
+
+#[test]
 fn from_hands_to_victory_on_generated_layers() {
     use Item::*;
     use Layer::{Dungeon, Lava, Sky, Surface};
@@ -300,6 +327,7 @@ fn ore_requirements_reject_every_lower_tier_without_spending() {
             Some(Axe),
             Some(IronAxe),
             Some(GemSword),
+            Some(WoodPick),
             Some(Pick),
             Some(IronPick),
             Some(GemPick),

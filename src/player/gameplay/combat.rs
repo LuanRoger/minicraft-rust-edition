@@ -243,6 +243,27 @@ impl Game {
             .map(|(index, _)| index)
     }
 
+    fn aimed_boss(
+        &self,
+        player: &Player,
+        stream: &Stream,
+        range: f64,
+        cone: f64,
+    ) -> Option<bosses::Encounter> {
+        self.encounter.filter(|boss| {
+            let delta = boss.pos - player.feet;
+            let distance = delta.length();
+            distance <= range
+                && (distance < 8. || delta.dot(player.facing.as_dvec2()) >= distance * cone)
+                && clear(stream, player.feet, boss.pos)
+        })
+    }
+
+    pub(super) fn melee_target(&self, player: &Player, stream: &Stream) -> bool {
+        self.aimed(stream, player, 19.).is_some()
+            || self.aimed_boss(player, stream, 20., 0.35).is_some()
+    }
+
     pub(super) fn attack(&mut self, player: &Player, stream: &mut Stream, pressed: bool) {
         let held = self.bag.held().filter(|s| s.item.tool()).map(|s| s.item);
         let ranged = held.is_some_and(Item::bow);
@@ -252,22 +273,18 @@ impl Game {
         } else {
             self.aimed(stream, player, if sword { 25. } else { 19. })
         };
-        let boss = self.encounter.filter(|boss| {
-            let delta = boss.pos - player.feet;
-            let distance = delta.length();
-            distance
-                <= (if ranged {
-                    160.
-                } else if sword {
-                    26.
-                } else {
-                    20.
-                })
-                && (distance < 8.
-                    || delta.dot(player.facing.as_dvec2())
-                        >= distance * if ranged { 0.72 } else { 0.35 })
-                && clear(stream, player.feet, boss.pos)
-        });
+        let boss = self.aimed_boss(
+            player,
+            stream,
+            if ranged {
+                160.
+            } else if sword {
+                26.
+            } else {
+                20.
+            },
+            if ranged { 0.72 } else { 0.35 },
+        );
         if !sword && !ranged && target.is_none() && boss.is_none() {
             if self.target.is_some() {
                 return self.strike(stream);

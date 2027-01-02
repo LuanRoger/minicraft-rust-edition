@@ -59,7 +59,8 @@ const BUILDS: u16 = 256;
 const FURNITURE: u16 = BUILDS + 3 * 20 + 16;
 const FIELDS: u16 = FURNITURE + 14 * 4;
 const FIELD_BANK: u16 = (crate::world::Field::Tomato as u16 + 1) * 4;
-const ATLAS_LAYERS: u16 = FIELDS + FIELD_BANK * 2 + 8;
+const HOLE: u16 = FIELDS + FIELD_BANK * 2 + 8;
+const ATLAS_LAYERS: u16 = HOLE + 4;
 const _: () = assert!(
     ORES == 155
         && VOID == 191

@@ -2,7 +2,7 @@
 use crate::debug;
 use crate::{
     rendering::{self, CHUNK_SIZE},
-    save::{BuiltSave, ChunkEditsSave, CultivatedSave},
+    save::{BuiltSave, ChunkEditsSave, CultivatedSave, TerrainSave},
     world,
 };
 #[cfg(test)]
@@ -40,6 +40,7 @@ pub(crate) struct Stream {
     cleared: HashMap<(world::Layer, IVec2), Vec<IVec2>>,
     built: HashMap<(world::Layer, IVec2), HashMap<IVec2, Placement>>,
     cultivated: HashMap<(world::Layer, IVec2), HashMap<IVec2, world::Feature>>,
+    terrain: HashMap<(world::Layer, IVec2), HashMap<IVec2, world::Terrain>>,
     dirty: Vec<IVec2>,
     pub(crate) generated: u64,
     #[cfg(feature = "debug-tools")]
@@ -56,6 +57,7 @@ enum Edit {
     Cultivate(Option<world::Feature>),
     Harvest,
     Build(Option<Placement>),
+    Terrain(world::Terrain),
 }
 
 struct PreparedChunk {
@@ -75,6 +77,7 @@ fn prepare(
     cleared: &[IVec2],
     built: &HashMap<IVec2, Placement>,
     cultivated: &HashMap<IVec2, world::Feature>,
+    terrain: &HashMap<IVec2, world::Terrain>,
 ) -> Result<PreparedChunk, world::GenerationError> {
     #[cfg(feature = "debug-tools")]
     let start = Instant::now();
@@ -82,6 +85,9 @@ fn prepare(
         world::generate_layer(&config.settings, config.layer, position.x, position.y)?;
     for cell in cleared {
         chunk.clear_resource(cell.x, cell.y);
+    }
+    for (cell, &ground) in terrain {
+        chunk.set_terrain(cell.x, cell.y, ground);
     }
     for (cell, placed) in built {
         chunk.set_structure(cell.x, cell.y, Some(placed.kind), placed.over_floor);
@@ -167,6 +173,7 @@ pub(crate) fn stream_chunks(
                 stream.cleared.clear();
                 stream.built.clear();
                 stream.cultivated.clear();
+                stream.terrain.clear();
             }
         }
         stream.evict(&mut commands, center, reset);
@@ -220,6 +227,9 @@ impl Stream {
             keys.insert((layer as usize, chunk.x, chunk.y));
         }
         for &(layer, chunk) in self.cultivated.keys() {
+            keys.insert((layer as usize, chunk.x, chunk.y));
+        }
+        for &(layer, chunk) in self.terrain.keys() {
             keys.insert((layer as usize, chunk.x, chunk.y));
         }
         keys.into_iter()
@@ -278,16 +288,34 @@ impl Stream {
                     })
                     .unwrap_or_default();
                 cultivated.sort_by_key(|entry| entry.local);
+                let mut terrain: Vec<_> = self
+                    .terrain
+                    .get(&(layer, chunk))
+                    .into_iter()
+                    .flat_map(|entries| entries.iter())
+                    .filter(|(local, _)| {
+                        (0..world::SIDE).contains(&local.x) && (0..world::SIDE).contains(&local.y)
+                    })
+                    .map(|(&local, &terrain)| TerrainSave {
+                        local: local.to_array(),
+                        terrain,
+                    })
+                    .collect();
+                terrain.sort_by_key(|entry| entry.local);
                 ChunkEditsSave {
                     layer,
                     chunk: [x, y],
                     cleared,
                     built,
                     cultivated,
+                    terrain,
                 }
             })
             .filter(|edit| {
-                !edit.cleared.is_empty() || !edit.built.is_empty() || !edit.cultivated.is_empty()
+                !edit.cleared.is_empty()
+                    || !edit.built.is_empty()
+                    || !edit.cultivated.is_empty()
+                    || !edit.terrain.is_empty()
             })
             .collect()
     }
@@ -313,12 +341,19 @@ impl Stream {
         self.cleared.clear();
         self.built.clear();
         self.cultivated.clear();
+        self.terrain.clear();
         for edit in edits {
             let chunk = IVec2::from_array(edit.chunk);
             self.layer = edit.layer;
             let origin = chunk * world::SIDE;
             for &cell in &edit.cleared {
                 self.edit(origin + IVec2::from_array(cell), Edit::Harvest);
+            }
+            for entry in &edit.terrain {
+                self.edit(
+                    origin + IVec2::from_array(entry.local),
+                    Edit::Terrain(entry.terrain),
+                );
             }
             for placed in &edit.built {
                 self.edit(
@@ -364,6 +399,21 @@ impl Stream {
                 }
             }
             let mut built = HashSet::new();
+            let mut ground = HashSet::new();
+            for entry in &edit.terrain {
+                if entry.local.iter().any(|&c| !(0..world::SIDE).contains(&c))
+                    || !ground.insert(entry.local)
+                    || !matches!(
+                        entry.terrain,
+                        world::Terrain::Grass
+                            | world::Terrain::Dirt
+                            | world::Terrain::Sand
+                            | world::Terrain::Hole
+                    )
+                {
+                    return Err("invalid terrain edit".into());
+                }
+            }
             for placed in &edit.built {
                 if placed.local.iter().any(|&c| !(0..world::SIDE).contains(&c)) {
                     return Err("built cell outside chunk".into());
@@ -473,6 +523,53 @@ impl Stream {
         self.edit(cell, Edit::Cultivate(feature));
     }
 
+    pub(crate) fn set_terrain(&mut self, cell: IVec2, terrain: world::Terrain) {
+        self.edit(cell, Edit::Terrain(terrain));
+    }
+
+    /// Sample a bounded number of cells in each resident surface chunk.
+    pub(crate) fn regrow_grass(&mut self, tick: u64) {
+        if self.layer != world::Layer::Surface {
+            return;
+        }
+        let mut chunks: Vec<_> = self.loaded.keys().copied().collect();
+        chunks.sort_by_key(|p| (p.x, p.y));
+        let mut changes = Vec::new();
+        for chunk in chunks {
+            for sample in 0..16u64 {
+                let mut hash = tick
+                    ^ (chunk.x as u32 as u64).wrapping_mul(0x9e3779b97f4a7c15)
+                    ^ (chunk.y as u32 as u64).wrapping_mul(0xbf58476d1ce4e5b9)
+                    ^ sample.wrapping_mul(0x94d049bb133111eb);
+                hash ^= hash >> 30;
+                hash = hash.wrapping_mul(0xbf58476d1ce4e5b9);
+                hash ^= hash >> 27;
+                hash = hash.wrapping_mul(0x94d049bb133111eb);
+                hash ^= hash >> 31;
+                let local = IVec2::new(
+                    (hash % world::SIDE as u64) as i32,
+                    ((hash >> 32) % world::SIDE as u64) as i32,
+                );
+                let cell = chunk * world::SIDE + local;
+                if self
+                    .tile(cell)
+                    .is_some_and(|t| t.terrain == world::Terrain::Dirt && t.feature.is_none())
+                    && [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y]
+                        .into_iter()
+                        .any(|d| {
+                            self.tile(cell + d)
+                                .is_some_and(|t| t.terrain == world::Terrain::Grass)
+                        })
+                {
+                    changes.push(cell);
+                }
+            }
+        }
+        for cell in changes {
+            self.set_terrain(cell, world::Terrain::Grass);
+        }
+    }
+
     /// Removing an object reveals any floor the player paid for separately.
     pub(crate) fn build(&mut self, cell: IVec2, kind: Option<world::Structure>) {
         let side = IVec2::splat(world::SIDE);
@@ -518,6 +615,11 @@ impl Stream {
                             self.built.remove(&(self.layer, key));
                         }
                     }
+                } else if let Edit::Terrain(ground) = change {
+                    self.terrain
+                        .entry((self.layer, key))
+                        .or_default()
+                        .insert(local, ground);
                 } else {
                     let cleared = self.cleared.entry((self.layer, key)).or_default();
                     if !cleared.contains(&local) {
@@ -536,6 +638,8 @@ impl Stream {
                             next.map(|p| p.kind),
                             next.is_some_and(|p| p.over_floor),
                         );
+                    } else if let Edit::Terrain(ground) = change {
+                        chunk.set_terrain(local.x, local.y, ground);
                     } else if key != cell.div_euclid(side) {
                         chunk.clear_resource(local.x, local.y);
                     }
@@ -660,8 +764,14 @@ impl Stream {
             .get(&(self.layer, p))
             .cloned()
             .unwrap_or_default();
-        AsyncComputeTaskPool::get()
-            .spawn(async move { prepare(config, p, revision, &cleared, &built, &cultivated) })
+        let terrain = self
+            .terrain
+            .get(&(self.layer, p))
+            .cloned()
+            .unwrap_or_default();
+        AsyncComputeTaskPool::get().spawn(async move {
+            prepare(config, p, revision, &cleared, &built, &cultivated, &terrain)
+        })
     }
 }
 

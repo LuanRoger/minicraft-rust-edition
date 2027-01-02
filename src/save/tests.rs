@@ -217,6 +217,11 @@ fn rich_fixture() -> SaveData {
         count: 1,
         uses: 7,
     });
+    data.game.bag.slots[4] = Some(StackSave {
+        item: Item::WoodSword,
+        count: 1,
+        uses: 7,
+    });
     data.game.armor = Some(StackSave {
         item: Item::IronArmor,
         count: 1,
@@ -227,6 +232,11 @@ fn rich_fixture() -> SaveData {
         selected: 0,
     };
     chest.slots[2] = data.game.bag.slots[0];
+    chest.slots[3] = Some(StackSave {
+        item: Item::WoodShovel,
+        count: 1,
+        uses: 5,
+    });
     data.game.chests = vec![
         ChestSave {
             layer: Layer::Surface,
@@ -260,6 +270,17 @@ fn rich_fixture() -> SaveData {
         stack: data.game.bag.slots[0].unwrap(),
         pos: [-16, 80],
         age: 42.,
+        manual: true,
+    });
+    data.game.drops.push(DropSave {
+        layer: Layer::Surface,
+        stack: StackSave {
+            item: Item::WoodAxe,
+            count: 1,
+            uses: 3,
+        },
+        pos: [16, 80],
+        age: 4.,
         manual: true,
     });
     data.game.drops.push(DropSave {
@@ -302,6 +323,10 @@ fn rich_fixture() -> SaveData {
                 local: [5, 6],
                 feature: Feature::Sapling,
             }],
+            terrain: vec![TerrainSave {
+                local: [7, 8],
+                terrain: world::Terrain::Hole,
+            }],
         },
         ChunkEditsSave {
             layer: Layer::Iron,
@@ -313,6 +338,7 @@ fn rich_fixture() -> SaveData {
                 over_floor: false,
             }],
             cultivated: vec![],
+            terrain: vec![],
         },
     ];
     data.clock.fraction = 0.25;

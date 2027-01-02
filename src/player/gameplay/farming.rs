@@ -362,6 +362,45 @@ impl Game {
         if self.stats.stamina < cost || self.stats.exhausted {
             return self.say("REST FIRST");
         }
+        if item == Item::WoodShovel {
+            let (ground, drop) = match (tile.terrain, tile.feature) {
+                (Terrain::Grass, None) => {
+                    let roll = (cell.x as u32).wrapping_mul(0x9e3779b9)
+                        ^ (cell.y as u32).wrapping_mul(0x85ebca6b)
+                        ^ self.farm.now.to_bits() as u32;
+                    (
+                        Terrain::Dirt,
+                        roll.is_multiple_of(5).then_some(Item::GrassSeeds),
+                    )
+                }
+                (Terrain::Dirt, None) => (Terrain::Hole, Some(Item::Dirt)),
+                (Terrain::Sand, None) => (Terrain::Hole, Some(Item::Sand)),
+                (_, Some(Feature::Dry(Field::Empty) | Feature::Wet(Field::Empty))) => {
+                    (Terrain::Dirt, None)
+                }
+                _ => return self.say("FACE CLEAR SOIL"),
+            };
+            if drop.is_some() && self.drops.len() >= MAX_DROPS {
+                return self.say("COLLECT DROPS FIRST");
+            }
+            if matches!(tile.feature, Some(Feature::Dry(_) | Feature::Wet(_))) {
+                self.farm.remove(stream, cell);
+            }
+            stream.set_terrain(cell, ground);
+            if let Some(item) = drop {
+                self.drops.push(Drop {
+                    stack: Stack::new(item, 1),
+                    pos: cell * TILE + 8,
+                    age: 0.,
+                    manual: false,
+                });
+            }
+            self.wear_farm_tool(cost);
+            self.fx.swing(cell, Some(item), player.facing);
+            self.fx.burst(cell * TILE + 8, [178, 124, 68], 7);
+            self.sound(crate::audio::Sound::MonsterHurt, Some(cell * TILE + 8));
+            return self.say("DUG");
+        }
         if item == Item::Shears {
             return self.shear(player, stream);
         }
@@ -505,12 +544,39 @@ impl Game {
         if self.feed(player, stream, use_key) {
             return use_key;
         }
-        if stream.layer != Layer::Surface {
-            return false;
-        }
         let Some(tile) = stream.tile(cell) else {
             return false;
         };
+        if matches!(held, Some(Item::Dirt | Item::Sand))
+            && tile.terrain == Terrain::Hole
+            && tile.feature.is_none()
+        {
+            self.hint = "[Interact] FILL HOLE";
+            if use_key {
+                let ground = if held == Some(Item::Dirt) {
+                    Terrain::Dirt
+                } else {
+                    Terrain::Sand
+                };
+                self.bag.remove_one();
+                stream.set_terrain(cell, ground);
+                self.say("FILLED");
+            }
+            return use_key;
+        }
+        if stream.layer != Layer::Surface {
+            return false;
+        }
+        if held == Some(Item::GrassSeeds) && tile.terrain == Terrain::Dirt && tile.feature.is_none()
+        {
+            self.hint = "[Interact] PLANT GRASS";
+            if use_key {
+                self.bag.remove_one();
+                stream.set_terrain(cell, Terrain::Grass);
+                self.say("PLANTED GRASS");
+            }
+            return use_key;
+        }
         let crop = CROPS.iter().find(|c| Some(c.seed) == held);
         let pos = cell * TILE + 8;
         let existing = self.farm.plot(cell);

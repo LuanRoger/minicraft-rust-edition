@@ -109,6 +109,13 @@ items! {
     IronRod: "IRON ROD", "iron_fishing_rod" tool(48,2);
     Fish: "FISH", "fish";
     Fillet: "FISH MEAL", "cooked_fish";
+    WoodSword: "WOOD SWORD", "wooden_sword" tool(24, 3);
+    WoodAxe: "WOOD AXE", "wooden_axe" tool(18, 1);
+    WoodPick: "WOOD PICK", "wooden_pickaxe" tool(18, 1);
+    WoodShovel: "WOOD SPADE", "wooden_shovel" tool(18, 1);
+    Dirt: "DIRT", "dirt";
+    Sand: "SAND", "sand";
+    GrassSeeds: "GRASS SEED", "seed";
 }
 const _: () = assert!(Item::ALL.len() <= 128);
 
@@ -125,7 +132,10 @@ impl Item {
     }
 
     pub(super) fn sword(self) -> bool {
-        matches!(self, Self::Sword | Self::IronSword | Self::GemSword)
+        matches!(
+            self,
+            Self::WoodSword | Self::Sword | Self::IronSword | Self::GemSword
+        )
     }
 
     pub(super) fn tool(self) -> bool {
@@ -509,5 +519,33 @@ mod tests {
         assert_eq!(axe.count, 0);
         assert_eq!(bag.remove_one().unwrap().uses, 3);
         assert!(bag.remove_one().is_none());
+    }
+
+    #[test]
+    fn wooden_tools_keep_wear_through_storage_and_save() {
+        for item in [
+            Item::WoodSword,
+            Item::WoodAxe,
+            Item::WoodPick,
+            Item::WoodShovel,
+            Item::Hoe,
+        ] {
+            let mut bag = Bag::default();
+            let mut tool = Stack::new(item, 1);
+            tool.uses = 3;
+            bag.take(&mut tool);
+            let mut chest = Chest::default();
+            bag.transfer(&mut chest, false).unwrap();
+            assert_eq!(chest.held().unwrap().uses, 3);
+            let saved = inventory_save(&chest);
+            validate_inventory(&saved, 36).unwrap();
+            let mut restored = inventory_restore::<36>(&saved);
+            restored.transfer(&mut bag, false).unwrap();
+            let dropped = bag.remove_one().unwrap();
+            assert_eq!(dropped.uses, 3);
+            let mut pickup = dropped;
+            bag.take(&mut pickup);
+            assert_eq!(bag.held().unwrap().uses, 3);
+        }
     }
 }

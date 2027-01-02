@@ -345,6 +345,7 @@ pub(super) fn build_tileset() -> Result<(Image, Image)> {
         relief.landmark((data.len() / layer_bytes) as u16, &sprite, 7.);
         data.extend(layers(&sprite, &ground));
     }
+    data.extend(layers(&sheet!("hole", 16, 16), &dirt));
     debug_assert_eq!(data.len(), ATLAS_LAYERS as usize * layer_bytes);
     let image = Image::new(
         Extent3d {

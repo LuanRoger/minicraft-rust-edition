@@ -286,6 +286,7 @@ impl Effects {
                 Terrain::Rock
                 | Terrain::Obsidian
                 | Terrain::Void
+                | Terrain::Hole
                 | Terrain::ShallowWater
                 | Terrain::DeepWater => return,
             };

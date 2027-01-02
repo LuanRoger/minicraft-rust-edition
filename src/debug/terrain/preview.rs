@@ -70,6 +70,7 @@ fn draw(stream: &Stream, center: IVec2, elevation: bool) -> ColorImage {
                             Terrain::Ash => Color32::from_gray(64),
                             Terrain::Obsidian => Color32::from_rgb(71, 35, 89),
                             Terrain::Void => Color32::from_rgb(51, 91, 154),
+                            Terrain::Hole => Color32::BLACK,
                             Terrain::Cloud => Color32::from_gray(196),
                         },
                     }

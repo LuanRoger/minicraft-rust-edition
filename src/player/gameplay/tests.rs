@@ -41,6 +41,45 @@ fn recipe(id: &str) -> &'static crafting::Recipe {
 }
 
 #[test]
+fn wooden_recipes_require_discovery_wood_and_workbench() {
+    let seen = 1 << Item::Wood as u8;
+    let mut bag = Bag::default();
+    bag.slots[0] = Some(Stack::new(Item::Wood, 5));
+    for (id, item) in [
+        ("wood_sword", Item::WoodSword),
+        ("wood_axe", Item::WoodAxe),
+        ("wood_pick", Item::WoodPick),
+        ("wood_shovel", Item::WoodShovel),
+        ("hoe", Item::Hoe),
+    ] {
+        let r = recipe(id);
+        assert_eq!(r.station, Some(Item::Bench));
+        assert_eq!(r.inputs, [(Item::Wood, 5)]);
+        assert_eq!(r.craft(bag, 1, 0), Err("LOCKED"));
+        let distant = crafting::Book {
+            station: None,
+            nearby: 0,
+            category: None,
+            selected: 0,
+            times: 1,
+        };
+        assert!(!distant.available(r));
+        assert!(
+            crafting::Book {
+                nearby: 1 << Item::Bench as u8,
+                ..distant
+            }
+            .available(r)
+        );
+        let crafted = r.craft(bag, 1, seen).unwrap();
+        assert_eq!(crafted.count(Item::Wood), 0);
+        assert_eq!(crafted.count(item), 1);
+        assert_eq!(r.craft(crafted, 1, seen), Err("NEED ITEMS"));
+        assert_eq!(item.limit(), 1);
+    }
+}
+
+#[test]
 #[ignore = "opt-in release transfer benchmark"]
 fn inventory_cpu() {
     use std::{hint::black_box, time::Instant};
@@ -160,7 +199,7 @@ fn registry_is_reachable_and_forge_unlocks_better_tools() {
     use Item::*;
     let mut reachable = vec![
         Wood, Stone, Iron, Gold, Cactus, Flower, Seeds, Lapis, Cloud, Gem, Obsidian, Apple, Hide,
-        Scale, Beef, Pork, Acorn, Wheat, Carrot, Potato, Tomato, Fish,
+        Scale, Beef, Pork, Acorn, Wheat, Carrot, Potato, Tomato, Fish, Dirt, Sand, GrassSeeds,
     ];
     for _ in 0..Item::ALL.len() {
         for r in crafting::RECIPES.iter() {

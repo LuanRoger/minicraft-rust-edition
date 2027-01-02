@@ -180,6 +180,15 @@ pub(crate) struct ChunkEditsSave {
     pub(crate) cleared: Vec<[i32; 2]>,
     pub(crate) built: Vec<BuiltSave>,
     pub(crate) cultivated: Vec<CultivatedSave>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) terrain: Vec<TerrainSave>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TerrainSave {
+    pub(crate) local: [i32; 2],
+    pub(crate) terrain: world::Terrain,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
