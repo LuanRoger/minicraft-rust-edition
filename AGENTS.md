@@ -100,3 +100,72 @@ Rules:
 - Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
 - After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
 - A committed graphify-out/graph.json is rewritten whole on every build, so a large diff to it in a pull request is expected. Do not flag it as churn or suggest skipping the graph rebuild or its hooks.
+
+## Git Workflow and Commit Discipline
+
+Agents are responsible for creating incremental, atomic Git commits throughout implementation.
+
+Do not accumulate an entire implementation into a single final commit.
+
+### Commit requirements
+
+- Follow Conventional Commits.
+- Write commit messages in English.
+- Use meaningful scopes corresponding to the affected subsystem.
+- Use concise, imperative descriptions that accurately represent the changes.
+- Group related implementation, tests and documentation into coherent commits.
+- Create commits when logical units of work are complete.
+- Keep each commit independently buildable and internally consistent whenever practical.
+- Avoid both oversized commits and unnecessary fragmentation.
+- Use commit bodies when additional architectural context or motivation is useful.
+- Declare breaking changes accurately when applicable.
+
+### Validation
+
+Before creating a commit:
+
+1. Review the relevant working-tree changes.
+2. Run appropriate focused validation.
+3. Stage only the files or hunks belonging to that logical change.
+4. Review the staged diff.
+5. Create the commit.
+
+Run the complete required regression matrix before declaring the overall task complete.
+
+Do not repeatedly execute the full regression matrix for every incremental commit.
+
+### Repository safety
+
+- Inspect the initial working-tree state before making changes.
+- Preserve existing user changes and staged content.
+- Never commit unrelated changes.
+- Never commit credentials, personal saves, local settings, temporary captures or generated debugging artifacts.
+- Do not use indiscriminate staging commands such as `git add -A`.
+- Do not amend existing commits, rewrite history, force-push or perform destructive Git operations without explicit authorization.
+- Do not push commits, merge branches, create release tags or publish releases without explicit authorization.
+
+### Task completion
+
+The final implementation report must include:
+
+- Commits created during the task.
+- Their abbreviated hashes and descriptions.
+- Validation results.
+- Any remaining uncommitted changes and their reasons.
+
+The working tree should contain no unintended changes introduced by the agent.
+
+Commit creation is part of the implementation workflow, not a separate task requiring confirmation.
+
+### Push Policy
+
+Agents are authorized and expected to create local Git commits throughout implementation.
+
+- Never push commits or branches to any remote repository.
+- Never merge pull requests or publish releases.
+- Leave all local commits ready for the repository owner's review.
+- Include the created commits and their validation results in the final implementation report.
+
+The repository owner is exclusively responsible for pushing local changes.
+
+Automated release operations performed by explicitly authorized CI/CD workflows are separate from the agent's Git permissions.
