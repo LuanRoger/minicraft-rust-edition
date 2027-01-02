@@ -158,6 +158,89 @@ fn soil_tools_follow_existing_tier_recipes_and_discovery() {
 }
 
 #[test]
+fn gold_recipes_require_anvil_gold_discovery_and_ingredients() {
+    use Item::*;
+    for (id, item, bars) in [
+        ("gold_sword", GoldSword, 3),
+        ("gold_axe", GoldAxe, 2),
+        ("gold_pick", GoldPick, 2),
+        ("gold_shovel", GoldShovel, 2),
+        ("gold_hoe", GoldHoe, 1),
+    ] {
+        let r = recipe(id);
+        assert_eq!(r.station, Some(Anvil));
+        assert_eq!(r.discover, Some(Bullion));
+        assert_eq!(r.inputs, [(Bullion, bars), (Wood, 1)]);
+        let book = crafting::Book {
+            station: None,
+            nearby: 0,
+            category: None,
+            selected: 0,
+            times: 1,
+        };
+        assert!(!book.available(r));
+        assert!(
+            crafting::Book {
+                nearby: 1 << Anvil as u8,
+                ..book
+            }
+            .available(r)
+        );
+        let mut bag = Bag::default();
+        bag.slots[0] = Some(Stack::new(Bullion, bars));
+        bag.slots[1] = Some(Stack::new(Wood, 1));
+        assert_eq!(r.craft(bag, 1, 0), Err("LOCKED"));
+        let made = r.craft(bag, 1, 1 << Bullion as u8).unwrap();
+        assert_eq!(made.count(item), 1);
+        assert_eq!(made.count(Bullion), 0);
+        assert_eq!(made.count(Wood), 0);
+        assert_eq!(r.craft(made, 1, 1 << Bullion as u8), Err("NEED ITEMS"));
+    }
+}
+
+#[test]
+fn gold_tools_harvest_with_reduced_stamina_and_preserve_ore_gates() {
+    for (item, target_tool, loot) in [
+        (Item::GoldAxe, Item::Axe, Item::Wood),
+        (Item::GoldPick, Item::Pick, Item::Stone),
+    ] {
+        let (mut stream, _) = fixture();
+        let mut game = Game::default();
+        game.bag.slots[0] = Some(Stack::new(item, 1));
+        game.target = Some(Target {
+            cell: IVec2::ZERO,
+            loot,
+            tool: Some(target_tool),
+            hits: 8,
+        });
+        game.strike(&mut stream);
+        assert_eq!(game.hits, 6);
+        assert_eq!(game.stats.stamina, STAMINA - 6.);
+        assert_eq!(game.bag.held().unwrap().uses, item.durability() - 1);
+    }
+}
+
+#[test]
+fn gold_tools_break_after_their_last_use() {
+    for item in [
+        Item::GoldSword,
+        Item::GoldAxe,
+        Item::GoldPick,
+        Item::GoldShovel,
+        Item::GoldHoe,
+    ] {
+        let mut game = Game::default();
+        game.bag.slots[0] = Some(Stack {
+            uses: 1,
+            ..Stack::new(item, 1)
+        });
+        game.wear();
+        assert!(game.bag.held().is_none());
+        assert_eq!(game.broken.unwrap().0, item);
+    }
+}
+
+#[test]
 #[ignore = "opt-in release transfer benchmark"]
 fn inventory_cpu() {
     use std::{hint::black_box, time::Instant};

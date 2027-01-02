@@ -34,10 +34,11 @@ pub(super) fn drive(
     ];
     keys.reset_all();
     let mode = std::env::var("MINICRAFT_PLAY");
-    let full = mode.as_deref() == Ok("progression-iron");
+    let gold = mode.as_deref() == Ok("progression-gold");
+    let full = matches!(mode.as_deref(), Ok("progression-iron" | "progression-gold"));
     let early = matches!(
         mode.as_deref(),
-        Ok("progression-early" | "progression-iron")
+        Ok("progression-early" | "progression-iron" | "progression-gold")
     );
     run.wait += 1;
     assert!(run.wait < 2400, "progression replay stalled");
@@ -57,13 +58,24 @@ pub(super) fn drive(
             &mut commands,
             &screen,
             output.0.join(format!("{name}.png")),
-            name == "victory" || (name == "wood-dig" && !full) || name == "iron-complete",
+            name == "victory"
+                || (name == "wood-dig" && !full)
+                || (name == "iron-complete" && !gold)
+                || name == "gold-complete",
         );
     };
     if early && tick > 460 {
         if full && tick > 1734 {
-            if run.journey.drive(&game, &player, &stream, &mut keys) {
-                save("iron-complete");
+            let finished = run.journey.drive(&game, &player, &stream, &mut keys, gold);
+            if gold && run.journey.gold_recipe_visible() {
+                save("gold-recipe");
+            }
+            if finished {
+                save(if gold {
+                    "gold-complete"
+                } else {
+                    "iron-complete"
+                });
             }
             return;
         }

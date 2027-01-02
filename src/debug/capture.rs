@@ -52,6 +52,7 @@ impl Capture {
                 | "progression-native"
                 | "progression-early"
                 | "progression-iron"
+                | "progression-gold"
                 | "menu-native"
                 | "menu-settings-native" => UVec2::new(480, 270),
                 "inventory-small" => UVec2::new(640, 360),
@@ -97,7 +98,7 @@ pub(super) fn install(app: &mut App) {
         match std::env::var("MINICRAFT_PLAY").as_deref() {
             Ok(
                 "progression" | "progression-native" | "progression-large" | "progression-early"
-                | "progression-iron",
+                | "progression-iron" | "progression-gold",
             ) => {
                 app.add_systems(
                     PreUpdate,
@@ -352,12 +353,16 @@ fn setup(
     }
     clock.paused = !matches!(
         std::env::var("MINICRAFT_PLAY").as_deref(),
-        Ok("save-write" | "save-read" | "progression-early" | "progression-iron")
+        Ok("save-write"
+            | "save-read"
+            | "progression-early"
+            | "progression-iron"
+            | "progression-gold")
     );
     particles.seed = Some(42);
     if !matches!(
         std::env::var("MINICRAFT_PLAY").as_deref(),
-        Ok("progression-early" | "progression-iron")
+        Ok("progression-early" | "progression-iron" | "progression-gold")
     ) {
         weather.replay(&mut clouds);
     }

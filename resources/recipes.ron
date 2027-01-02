@@ -67,4 +67,9 @@
     (id:"iron_shovel", station:Anvil, category:Tools, inputs:[(Ingot,2),(Wood,1)], output:(IronShovel,1)),
     (id:"gem_shovel", station:Anvil, category:Tools, discover:Gem, inputs:[(Gem,2),(Bullion,1),(Ingot,1)], output:(GemShovel,1)),
     (id:"gem_hoe", station:Anvil, category:Tools, discover:Gem, inputs:[(Gem,2),(Bullion,1),(Ingot,1)], output:(GemHoe,1)),
+    (id:"gold_sword", station:Anvil, category:Tools, discover:Bullion, inputs:[(Bullion,3),(Wood,1)], output:(GoldSword,1)),
+    (id:"gold_axe", station:Anvil, category:Tools, discover:Bullion, inputs:[(Bullion,2),(Wood,1)], output:(GoldAxe,1)),
+    (id:"gold_pick", station:Anvil, category:Tools, discover:Bullion, inputs:[(Bullion,2),(Wood,1)], output:(GoldPick,1)),
+    (id:"gold_shovel", station:Anvil, category:Tools, discover:Bullion, inputs:[(Bullion,2),(Wood,1)], output:(GoldShovel,1)),
+    (id:"gold_hoe", station:Anvil, category:Tools, discover:Bullion, inputs:[(Bullion,1),(Wood,1)], output:(GoldHoe,1)),
 ]

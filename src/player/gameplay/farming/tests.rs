@@ -68,6 +68,7 @@ fn shovel_requires_stamina_and_breaks_on_last_use() {
         Item::WoodShovel,
         Item::StoneShovel,
         Item::IronShovel,
+        Item::GoldShovel,
         Item::GemShovel,
     ] {
         let (mut game, mut stream, player) = field();
@@ -95,6 +96,7 @@ fn every_shovel_and_hoe_tier_uses_the_shared_soil_actions() {
         (Item::WoodShovel, Item::Hoe, 6.),
         (Item::StoneShovel, Item::StoneHoe, 5.),
         (Item::IronShovel, Item::IronHoe, 3.),
+        (Item::GoldShovel, Item::GoldHoe, 2.5),
         (Item::GemShovel, Item::GemHoe, 2.),
     ] {
         let (mut game, mut stream, player) = field();

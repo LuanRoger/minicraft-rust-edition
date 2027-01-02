@@ -402,10 +402,12 @@ fn wooden_hoe_and_shovel_can_attack() {
         Item::Hoe,
         Item::StoneHoe,
         Item::IronHoe,
+        Item::GoldHoe,
         Item::GemHoe,
         Item::WoodShovel,
         Item::StoneShovel,
         Item::IronShovel,
+        Item::GoldShovel,
         Item::GemShovel,
     ] {
         let (mut stream, player) = field();
@@ -413,6 +415,23 @@ fn wooden_hoe_and_shovel_can_attack() {
         game.bag.slots[0] = Some(Stack::new(item, 1));
         press(&mut game, &mut stream, &player);
         assert_eq!(game.wild.mobs[0].hp, 9 - (item.power() + 1));
+        assert_eq!(game.bag.held().unwrap().uses, item.durability() - 1);
+    }
+}
+
+#[test]
+fn gold_sword_axe_and_pick_use_existing_melee_rules() {
+    for item in [Item::GoldSword, Item::GoldAxe, Item::GoldPick] {
+        let (mut stream, player) = field();
+        let mut game = encounter(Zombie, 20);
+        game.bag.slots[0] = Some(Stack::new(item, 1));
+        press(&mut game, &mut stream, &player);
+        let damage = if item.sword() {
+            item.power()
+        } else {
+            item.power() + 1
+        };
+        assert_eq!(game.wild.mobs[0].hp, 9 - damage);
         assert_eq!(game.bag.held().unwrap().uses, item.durability() - 1);
     }
 }

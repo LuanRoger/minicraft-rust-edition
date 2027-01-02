@@ -129,11 +129,16 @@ fn resource(stream: &Stream, cell: IVec2, item: Item) -> bool {
         ),
         Item::Stone => tile.feature.is_none() && tile.terrain == Terrain::Rock,
         Item::Iron => tile.feature == Some(Feature::IronOre),
+        Item::Gold => tile.feature == Some(Feature::GoldOre),
         _ => false,
     })
 }
 
 impl Run {
+    pub(super) fn gold_recipe_visible(&self) -> bool {
+        self.stage == 28 && self.tick == 88
+    }
+
     fn next(&mut self) {
         self.stage += 1;
         println!("native progression stage {}", self.stage);
@@ -182,6 +187,10 @@ impl Run {
         }
         let tool = if item == Item::Wood {
             (count(game, Item::WoodAxe) > 0).then_some(Item::WoodAxe)
+        } else if item == Item::Gold {
+            Some(Item::IronPick)
+        } else if item == Item::Stone && count(game, Item::GoldPick) > 0 {
+            Some(Item::GoldPick)
         } else {
             Some(Item::Pick)
         };
@@ -219,6 +228,7 @@ impl Run {
         player: &Player,
         stream: &Stream,
         keys: &mut ButtonInput<KeyCode>,
+        gold: bool,
     ) -> bool {
         use KeyCode::*;
         self.tick += 1;
@@ -227,7 +237,8 @@ impl Run {
             "native progression stalled at stage {}",
             self.stage
         );
-        match self.stage {
+        let stage = self.stage;
+        match stage {
             0 => {
                 if self.gather(game, player, stream, keys, Item::Wood, 7) {
                     self.next();
@@ -362,10 +373,113 @@ impl Run {
                 10 => keys.press(Escape),
                 14 => {
                     assert_eq!(count(game, Item::IronPick), 1);
-                    return true;
+                    if gold {
+                        self.next();
+                    } else {
+                        return true;
+                    }
                 }
                 _ => (),
             },
+            17 => {
+                let stair = stream
+                    .nearest_stair(player.position(), Feature::StairsDown)
+                    .expect("surface staircase");
+                if self.navigate(player, stream, keys, stair) {
+                    self.next();
+                }
+            }
+            18 => {
+                if stream.layer == Layer::Iron {
+                    self.next();
+                } else if self.tick.is_multiple_of(30) {
+                    keys.press(KeyF);
+                }
+            }
+            19 => {
+                let stair = stream
+                    .nearest_stair(player.position(), Feature::StairsDown)
+                    .expect("iron down staircase");
+                if self.navigate(player, stream, keys, stair) {
+                    self.next();
+                }
+            }
+            20 => {
+                if stream.layer == Layer::Gold {
+                    self.next();
+                } else if self.tick.is_multiple_of(30) {
+                    keys.press(KeyF);
+                }
+            }
+            21 => {
+                if self.gather(game, player, stream, keys, Item::Gold, 2) {
+                    self.next();
+                }
+            }
+            22 => {
+                let stair = stream
+                    .nearest_stair(player.position(), Feature::StairsUp)
+                    .expect("gold staircase");
+                if self.navigate(player, stream, keys, stair) {
+                    self.next();
+                }
+            }
+            23 => {
+                if stream.layer == Layer::Iron {
+                    self.next();
+                } else if self.tick.is_multiple_of(30) {
+                    keys.press(KeyF);
+                }
+            }
+            24 => {
+                let stair = stream
+                    .nearest_stair(player.position(), Feature::StairsUp)
+                    .expect("iron up staircase");
+                if self.navigate(player, stream, keys, stair) {
+                    self.next();
+                }
+            }
+            25 => {
+                if stream.layer == Layer::Surface {
+                    self.next();
+                } else if self.tick.is_multiple_of(30) {
+                    keys.press(KeyF);
+                }
+            }
+            26 => {
+                if self.navigate(player, stream, keys, IVec2::new(6, 4)) {
+                    self.next();
+                }
+            }
+            27 => match self.tick {
+                2 => keys.press(ArrowDown),
+                6 => keys.press(KeyR),
+                10 => keys.press(KeyS),
+                14 => keys.press(Enter),
+                18 => keys.press(Escape),
+                22 => {
+                    assert_eq!(count(game, Item::Bullion), 2);
+                    self.next();
+                }
+                _ => (),
+            },
+            28 => match self.tick {
+                2 => keys.press(ArrowUp),
+                6 => keys.press(KeyR),
+                10..=86 if (self.tick - 10).is_multiple_of(4) => keys.press(KeyS),
+                90 => keys.press(Enter),
+                94 => keys.press(Escape),
+                98 => {
+                    assert_eq!(count(game, Item::GoldPick), 1);
+                    self.next();
+                }
+                _ => (),
+            },
+            29 if self.gather(game, player, stream, keys, Item::Stone, 4) => {
+                assert_eq!(count(game, Item::GoldPick), 1);
+                self.stage = u8::MAX;
+                return true;
+            }
             _ => (),
         }
         false

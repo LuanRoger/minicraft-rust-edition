@@ -222,6 +222,11 @@ fn rich_fixture() -> SaveData {
         count: 1,
         uses: 7,
     });
+    data.game.bag.slots[5] = Some(StackSave {
+        item: Item::GoldPick,
+        count: 1,
+        uses: 31,
+    });
     data.game.armor = Some(StackSave {
         item: Item::IronArmor,
         count: 1,
@@ -236,6 +241,11 @@ fn rich_fixture() -> SaveData {
         item: Item::WoodShovel,
         count: 1,
         uses: 5,
+    });
+    chest.slots[4] = Some(StackSave {
+        item: Item::GoldShovel,
+        count: 1,
+        uses: 9,
     });
     data.game.chests = vec![
         ChestSave {
@@ -280,6 +290,17 @@ fn rich_fixture() -> SaveData {
             uses: 3,
         },
         pos: [16, 80],
+        age: 4.,
+        manual: true,
+    });
+    data.game.drops.push(DropSave {
+        layer: Layer::Surface,
+        stack: StackSave {
+            item: Item::GoldAxe,
+            count: 1,
+            uses: 4,
+        },
+        pos: [48, 80],
         age: 4.,
         manual: true,
     });

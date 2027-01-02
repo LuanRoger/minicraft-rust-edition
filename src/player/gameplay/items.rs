@@ -121,6 +121,11 @@ items! {
     GemShovel: "GEM SPADE", "gem_shovel" tool(96, 3);
     StoneHoe: "STONE HOE", "stone_hoe" tool(36, 1);
     GemHoe: "GEM HOE", "gem_hoe" tool(96, 3);
+    GoldSword: "GOLD SWORD", "gold_sword" tool(80, 7);
+    GoldAxe: "GOLD AXE", "gold_axe" tool(76, 3);
+    GoldPick: "GOLD PICK", "gold_pickaxe" tool(76, 3);
+    GoldShovel: "GOLD SPADE", "gold_shovel" tool(76, 3);
+    GoldHoe: "GOLD HOE", "gold_hoe" tool(84, 3);
 }
 const _: () = assert!(Item::ALL.len() <= 128);
 
@@ -128,14 +133,18 @@ impl Item {
     pub(super) fn hoe(self) -> bool {
         matches!(
             self,
-            Self::Hoe | Self::StoneHoe | Self::IronHoe | Self::GemHoe
+            Self::Hoe | Self::StoneHoe | Self::IronHoe | Self::GoldHoe | Self::GemHoe
         )
     }
 
     pub(super) fn shovel(self) -> bool {
         matches!(
             self,
-            Self::WoodShovel | Self::StoneShovel | Self::IronShovel | Self::GemShovel
+            Self::WoodShovel
+                | Self::StoneShovel
+                | Self::IronShovel
+                | Self::GoldShovel
+                | Self::GemShovel
         )
     }
 
@@ -153,7 +162,7 @@ impl Item {
     pub(super) fn sword(self) -> bool {
         matches!(
             self,
-            Self::WoodSword | Self::Sword | Self::IronSword | Self::GemSword
+            Self::WoodSword | Self::Sword | Self::IronSword | Self::GoldSword | Self::GemSword
         )
     }
 
@@ -554,6 +563,11 @@ mod tests {
             Item::StoneHoe,
             Item::IronHoe,
             Item::GemHoe,
+            Item::GoldSword,
+            Item::GoldAxe,
+            Item::GoldPick,
+            Item::GoldShovel,
+            Item::GoldHoe,
         ] {
             let mut bag = Bag::default();
             let mut tool = Stack::new(item, 1);

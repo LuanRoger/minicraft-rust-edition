@@ -243,6 +243,42 @@ fn empty_start_reaches_wooden_stone_and_iron_tools() {
 }
 
 #[test]
+fn gold_tools_are_crafted_from_gathered_ore() {
+    use Item::*;
+    let mut run = Journey::new(42);
+    run.gather(Wood, None, 30);
+    run.gather(Stone, None, 15);
+    run.make("split", 1);
+    run.make("bench", 1);
+    run.build(Bench, IVec2::X);
+    run.make("pick", 1);
+    run.make("furnace", 1);
+    run.build(Furnace, IVec2::NEG_X);
+    run.load(Layer::Iron);
+    run.gather(Iron, Some(Pick), 4);
+    run.load(Layer::Surface);
+    run.make("smelt_iron", 4);
+    run.make("anvil", 1);
+    run.build(Anvil, IVec2::Y);
+    run.make("iron_pick", 1);
+    run.load(Layer::Gold);
+    run.gather(Gold, Some(IronPick), 6);
+    run.load(Layer::Surface);
+    run.make("smelt_gold", 5);
+    for id in [
+        "gold_sword",
+        "gold_axe",
+        "gold_pick",
+        "gold_shovel",
+        "gold_hoe",
+    ] {
+        run.make(id, 1);
+    }
+    run.load(Layer::Gold);
+    run.gather(Gold, Some(GoldPick), 2);
+}
+
+#[test]
 fn from_hands_to_victory_on_generated_layers() {
     use Item::*;
     use Layer::{Dungeon, Lava, Sky, Surface};
@@ -330,12 +366,14 @@ fn ore_requirements_reject_every_lower_tier_without_spending() {
             Some(WoodPick),
             Some(Pick),
             Some(IronPick),
+            Some(GoldPick),
             Some(GemPick),
         ] {
             run.game.bag.slots[0] = item.map(|item| Stack::new(item, 1));
             let power = match item {
                 Some(Pick) => 1,
                 Some(IronPick) => 2,
+                Some(GoldPick) => 2,
                 Some(GemPick) => 3,
                 _ => 0,
             };

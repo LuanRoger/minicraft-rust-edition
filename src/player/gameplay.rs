@@ -199,19 +199,19 @@ impl Target {
         use Item::*;
         let held = bag.held()?.item;
         match (self.tool?, held) {
-            (Axe, WoodAxe | Axe | IronAxe) | (Pick, WoodPick | Pick | IronPick | GemPick) => {
-                Some(held)
-            }
+            (Axe, WoodAxe | Axe | IronAxe | GoldAxe)
+            | (Pick, WoodPick | Pick | IronPick | GoldPick | GemPick) => Some(held),
             _ => None,
         }
     }
 
     fn needs(self, bag: &Bag) -> Option<&'static str> {
         use Item::*;
-        let tier = self
-            .tool(bag)
-            .filter(|&item| item != WoodPick)
-            .map_or(0, Item::power);
+        let tier = self.tool(bag).map_or(0, |item| match item {
+            WoodPick => 0,
+            GoldPick => 2,
+            _ => item.power(),
+        });
         match self.loot {
             Iron if tier < 1 => Some("NEED PICKAXE"),
             Gold | Lapis | Gem if tier < 2 => Some("NEED IRON PICK"),
@@ -475,6 +475,8 @@ impl Game {
         let tool = target.tool(&self.bag);
         let cost = if target.tool.is_none() {
             4.
+        } else if matches!(tool, Some(Item::GoldAxe | Item::GoldPick)) {
+            6.
         } else if tool.is_some() {
             8.
         } else {

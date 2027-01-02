@@ -357,6 +357,7 @@ impl Game {
         let cost = match item {
             Item::StoneHoe | Item::StoneShovel => 5.,
             Item::IronHoe | Item::IronShovel => 3.,
+            Item::GoldHoe | Item::GoldShovel => 2.5,
             Item::GemHoe | Item::GemShovel => 2.,
             Item::Shears => 5.,
             _ => 6.,

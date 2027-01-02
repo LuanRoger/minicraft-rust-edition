@@ -234,7 +234,7 @@ impl Art {
                     Item::WoodPick => "STONE ONLY".into(),
                     _ if item.shovel() => "[Use] DIG SOIL".into(),
                     Item::Pick => "STONE AND IRON".into(),
-                    Item::IronPick => "GOLD LAPIS GEM".into(),
+                    Item::IronPick | Item::GoldPick => "GOLD LAPIS GEM".into(),
                     Item::GemPick => "OBSIDIAN SKY ORE".into(),
                     _ if item.tool() => {
                         format!("{} USES  X{} POWER", item.durability(), item.power())
@@ -625,7 +625,10 @@ fn description(held: Option<Stack>, device: Device) -> String {
             "SHEAR"
         } else if item.shovel() {
             "DIG"
-        } else if matches!(item, Item::WoodAxe | Item::Axe | Item::IronAxe) {
+        } else if matches!(
+            item,
+            Item::WoodAxe | Item::Axe | Item::IronAxe | Item::GoldAxe
+        ) {
             "CHOP"
         } else {
             "MINE"
