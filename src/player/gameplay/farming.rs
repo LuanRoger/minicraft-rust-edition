@@ -355,14 +355,16 @@ impl Game {
             return;
         };
         let cost = match item {
-            Item::IronHoe => 3.,
+            Item::StoneHoe | Item::StoneShovel => 5.,
+            Item::IronHoe | Item::IronShovel => 3.,
+            Item::GemHoe | Item::GemShovel => 2.,
             Item::Shears => 5.,
             _ => 6.,
         };
         if self.stats.stamina < cost || self.stats.exhausted {
             return self.say("REST FIRST");
         }
-        if item == Item::WoodShovel {
+        if item.shovel() {
             let (ground, drop) = match (tile.terrain, tile.feature) {
                 (Terrain::Grass, None) => {
                     let roll = (cell.x as u32).wrapping_mul(0x9e3779b9)

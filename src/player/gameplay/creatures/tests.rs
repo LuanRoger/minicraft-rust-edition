@@ -398,12 +398,21 @@ fn bare_hands_tools_and_projectile_lifetime() {
 
 #[test]
 fn wooden_hoe_and_shovel_can_attack() {
-    for item in [Item::Hoe, Item::WoodShovel] {
+    for item in [
+        Item::Hoe,
+        Item::StoneHoe,
+        Item::IronHoe,
+        Item::GemHoe,
+        Item::WoodShovel,
+        Item::StoneShovel,
+        Item::IronShovel,
+        Item::GemShovel,
+    ] {
         let (mut stream, player) = field();
         let mut game = encounter(Zombie, 20);
         game.bag.slots[0] = Some(Stack::new(item, 1));
         press(&mut game, &mut stream, &player);
-        assert_eq!(game.wild.mobs[0].hp, 7);
+        assert_eq!(game.wild.mobs[0].hp, 9 - (item.power() + 1));
         assert_eq!(game.bag.held().unwrap().uses, item.durability() - 1);
     }
 }

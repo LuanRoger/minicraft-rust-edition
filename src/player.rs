@@ -102,7 +102,7 @@ fn tile_at(stream: &Stream, pixels: IVec2) -> Option<Tile> {
     stream.tile(pixels.div_euclid(IVec2::splat(TILE)))
 }
 
-fn passable(tile: Tile) -> bool {
+pub(crate) fn passable(tile: Tile) -> bool {
     match tile.feature {
         Some(Feature::StairsDown | Feature::StairsUp) => true,
         _ if matches!(tile.terrain, Terrain::Rock | Terrain::Void | Terrain::Hole) => false,

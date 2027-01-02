@@ -13,6 +13,7 @@ pub(super) struct Run {
     visit: usize,
     previous: Option<Instant>,
     victory: Option<u32>,
+    journey: super::early_journey::Run,
 }
 
 pub(super) fn drive(
@@ -32,15 +33,22 @@ pub(super) fn drive(
         Sky,
     ];
     keys.reset_all();
+    let mode = std::env::var("MINICRAFT_PLAY");
+    let full = mode.as_deref() == Ok("progression-iron");
+    let early = matches!(
+        mode.as_deref(),
+        Ok("progression-early" | "progression-iron")
+    );
     run.wait += 1;
     assert!(run.wait < 2400, "progression replay stalled");
-    if stream.loaded.len() != CAPACITY || stream.layer != ROUTE[run.visit] {
+    if stream.loaded.len() != CAPACITY
+        || (!full || run.tick <= 1734) && stream.layer != ROUTE[run.visit]
+    {
         return;
     }
     run.wait = 0;
     run.tick += 1;
     let tick = run.tick;
-    let early = std::env::var("MINICRAFT_PLAY").as_deref() == Ok("progression-early");
     if run.visit == 0 && tick == 1 {
         commands.spawn((Name::new(PAD), Gamepad::default()));
     }
@@ -49,10 +57,16 @@ pub(super) fn drive(
             &mut commands,
             &screen,
             output.0.join(format!("{name}.png")),
-            name == "victory" || name == "wood-dig",
+            name == "victory" || (name == "wood-dig" && !full) || name == "iron-complete",
         );
     };
     if early && tick > 460 {
+        if full && tick > 1734 {
+            if run.journey.drive(&game, &player, &stream, &mut keys) {
+                save("iron-complete");
+            }
+            return;
+        }
         match tick {
             465 => keys.press(Escape),
             470..=499 | 670..=684 => keys.press(KeyD),
@@ -177,15 +191,17 @@ pub(super) fn drive(
             380 => keys.press(KeyC),
             384 | 388 | 392 | 396 => keys.press(KeyS),
             402 => save("craft"),
-            405 => keys.press(Enter),
+            405 if !full => keys.press(Enter),
             411 => {
-                assert!(
-                    game.bag
-                        .slots
-                        .iter()
-                        .flatten()
-                        .any(|s| s.item == Item::Pick)
-                );
+                if !full {
+                    assert!(
+                        game.bag
+                            .slots
+                            .iter()
+                            .flatten()
+                            .any(|s| s.item == Item::Pick)
+                    );
+                }
                 keys.press(Escape);
             }
             420 if early => keys.press(KeyC),

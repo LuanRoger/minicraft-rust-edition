@@ -80,6 +80,84 @@ fn wooden_recipes_require_discovery_wood_and_workbench() {
 }
 
 #[test]
+fn soil_tools_follow_existing_tier_recipes_and_discovery() {
+    use Item::*;
+    for (id, item, station, ingredients, discover) in [
+        (
+            "stone_shovel",
+            StoneShovel,
+            None,
+            vec![(Stone, 3), (Wood, 1)],
+            None,
+        ),
+        (
+            "stone_hoe",
+            StoneHoe,
+            None,
+            vec![(Stone, 2), (Wood, 1)],
+            None,
+        ),
+        (
+            "iron_shovel",
+            IronShovel,
+            Some(Anvil),
+            vec![(Ingot, 2), (Wood, 1)],
+            None,
+        ),
+        (
+            "gem_shovel",
+            GemShovel,
+            Some(Anvil),
+            vec![(Gem, 2), (Bullion, 1), (Ingot, 1)],
+            Some(Gem),
+        ),
+        (
+            "gem_hoe",
+            GemHoe,
+            Some(Anvil),
+            vec![(Gem, 2), (Bullion, 1), (Ingot, 1)],
+            Some(Gem),
+        ),
+    ] {
+        let r = recipe(id);
+        assert_eq!(r.output, (item, 1));
+        assert_eq!(r.station, station);
+        assert_eq!(r.inputs, ingredients);
+        assert_eq!(r.discover, discover);
+        let book = crafting::Book {
+            station: None,
+            nearby: 0,
+            category: None,
+            selected: 0,
+            times: 1,
+        };
+        assert_eq!(book.available(r), station.is_none());
+        if let Some(station) = station {
+            assert!(
+                crafting::Book {
+                    nearby: 1 << station as u8,
+                    ..book
+                }
+                .available(r)
+            );
+        }
+        let mut bag = Bag::default();
+        for (i, &(part, n)) in r.inputs.iter().enumerate() {
+            bag.slots[i] = Some(Stack::new(part, n));
+        }
+        if discover.is_some() {
+            assert_eq!(r.craft(bag, 1, 0), Err("LOCKED"));
+        }
+        let made = r.craft(bag, 1, u128::MAX).unwrap();
+        assert_eq!(made.count(item), 1);
+        for &(part, _) in &r.inputs {
+            assert_eq!(made.count(part), 0);
+        }
+        assert_eq!(r.craft(made, 1, u128::MAX), Err("NEED ITEMS"));
+    }
+}
+
+#[test]
 #[ignore = "opt-in release transfer benchmark"]
 fn inventory_cpu() {
     use std::{hint::black_box, time::Instant};

@@ -64,22 +64,54 @@ fn shovel_digs_and_wears_without_overwriting_features() {
 
 #[test]
 fn shovel_requires_stamina_and_breaks_on_last_use() {
-    let (mut game, mut stream, player) = field();
-    let cell = Game::facing(&player);
-    stream.set_terrain(cell, Terrain::Grass);
-    game.bag.slots[0] = Some(Stack {
-        uses: 1,
-        ..Stack::new(Item::WoodShovel, 1)
-    });
-    game.stats.stamina = 0.;
-    press(&mut game, &mut stream, &player, Use);
-    assert_eq!(stream.tile(cell).unwrap().terrain, Terrain::Grass);
-    assert_eq!(game.bag.held().unwrap().uses, 1);
-    game.stats.stamina = STAMINA;
-    game.stats.exhausted = false;
-    press(&mut game, &mut stream, &player, Use);
-    assert_eq!(stream.tile(cell).unwrap().terrain, Terrain::Dirt);
-    assert!(game.bag.held().is_none());
+    for item in [
+        Item::WoodShovel,
+        Item::StoneShovel,
+        Item::IronShovel,
+        Item::GemShovel,
+    ] {
+        let (mut game, mut stream, player) = field();
+        let cell = Game::facing(&player);
+        stream.set_terrain(cell, Terrain::Grass);
+        game.bag.slots[0] = Some(Stack {
+            uses: 1,
+            ..Stack::new(item, 1)
+        });
+        game.stats.stamina = 0.;
+        press(&mut game, &mut stream, &player, Use);
+        assert_eq!(stream.tile(cell).unwrap().terrain, Terrain::Grass);
+        assert_eq!(game.bag.held().unwrap().uses, 1);
+        game.stats.stamina = STAMINA;
+        game.stats.exhausted = false;
+        press(&mut game, &mut stream, &player, Use);
+        assert_eq!(stream.tile(cell).unwrap().terrain, Terrain::Dirt);
+        assert!(game.bag.held().is_none());
+    }
+}
+
+#[test]
+fn every_shovel_and_hoe_tier_uses_the_shared_soil_actions() {
+    for (shovel, hoe, cost) in [
+        (Item::WoodShovel, Item::Hoe, 6.),
+        (Item::StoneShovel, Item::StoneHoe, 5.),
+        (Item::IronShovel, Item::IronHoe, 3.),
+        (Item::GemShovel, Item::GemHoe, 2.),
+    ] {
+        let (mut game, mut stream, player) = field();
+        let cell = Game::facing(&player);
+        stream.set_terrain(cell, Terrain::Grass);
+        game.bag.slots[0] = Some(Stack::new(shovel, 1));
+        press(&mut game, &mut stream, &player, Use);
+        assert_eq!(stream.tile(cell).unwrap().terrain, Terrain::Dirt);
+        assert_eq!(game.stats.stamina, STAMINA - cost);
+        assert_eq!(game.bag.held().unwrap().uses, shovel.durability() - 1);
+        game.stats.stamina = STAMINA;
+        game.bag.slots[0] = Some(Stack::new(hoe, 1));
+        press(&mut game, &mut stream, &player, Use);
+        assert!(game.farm.plot(cell).is_some());
+        assert_eq!(game.stats.stamina, STAMINA - cost);
+        assert_eq!(game.bag.held().unwrap().uses, hoe.durability() - 1);
+    }
 }
 
 #[test]

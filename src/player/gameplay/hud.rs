@@ -216,7 +216,7 @@ impl Art {
                     Item::Plank => "FLOOR OR PARTS".into(),
                     Item::Torch | Item::Lantern => "LOCAL LIGHT".into(),
                     Item::Chest => "36 SLOTS".into(),
-                    Item::Hoe | Item::IronHoe => format!("[Use] TILL {} USES", item.durability()),
+                    _ if item.hoe() => format!("[Use] TILL {} USES", item.durability()),
                     Item::Can => "[Use] WATER/REFILL".into(),
                     Item::Shears => "[Use] SHEAR SHEEP".into(),
                     Item::Rod | Item::IronRod => "[Use] CAST / REEL".into(),
@@ -232,7 +232,7 @@ impl Art {
                         format!("DMG {}   {} USES", item.power(), item.durability())
                     }
                     Item::WoodPick => "STONE ONLY".into(),
-                    Item::WoodShovel => "[Use] DIG SOIL".into(),
+                    _ if item.shovel() => "[Use] DIG SOIL".into(),
                     Item::Pick => "STONE AND IRON".into(),
                     Item::IronPick => "GOLD LAPIS GEM".into(),
                     Item::GemPick => "OBSIDIAN SKY ORE".into(),
@@ -615,7 +615,7 @@ fn description(held: Option<Stack>, device: Device) -> String {
             "FIRE"
         } else if item.sword() {
             "HIT"
-        } else if matches!(item, Item::Hoe | Item::IronHoe) {
+        } else if item.hoe() {
             "TILL"
         } else if matches!(item, Item::Rod | Item::IronRod) {
             "FISH"
@@ -623,7 +623,7 @@ fn description(held: Option<Stack>, device: Device) -> String {
             "WATER"
         } else if item == Item::Shears {
             "SHEAR"
-        } else if item == Item::WoodShovel {
+        } else if item.shovel() {
             "DIG"
         } else if matches!(item, Item::WoodAxe | Item::Axe | Item::IronAxe) {
             "CHOP"

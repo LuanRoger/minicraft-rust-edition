@@ -62,4 +62,9 @@
     (id:"compost", station:Composter, category:Supplies, inputs:[(Seeds,4)], output:(Fertilizer,1)),
     (id:"green_compost", station:Composter, category:Supplies, inputs:[(Flower,2),(Wheat,1)], output:(Fertilizer,2)),
     (id:"vegetable_compost", station:Composter, category:Supplies, inputs:[(Carrot,1),(Tomato,1),(Potato,1)], output:(Fertilizer,3)),
+    (id:"stone_shovel", category:Tools, inputs:[(Stone,3),(Wood,1)], output:(StoneShovel,1)),
+    (id:"stone_hoe", category:Tools, inputs:[(Stone,2),(Wood,1)], output:(StoneHoe,1)),
+    (id:"iron_shovel", station:Anvil, category:Tools, inputs:[(Ingot,2),(Wood,1)], output:(IronShovel,1)),
+    (id:"gem_shovel", station:Anvil, category:Tools, discover:Gem, inputs:[(Gem,2),(Bullion,1),(Ingot,1)], output:(GemShovel,1)),
+    (id:"gem_hoe", station:Anvil, category:Tools, discover:Gem, inputs:[(Gem,2),(Bullion,1),(Ingot,1)], output:(GemHoe,1)),
 ]

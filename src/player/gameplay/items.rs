@@ -116,10 +116,29 @@ items! {
     Dirt: "DIRT", "dirt";
     Sand: "SAND", "sand";
     GrassSeeds: "GRASS SEED", "seed";
+    StoneShovel: "ROCK SPADE", "stone_shovel" tool(24, 1);
+    IronShovel: "IRON SPADE", "iron_shovel" tool(56, 2);
+    GemShovel: "GEM SPADE", "gem_shovel" tool(96, 3);
+    StoneHoe: "STONE HOE", "stone_hoe" tool(36, 1);
+    GemHoe: "GEM HOE", "gem_hoe" tool(96, 3);
 }
 const _: () = assert!(Item::ALL.len() <= 128);
 
 impl Item {
+    pub(super) fn hoe(self) -> bool {
+        matches!(
+            self,
+            Self::Hoe | Self::StoneHoe | Self::IronHoe | Self::GemHoe
+        )
+    }
+
+    pub(super) fn shovel(self) -> bool {
+        matches!(
+            self,
+            Self::WoodShovel | Self::StoneShovel | Self::IronShovel | Self::GemShovel
+        )
+    }
+
     pub(super) fn armor(self) -> bool {
         matches!(
             self,
@@ -529,10 +548,20 @@ mod tests {
             Item::WoodPick,
             Item::WoodShovel,
             Item::Hoe,
+            Item::StoneShovel,
+            Item::IronShovel,
+            Item::GemShovel,
+            Item::StoneHoe,
+            Item::IronHoe,
+            Item::GemHoe,
         ] {
             let mut bag = Bag::default();
             let mut tool = Stack::new(item, 1);
             tool.uses = 3;
+            let encoded = ron::to_string(&stack_save(tool)).unwrap();
+            let decoded: StackSave = ron::from_str(&encoded).unwrap();
+            validate_stack(&decoded).unwrap();
+            assert_eq!(stack_restore(&decoded), tool);
             bag.take(&mut tool);
             let mut chest = Chest::default();
             bag.transfer(&mut chest, false).unwrap();

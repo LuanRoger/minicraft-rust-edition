@@ -13,6 +13,12 @@ strike, versus 12 for bare hands; the shovel and hoe spend 6 per successful
 soil action. Stone tools keep their existing durability and damage. A wooden
 pickaxe cannot harvest iron ore.
 
+Shovels and hoes also have stone, iron and gem variants. Their soil actions
+use the same rules and cost 5, 3 and 2 stamina respectively. Stone and iron
+shovels follow their existing pickaxe tier recipes; gem shovels and hoes use
+the existing gem-pickaxe ingredients and discovery gate. Minicraft+ additionally
+has gold tools; this project has no gold tool tier.
+
 Shovel edits are sparse terrain replacements in the existing chunk edit store.
 Resource clearing is applied first, then terrain, construction and cultivation.
 Edits update chunk margins and invalidate pending chunk jobs. Surface grass

@@ -614,20 +614,12 @@ impl Game {
             _ if self.bag.open => self.bag.open = false,
             _ if player.swimming => self.say("REACH LAND FIRST"),
             Some(s)
-                if matches!(
-                    s.item,
-                    Item::Hoe
-                        | Item::IronHoe
-                        | Item::Rod
-                        | Item::IronRod
-                        | Item::Shears
-                        | Item::WoodShovel
-                ) =>
+                if s.item.hoe()
+                    || s.item.shovel()
+                    || matches!(s.item, Item::Rod | Item::IronRod | Item::Shears) =>
             {
                 if pressed {
-                    if matches!(s.item, Item::Hoe | Item::WoodShovel)
-                        && self.melee_target(player, stream)
-                    {
+                    if (s.item.hoe() || s.item.shovel()) && self.melee_target(player, stream) {
                         if self.cooldown <= 0. {
                             self.attack(player, stream, pressed);
                         }
